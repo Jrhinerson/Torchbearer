@@ -37,6 +37,11 @@ AUTHORED_GRAPHS = {
         ("accept",),
         ("characterization tests", "public interfaces"),
     ),
+    "design-validate": (
+        "journey",
+        ("accept",),
+        ("mockup or prototype", "keyboard access"),
+    ),
 }
 
 
