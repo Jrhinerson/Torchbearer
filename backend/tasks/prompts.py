@@ -6,6 +6,7 @@ from rest_framework.exceptions import ValidationError
 from workflows.profiles import validate_profile, workflow_snapshot
 
 from .adapters import RESULT_SCHEMA, RunnerFailure, validate_result
+from .models import Task
 from .practices import practices_for
 from .results import profiled, result_schema
 
@@ -228,7 +229,12 @@ def prompt_for(run):
         "instructions": INSTRUCTIONS[run.stage],
         "engineering_practices": practices_for(run.stage),
         "rules": [
-            "Work on this stage in the current worktree. Read and follow repository instructions.",
+            "Work in the task checkout. Read and follow repository instructions.",
+            *(
+                ["This task uses the project's local checkout. Preserve unrelated local changes."]
+                if task.workspace_mode == Task.WorkspaceMode.LOCAL
+                else []
+            ),
             "Humans control transitions. Never call Torchbearer APIs or edit its database.",
             "Do not change branches, commit, merge, push, open pull requests, or remove worktrees.",
             "Keep commands in the foreground and wait for them. Leave no background work running.",
@@ -242,6 +248,7 @@ def prompt_for(run):
             "title": task.title,
             "description": task.description,
             "repository": task.repository.name,
+            "workspace_mode": task.workspace_mode,
             "branch": task.branch,
             "base_commit": task.base_commit,
             "routing_mode": task.routing_mode,

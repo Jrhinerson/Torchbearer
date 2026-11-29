@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
-import type { Approach, FrontierAgent } from './api'
+import type { Approach, FrontierAgent, WorkspaceMode } from './api'
 import type { Project } from '../projects/api'
 
 interface TaskDraft {
@@ -9,6 +9,8 @@ interface TaskDraft {
   routingMode: Approach | null
   frontier: FrontierAgent | null
   workType: string | null
+  workspaceMode: WorkspaceMode
+  baseBranch: string
   fresh: boolean
 }
 
@@ -19,6 +21,8 @@ const initial: TaskDraft = {
   routingMode: null,
   frontier: null,
   workType: null,
+  workspaceMode: 'worktree',
+  baseBranch: '',
   fresh: true,
 }
 
@@ -30,6 +34,18 @@ function useDraftState() {
   return {
     draft,
     update,
+    selectProject: (project: Project | null) =>
+      setDraft((current) => ({
+        ...current,
+        ...(current.project?.id === project?.id
+          ? {}
+          : {
+              workspaceMode: initial.workspaceMode,
+              baseBranch: initial.baseBranch,
+            }),
+        project,
+        fresh: false,
+      })),
     prefill: (project: Project | null) =>
       setDraft((current) => ({ ...current, project })),
     reset: (project: Project | null) => setDraft({ ...initial, project }),

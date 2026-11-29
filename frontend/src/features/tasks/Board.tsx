@@ -25,7 +25,11 @@ import CloneStatus from '../projects/CloneStatus'
 import ProjectPicker from '../projects/ProjectPicker'
 import GitHubIssuePicker from './GitHubIssuePicker'
 import type { GitHubIssue } from './GitHubIssuePicker'
-import { isActiveProject, type Project } from '../projects/api'
+import {
+  getProjectBranches,
+  isActiveProject,
+  type ProjectBranches,
+} from '../projects/api'
 import { useProjects } from '../projects/projectState'
 import { projectUrl } from '../projects/projectUrl'
 import { navigateTo } from '../../lib/navigation'
@@ -93,11 +97,15 @@ export default function Board({
       !projectsLoading &&
       !projectsError,
     )
-  const { draft, update, reset, inherit, prefill } = useTaskDraft()
+  const { draft, update, reset, inherit, prefill, selectProject } =
+    useTaskDraft()
   const { title, description } = draft
   const project =
     projects.find((item) => item.id === draft.project?.id) ?? draft.project
-  const setProject = (value: Project | null) => update('project', value)
+  const projectId = project?.id
+  const cloneState = clones.find(
+    (clone) => clone.project_id === projectId,
+  )?.state
   const routingMode =
     draft.routingMode ?? project?.default_routing_mode ?? 'frontier'
   const frontier = draft.frontier ?? project?.default_frontier_agent ?? 'codex'
@@ -125,6 +133,11 @@ export default function Board({
   const [githubPickerOpen, setGitHubPickerOpen] = useState(false)
   const [issueDraft, setIssueDraft] = useState<GitHubIssue | null>(null)
   const [projectBusy, setProjectBusy] = useState(false)
+  const [composerOpen, setComposerOpen] = useState(false)
+  const [branchLookup, setBranchLookup] = useState<{
+    projectId: string
+    info?: ProjectBranches
+  }>()
   const [workflowReady, setWorkflowReady] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -142,6 +155,16 @@ export default function Board({
     tasks.find((task) => task.id === selectedId) ??
     (selectedFallback?.id === selectedId ? selectedFallback : undefined)
   const formBusy = saving || projectBusy
+  const branches =
+    branchLookup?.projectId === projectId ? branchLookup?.info : undefined
+  const localCheckout = draft.workspaceMode === 'local'
+  const baseBranch = localCheckout ? '' : draft.baseBranch
+  const branchUnavailable = Boolean(
+    baseBranch && !branches?.branches.includes(baseBranch),
+  )
+  const workspaceReady =
+    !projectId ||
+    (localCheckout ? branches?.ready === true : !branchUnavailable)
   const currentScope = overview?.filters.project === scope
   const taskCreationDisabled =
     loading ||
@@ -266,6 +289,20 @@ export default function Board({
     }
   }, [reload, publishSummary, scope, knownScope])
 
+  useEffect(() => {
+    if (!composerOpen || !projectId) return
+    const controller = new AbortController()
+    void getProjectBranches(projectId, controller.signal).then(
+      (info) => {
+        if (!controller.signal.aborted) setBranchLookup({ projectId, info })
+      },
+      () => {
+        if (!controller.signal.aborted) setBranchLookup({ projectId })
+      },
+    )
+    return () => controller.abort()
+  }, [composerOpen, projectId, cloneState])
+
   function openComposer() {
     setSaveError('')
     if (draft.fresh) {
@@ -273,6 +310,7 @@ export default function Board({
       else if (project && !isActiveProject(project)) prefill(null)
     }
     composer.current?.showModal()
+    setComposerOpen(true)
     titleInput.current?.focus()
   }
 
@@ -283,6 +321,8 @@ export default function Board({
   }
 
   function closeComposer() {
+    setComposerOpen(false)
+    setBranchLookup(undefined)
     if (issueDraft) {
       setIssueDraft(null)
       githubPickerButton.current?.focus()
@@ -293,7 +333,7 @@ export default function Board({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (formBusy || !workflowReady) return
+    if (formBusy || !workflowReady || !workspaceReady) return
     setSaving(true)
     setSaveError('')
     setAnnouncement('')
@@ -308,6 +348,8 @@ export default function Board({
             ? undefined
             : (draft.frontier ?? undefined),
         workType: draft.workType ?? undefined,
+        workspaceMode: projectId ? draft.workspaceMode : undefined,
+        baseBranch: projectId ? baseBranch || undefined : undefined,
         githubIssue: issueDraft ?? undefined,
       })
       mutation.current++
@@ -760,6 +802,95 @@ export default function Board({
           onSubmit={handleSubmit}
           aria-labelledby="new-task-heading"
         >
+          <ProjectPicker
+            selected={project}
+            onSelect={(next) => {
+              if (next?.id !== projectId) setBranchLookup(undefined)
+              selectProject(next)
+            }}
+            disabled={formBusy}
+            onBusyChange={setProjectBusy}
+            onProjectChange={(updated) => {
+              mutation.current++
+              setTasks((current) =>
+                current.map((task) =>
+                  task.project?.id === updated.id
+                    ? { ...task, project: updated }
+                    : task,
+                ),
+              )
+            }}
+          />
+          {projectId && (
+            <div className="task-workspace-fields">
+              <div>
+                <label className="field-label" htmlFor="task-workspace-mode">
+                  Checkout
+                </label>
+                <select
+                  id="task-workspace-mode"
+                  className="field"
+                  value={draft.workspaceMode}
+                  onChange={(event) =>
+                    update(
+                      'workspaceMode',
+                      event.target.value === 'local' ? 'local' : 'worktree',
+                    )
+                  }
+                  disabled={formBusy}
+                >
+                  <option value="worktree">New worktree</option>
+                  <option value="local" disabled={!branches?.ready}>
+                    Local checkout
+                  </option>
+                </select>
+              </div>
+              {!localCheckout && (
+                <div>
+                  <label className="field-label" htmlFor="task-base-branch">
+                    Base branch
+                  </label>
+                  <select
+                    id="task-base-branch"
+                    className="field"
+                    value={baseBranch}
+                    onChange={(event) =>
+                      update('baseBranch', event.target.value)
+                    }
+                    disabled={formBusy || (!branches?.ready && !baseBranch)}
+                  >
+                    <option value="">
+                      {branches?.current_branch
+                        ? `Current checkout (${branches.current_branch})`
+                        : 'Current checkout (HEAD)'}
+                    </option>
+                    {branchUnavailable && (
+                      <option value={baseBranch}>
+                        {baseBranch} (unavailable)
+                      </option>
+                    )}
+                    {branches?.branches.map((branch) => (
+                      <option value={branch} key={branch}>
+                        {branch}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {localCheckout && (
+                <p className="workflow-hint">
+                  Agents work directly in the project folder, including local
+                  changes. Current branch:{' '}
+                  {branches?.current_branch ?? 'detached HEAD'}.
+                </p>
+              )}
+              {branchLookup?.projectId === projectId && !branches && (
+                <p className="workflow-hint" role="status">
+                  Could not load local Git branches.
+                </p>
+              )}
+            </div>
+          )}
           <label className="field-label" htmlFor="task-title">
             Title <span className="required-mark">*</span>
           </label>
@@ -828,22 +959,6 @@ export default function Board({
             maxLength={10000}
             disabled={formBusy}
           />
-          <ProjectPicker
-            selected={project}
-            onSelect={setProject}
-            disabled={formBusy}
-            onBusyChange={setProjectBusy}
-            onProjectChange={(updated) => {
-              mutation.current++
-              setTasks((current) =>
-                current.map((task) =>
-                  task.project?.id === updated.id
-                    ? { ...task, project: updated }
-                    : task,
-                ),
-              )
-            }}
-          />
           {saveError && (
             <p className="feedback feedback-error form-error" role="alert">
               {saveError}
@@ -862,7 +977,7 @@ export default function Board({
               type="submit"
               className="button button-primary"
               aria-busy={saving}
-              disabled={formBusy || !workflowReady}
+              disabled={formBusy || !workflowReady || !workspaceReady}
             >
               {saving ? 'Adding task…' : 'Add to backlog'}
               <span aria-hidden="true">↗</span>

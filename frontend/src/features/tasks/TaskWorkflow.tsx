@@ -94,6 +94,13 @@ export function CardWorkflow({
           ? ` - ${agentLabel(task.frontier_agent, routing)}`
           : ''}
       </p>
+      {(task.workspace_mode === 'local' || task.base_branch) && (
+        <p className="workflow-hint">
+          {task.workspace_mode === 'local'
+            ? 'Local checkout'
+            : `New worktree from ${task.base_branch}`}
+        </p>
+      )}
       {task.status === 'backlog' ? (
         <>
           <button
@@ -649,7 +656,7 @@ export function WorkflowDialog({
                 {workspace.truncated && (
                   <p>
                     Preview truncated. Review the full diff in the task
-                    worktree.
+                    checkout.
                   </p>
                 )}
               </>

@@ -360,7 +360,7 @@ export function BrowserPanel({
       )}
       {!frame && !opening && (
         <p className="browser-help">
-          Start the app in your task worktree, then enter its localhost address.
+          Start the app in your task checkout, then enter its localhost address.
         </p>
       )}
       {frame && session && (

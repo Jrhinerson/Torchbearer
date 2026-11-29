@@ -1,4 +1,4 @@
-"""Task worktrees are retained; no cleanup operation discards a developer's work."""
+"""Resolve each task's checkout and verify its identity before use."""
 
 import hashlib
 import os
@@ -6,7 +6,8 @@ from pathlib import Path
 
 from django.conf import settings
 
-from .git import git, git_bytes, repository_path
+from .git import branch_commit, current_branch, git, git_bytes, repository_path
+from .models import Task
 
 
 def workspace_root():
@@ -14,8 +15,16 @@ def workspace_root():
 
 
 def checked_workspace(task):
-    expected = workspace_root() / str(task.id)
     path = Path(task.workspace_path).resolve()
+    if task.workspace_mode == Task.WorkspaceMode.LOCAL:
+        source = repository_path(task.repository.path)
+        if task.workspace_path != source or path != Path(source):
+            raise ValueError("The task workspace no longer matches the local checkout.")
+        if current_branch(path) != task.branch:
+            raise ValueError(f'Restore "{task.branch}" in the local checkout to continue.')
+        return path
+
+    expected = workspace_root() / str(task.id)
     if not task.workspace_path or path != expected or not path.is_relative_to(workspace_root()):
         raise ValueError(
             "The task workspace is missing or outside Torchbearer's workspace directory."
@@ -32,14 +41,27 @@ def checked_workspace(task):
 
 
 def ensure_workspace(task):
-    repository_path(task.repository.path)
+    if task.workspace_mode == Task.WorkspaceMode.LOCAL:
+        if not task.workspace_path:
+            source = repository_path(task.repository.path)
+            task.workspace_path = source
+            task.branch = current_branch(source)
+            task.base_commit = git(source, "rev-parse", "HEAD")
+            task.save(update_fields=["workspace_path", "branch", "base_commit"])
+        return checked_workspace(task)
+
+    source = repository_path(task.repository.path)
     root = workspace_root()
     root.mkdir(parents=True, exist_ok=True)
     path = root / str(task.id)
     if not task.workspace_path:
         task.workspace_path = str(path)
         task.branch = f"torchbearer/{task.id.hex}"
-        task.base_commit = git(task.repository.path, "rev-parse", "HEAD")
+        task.base_commit = (
+            branch_commit(source, task.base_branch)
+            if task.base_branch
+            else git(source, "rev-parse", "HEAD")
+        )
         task.save(update_fields=["workspace_path", "branch", "base_commit"])
     if Path(task.workspace_path).resolve() != path:
         raise ValueError("The saved workspace path does not match this task.")
