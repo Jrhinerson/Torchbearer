@@ -24,6 +24,7 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "torchbearer-local-development-
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "[::1]"]
 FRONTEND_PORT = int(os.environ.get("TORCHBEARER_FRONTEND_PORT", "5173"))
+BACKEND_PORT = int(os.environ.get("TORCHBEARER_BACKEND_PORT", "8000"))
 CSRF_TRUSTED_ORIGINS = [f"http://127.0.0.1:{FRONTEND_PORT}", f"http://localhost:{FRONTEND_PORT}"]
 
 INSTALLED_APPS = [
