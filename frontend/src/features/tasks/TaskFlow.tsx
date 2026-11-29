@@ -147,56 +147,6 @@ export function TaskFlow({
           ))}
         </svg>
       </div>
-      {flow.edges.some((edge) => edge.kind === 'possible_rework') && (
-        <p className="workflow-hint">
-          Review may return work for revision; recorded returns appear below.
-        </p>
-      )}
-      <details className="flow-attempts">
-        <summary>Attempt history ({flow.runs.length})</summary>
-        <ol>
-          {[...flow.runs].reverse().map((run) => (
-            <li key={run.id}>
-              <button
-                type="button"
-                className="button button-link"
-                onClick={() => onRun(run.id)}
-              >
-                Attempt {run.sequence} · {run.stage.replaceAll('_', ' ')} ·{' '}
-                {agentLabel(run.agent, routing)} · {run.state}
-              </button>
-            </li>
-          ))}
-        </ol>
-      </details>
-      {flow.decisions.length > 0 && (
-        <details className="decision-history">
-          <summary>Human decisions ({flow.decisions.length})</summary>
-          <ol>
-            {flow.decisions.map((decision) => (
-              <li key={decision.id}>
-                <strong>{decision.action.replaceAll('_', ' ')}</strong>{' '}
-                {decision.from_stage} {'\u2192'} {decision.to_stage}
-                <time dateTime={decision.created_at}>
-                  {new Date(decision.created_at).toLocaleString()}
-                </time>
-                {decision.feedback && <p>{decision.feedback}</p>}
-              </li>
-            ))}
-          </ol>
-        </details>
-      )}
-      {flow.edges
-        .filter((edge) => edge.kind === 'rework')
-        .map((edge) => (
-          <p className="flow-rework" key={edge.decision_id}>
-            ↳ Changes requested: {edge.source.replaceAll('_', ' ')} →{' '}
-            {edge.target.replaceAll('_', ' ')} · Decision {edge.decision_id}
-          </p>
-        ))}
-      <p className="workflow-hint">
-        Recorded results · Human approval gates · Planned next steps
-      </p>
     </div>
   )
 }

@@ -235,7 +235,7 @@ test('ignores delayed flow responses after selecting another task', async ({
   await expect(selected).not.toContainText(tasks[0].title)
 })
 
-test('shows operations groups and filters cards and counts together', async ({
+test('shows operations groups and a compact header with board and activity tabs', async ({
   page,
 }) => {
   await page.goto('/')
@@ -250,13 +250,23 @@ test('shows operations groups and filters cards and counts together', async ({
   await expect(
     page.getByRole('region', { name: 'Agent task activity' }),
   ).toBeVisible()
-  await page
-    .getByRole('searchbox', { name: 'Search tasks' })
-    .fill('No matching task 5f9e83')
-  await expect(board.getByRole('article')).toHaveCount(0)
   await expect(
-    page.getByText('0 running · 0 queued · 0 need you'),
+    page.getByRole('searchbox', { name: 'Search tasks' }),
+  ).toHaveCount(0)
+  await expect(page.getByLabel('Filter by project')).toHaveCount(0)
+  await expect(
+    page.getByText('Agent work, handoffs, and decisions.', { exact: true }),
+  ).toHaveCount(0)
+  const header = page.locator('.operations-heading')
+  await expect(header.getByRole('tab')).toHaveText(['Board', 'Activity'])
+  const bounds = (await header.boundingBox())!
+  expect(bounds.height).toBeLessThan(70)
+  await header.getByRole('tab', { name: 'Activity', exact: true }).click()
+  await expect(
+    page.getByRole('region', { name: 'Operations activity' }),
   ).toBeVisible()
+  await header.getByRole('tab', { name: 'Board', exact: true }).click()
+  await expect(board).toBeVisible()
   await page.setViewportSize({ width: 320, height: 800 })
   await expect(
     page.getByRole('heading', { name: 'Operations', exact: true }),
@@ -443,6 +453,17 @@ for (const height of [850, 1100]) {
         return document.activeElement === element
       })
     expect(backgroundCanFocus).toBe(false)
+    const graph = modal.locator('.workspace-flow')
+    await expect(graph.locator('[data-flow-id]').first()).toBeVisible()
+    await expect(
+      graph.locator('.flow-attempts, .decision-history, .workflow-hint'),
+    ).toHaveCount(0)
+    expect(
+      await graph.evaluate(
+        (element) => element.scrollHeight - element.clientHeight,
+      ),
+    ).toBeLessThanOrEqual(1)
+    expect((await modal.boundingBox())!.width).toBeGreaterThan(1280 * 0.95)
     const message = modal.getByLabel('Message your planning agent')
     await message.fill('Keep this draft in the workspace.')
     await modal.getByRole('tab', { name: 'Changes', exact: true }).click()

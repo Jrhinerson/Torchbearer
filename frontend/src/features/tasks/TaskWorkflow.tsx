@@ -611,7 +611,7 @@ export function WorkflowDialog({
                 open={flowOpen}
                 onToggle={(event) => setFlowOpen(event.currentTarget.open)}
               >
-                <summary>Workflow &amp; attempts</summary>
+                <summary>Workflow</summary>
                 <TaskFlow
                   flow={history}
                   routing={routing}

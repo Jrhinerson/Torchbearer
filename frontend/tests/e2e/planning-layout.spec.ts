@@ -486,6 +486,16 @@ for (const stage of reviewStages) {
         dialog.getByRole('button', { name: stage.approve, exact: true }),
       ).toBeEnabled()
       await expect(composer).toBeInViewport()
+      if (width === 1280 && stage.status === 'integrate') {
+        const evidence = dialog.locator('.inspector-evidence')
+        await expect(evidence).not.toHaveAttribute('open', '')
+        await evidence.getByText('Evidence', { exact: true }).click()
+        await expect(evidence.locator('.evidence-list code')).toHaveText(
+          'python -m pytest',
+        )
+        await evidence.getByText('Evidence', { exact: true }).click()
+        await expect(evidence).not.toHaveAttribute('open', '')
+      }
       if (stage.count >= 2) {
         await expect(thread.locator('.workflow-test-report')).toContainText(
           'Passed',
