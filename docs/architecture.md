@@ -117,10 +117,10 @@ Profiles describe procedures within Plan, Integrate, and Code Review; they do no
 Discovery uses a read-only investigation in the Integrate stage and independent decision review in Code Review. Its artifact contains the question, sourced findings, alternatives/tradeoffs, recommendation, and limitations. It requires human approval at the same stage boundaries and explicit final acceptance, with no passing-shell-command requirement. Code-change profiles retain implementation validation requirements. Legacy results remain readable without inventing procedure evidence.
 
 `WorkflowDefinition` also stores nullable graph JSON, an independent graph revision,
-and its update timestamp. Migration `0005_plan_execute_graph` authors only Plan and
-execute; other maps are intentionally absent until individually reviewed. Its seed
-only populates an unmapped row, and its reverse clears only the untouched initial
-revision. A graph is authoritative for the map and catalogue display when present: the list serializer projects its
+and its update timestamp. Migration `0005_plan_execute_graph` seeds Plan and execute.
+Migrations `0007` through `0020` seed the other 14 built-in maps individually. Each
+seed populates an unmapped row, and its reverse clears only the untouched initial
+graph. A graph is authoritative for the map and catalogue display when present. The list serializer projects its
 topologically ordered descriptions, outputs, validation checks, and approval points,
 including conditional applicability, into the legacy catalogue fields. Persisted
 flat lists remain the fallback for unmapped workflows. Task snapshots continue to
