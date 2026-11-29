@@ -55,6 +55,72 @@ async function projectRequest<T>(
   })
 }
 
+export interface ProjectReadiness {
+  state:
+    | 'ready'
+    | 'folder'
+    | 'uncommitted'
+    | 'missing'
+    | 'inaccessible'
+    | 'git_unavailable'
+    | 'cloning'
+    | 'clone_failed'
+  message: string
+}
+
+export function getProjectReadiness(id: string, signal?: AbortSignal) {
+  return requestJson<ProjectReadiness>(
+    `projects/${encodeURIComponent(id)}/readiness/`,
+    { signal, cache: 'no-store' },
+  )
+}
+
+export interface ProjectClone {
+  id: string
+  project_id: string
+  state:
+    'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted'
+  stage: string
+  attempt: number
+  progress: number | null
+  error: string
+  cancel_requested: boolean
+  stalled: boolean
+  worker_interrupted: boolean
+}
+
+export function cloneIsActive(clone: ProjectClone) {
+  return clone.state === 'queued' || clone.state === 'running'
+}
+
+export function listClones(signal?: AbortSignal) {
+  return requestJson<ProjectClone[]>('projects/clones/', {
+    signal,
+    cache: 'no-store',
+  })
+}
+
+export function startClone(data: {
+  name?: string
+  path: string
+  url: string
+  request_key: string
+}) {
+  return projectRequest<{ project: Project; operation: ProjectClone }>(
+    'clones/',
+    'POST',
+    data,
+  )
+}
+
+export function changeClone(id: string, action: 'cancel' | 'retry') {
+  return projectRequest<ProjectClone>(
+    `clones/${encodeURIComponent(id)}/`,
+    'POST',
+    { action },
+  )
+}
+
 export function addProject(data: {
   name?: string
   path: string

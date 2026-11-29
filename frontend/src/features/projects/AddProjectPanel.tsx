@@ -3,6 +3,7 @@ import {
   addProject,
   createManagedProject,
   getProjectsRoot,
+  startClone,
   type Project,
 } from './api'
 import GitHubRepositoryPicker from './GitHubRepositoryPicker'
@@ -34,7 +35,7 @@ export default function AddProjectPanel({
   onBusy?: (busy: boolean) => void
   onAdded: (project: Project) => void
 }) {
-  const { upsert, setNotice } = useProjects()
+  const { upsert, upsertClone, setNotice } = useProjects()
   const [source, setSource] = useState<'local' | 'clone' | 'new' | 'github'>(
     'local',
   )
@@ -46,6 +47,7 @@ export default function AddProjectPanel({
   const [browsing, setBrowsing] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const cloneRequest = useRef<{ input: string; key: string }>(null)
   const urlInput = useRef<HTMLInputElement>(null)
   const changeFolderButton = useRef<HTMLButtonElement>(null)
   const blocked = disabled || busy
@@ -92,12 +94,26 @@ export default function AddProjectPanel({
         onAdded(result.project)
         return
       }
-      const project = await addProject({
-        source: isClone ? 'clone' : 'local',
+      const input = {
         path: path.trim(),
         ...(name.trim() && { name: name.trim() }),
-        ...(isClone && { url: url.trim() }),
-      })
+      }
+      if (isClone) {
+        const clone = { ...input, url: url.trim() }
+        const identity = JSON.stringify(clone)
+        if (cloneRequest.current?.input !== identity) {
+          cloneRequest.current = { input: identity, key: crypto.randomUUID() }
+        }
+        const result = await startClone({
+          ...clone,
+          request_key: cloneRequest.current.key,
+        })
+        upsert(result.project)
+        upsertClone(result.operation)
+        onAdded(result.project)
+        return
+      }
+      const project = await addProject({ ...input, source: 'local' })
       upsert(project)
       onAdded(project)
     } catch (cause) {
@@ -303,7 +319,7 @@ export default function AddProjectPanel({
           <p className="project-hint">
             {source === 'local'
               ? 'Use an existing folder on the machine running Torchbearer.'
-              : 'The parent folder must exist. Git uses this machine’s credentials; cloning can take up to two minutes.'}
+              : 'The parent folder must exist. Git uses this machine’s credentials; you can draft tasks while Git clones.'}
           </p>
         )}
         <label className="field-label" htmlFor="project-name">
@@ -337,7 +353,7 @@ export default function AddProjectPanel({
           >
             {busy
               ? isClone
-                ? 'Cloning repository…'
+                ? 'Queueing clone…'
                 : 'Adding project…'
               : source === 'new'
                 ? 'Create project'

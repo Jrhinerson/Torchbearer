@@ -6,12 +6,13 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from projects.identity import path_key
 from projects.models import Project
+from projects.readiness import MESSAGES, project_readiness
 from rest_framework.exceptions import APIException, ValidationError
 from workflows.profiles import snapshot_for, workflow_snapshot
 
 from .adapters import RunnerFailure, validate_result
 from .cli import resolve_command
-from .models import AgentRun, Decision, Task
+from .models import AgentRun, Decision, Repository, Task
 from .routing import NEXT_STAGE, Agent, Approach, agent_for, validate_routing
 from .workspaces import fingerprint as workspace_fingerprint
 
@@ -109,7 +110,7 @@ def act(task_id, *, action, revision, run_id=None, fingerprint="", feedback=""):
     if not changed:
         get_object_or_404(Task, pk=task_id)
         raise Conflict()
-    task = Task.objects.select_related("repository").get(pk=task_id)
+    task = Task.objects.select_related("repository", "project__clone_operation").get(pk=task_id)
     if task.completed_at and action != "retro":
         raise Conflict("This task is already approved.")
     if task.routing_mode is None:
@@ -183,6 +184,14 @@ def act(task_id, *, action, revision, run_id=None, fingerprint="", feedback=""):
     agent = None
     execution_stage = action if action in {"refine", "retro"} else target
     if action in {"refine", "retro"} or (target in NEXT_STAGE and not task.completed_at):
+        if not run and previous == "backlog" and task.project:
+            readiness = project_readiness(task.project)
+            if readiness != "ready":
+                raise Conflict(MESSAGES[readiness])
+            if not task.repository:
+                task.repository, _ = Repository.objects.get_or_create(
+                    path=task.project.path, defaults={"name": task.project.name}
+                )
         if not task.repository:
             raise Conflict("Choose a repository before starting agent work.")
         agent = available_agent(task, execution_stage)
@@ -197,7 +206,7 @@ def act(task_id, *, action, revision, run_id=None, fingerprint="", feedback=""):
         review_fingerprint=run.review_fingerprint if run else "",
     )
     task.status = target
-    task.save(update_fields=["status", "completed_at", "updated_at"])
+    task.save(update_fields=["status", "completed_at", "repository", "updated_at"])
     if agent:
         try:
             baseline = workspace_fingerprint(task) if task.workspace_path else ""

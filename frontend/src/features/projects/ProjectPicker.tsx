@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { isActiveProject } from './api'
 import type { Project } from './api'
 import { useProjects } from './projectState'
+import CloneStatus from './CloneStatus'
 import AddProjectPanel from './AddProjectPanel'
 import ManageProjects from './ManageProjects'
 
@@ -26,6 +27,7 @@ export default function ProjectPicker({
     error: loadError,
     refresh,
     notice,
+    clones,
   } = useProjects()
   const projects = all.filter(isActiveProject)
   const [view, setView] = useState<View>('closed')
@@ -109,6 +111,12 @@ export default function ProjectPicker({
         </span>
         <span aria-hidden="true">{view === 'closed' ? '⌄' : '⌃'}</span>
       </button>
+      {selected && (
+        <CloneStatus
+          clone={clones.find((clone) => clone.project_id === selected.id)}
+          disabled={blocked}
+        />
+      )}
       {notice && (
         <p className="project-hint" role="status">
           {notice}

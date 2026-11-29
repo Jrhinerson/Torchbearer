@@ -482,7 +482,7 @@ test('preserves selection and allows retry after rename and removal fail', async
   await expect(projectTrigger(dialog)).toContainText('Select a project')
 })
 
-test('shows clone failures and pending state, then selects the cloned project', async ({
+test('validates the URL and returns to an editable draft while cloning', async ({
   page,
   projectFolder,
 }) => {
@@ -514,22 +514,38 @@ test('shows clone failures and pending state, then selects the cloned project', 
     name: 'Cloned project',
     path: path.join(projectFolder, 'clone'),
     archived: false,
+    removed: false,
+    archived_at: null,
+    pinned_at: null,
+    revision: 0,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   }
-  await page.route('**/api/v1/projects/', async (route) => {
-    if (route.request().method() !== 'POST') return route.continue()
+  const operation = {
+    id: 'clone-operation',
+    project_id: project.id,
+    state: 'running',
+    stage: 'receiving',
+    progress: 30,
+    cancel_requested: false,
+    stalled: false,
+    worker_interrupted: false,
+    error: '',
+    attempt: 1,
+  }
+  await page.route('**/api/v1/projects/clones/', async (route) => {
+    if (route.request().method() !== 'POST')
+      return route.fulfill({ json: [operation] })
     expect(route.request().postDataJSON()).toMatchObject({
-      source: 'clone',
       url: 'https://example.com/owner/project.git',
       path: project.path,
     })
     await cloneFinished
-    await route.fulfill({ status: 201, json: project })
+    await route.fulfill({ status: 202, json: { project, operation } })
   })
   await dialog.getByRole('button', { name: 'Clone and select project' }).click()
   await expect(
-    dialog.getByRole('button', { name: 'Cloning repository…' }),
+    dialog.getByRole('button', { name: 'Queueing clone…' }),
   ).toBeDisabled()
   await expect(
     dialog.getByRole('button', { name: 'Add to backlog' }),
@@ -541,6 +557,9 @@ test('shows clone failures and pending state, then selects the cloned project', 
   await expect(dialog).toBeVisible()
   finishClone()
   await expect(projectTrigger(dialog)).toContainText('Cloned project')
+  await expect(
+    dialog.getByRole('progressbar', { name: 'Clone progress' }),
+  ).toHaveAttribute('value', '30')
   await expect(dialog.getByLabel('Title', { exact: false })).toHaveValue(title)
   await expect(
     dialog.getByRole('button', { name: 'Add to backlog' }),

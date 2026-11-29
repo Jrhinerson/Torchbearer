@@ -1,6 +1,6 @@
 from django.db import transaction
 from projects.identity import path_key
-from projects.models import Project
+from projects.models import Project, ProjectOperation
 from projects.serializers import ProjectSerializer
 from rest_framework import serializers
 from workflows.models import WorkType
@@ -167,6 +167,9 @@ class TaskSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         from copy import deepcopy
 
+        if project := validated_data.get("project"):
+            if not Project.objects.active().filter(pk=project.pk).exists():
+                raise serializers.ValidationError({"project_id": ["Choose an active project."]})
         work_type = validated_data.get("work_type")
         validated_data["workflow_snapshot"] = deepcopy(LEGACY_SNAPSHOT)
         task = super().create(validated_data)
@@ -186,6 +189,9 @@ class TaskSerializer(serializers.ModelSerializer):
         project = data.get("project")
         if project and "repository" not in data:
             try:
+                operation = getattr(project, "clone_operation", None)
+                if operation and operation.state != ProjectOperation.State.SUCCEEDED:
+                    raise ValueError("The clone has not succeeded.")
                 path = repository_path(project.path)
             except ValueError:
                 # Ordinary folders are valid projects; execution still needs a Git repository.

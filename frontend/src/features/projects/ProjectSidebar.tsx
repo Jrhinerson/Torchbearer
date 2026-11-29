@@ -2,7 +2,12 @@ import { useRef, useState } from 'react'
 import { navigateTo } from '../../lib/navigation'
 import type { OperationsOverview } from '../tasks/api'
 import AddProjectPanel from './AddProjectPanel'
-import { isActiveProject, updateProject, type Project } from './api'
+import {
+  cloneIsActive,
+  isActiveProject,
+  updateProject,
+  type Project,
+} from './api'
 import { useProjects } from './projectState'
 
 export function projectUrl(project = '', view = 'board') {
@@ -19,8 +24,16 @@ export default function ProjectSidebar({
   scope: string
   summary: OperationsOverview | null
 }) {
-  const { projects, loading, error, refresh, upsert, notice, setNotice } =
-    useProjects()
+  const {
+    projects,
+    clones,
+    loading,
+    error,
+    refresh,
+    upsert,
+    notice,
+    setNotice,
+  } = useProjects()
   const [query, setQuery] = useState('')
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -125,12 +138,27 @@ export default function ProjectSidebar({
         const attention = tasks?.some(
           (task) => task.operations?.group === 'needs_you',
         )
+        const clone = clones.find((item) => item.project_id === project.id)
         const active = tasks?.some(
           (task) => task.operations?.group === 'active',
         )
         return (
           <div key={project.id} className="project-sidebar-row">
             {link(project.name, project.id, project.path)}
+            {clone && cloneIsActive(clone) && (
+              <span
+                className="project-state-dot"
+                role="img"
+                aria-label="Cloning"
+              />
+            )}
+            {clone && ['failed', 'interrupted'].includes(clone.state) && (
+              <span
+                className="project-state-dot"
+                role="img"
+                aria-label="Clone needs attention"
+              />
+            )}
             {(attention || active) && (
               <span
                 className="project-state-dot"

@@ -21,6 +21,7 @@ import {
   TaskSettingsDialog,
   WorkflowDialog,
 } from './TaskWorkflow'
+import CloneStatus from '../projects/CloneStatus'
 import ProjectPicker from '../projects/ProjectPicker'
 import { isActiveProject, type Project } from '../projects/api'
 import { useProjects } from '../projects/projectState'
@@ -65,6 +66,7 @@ export default function Board({
 }) {
   const {
     projects,
+    clones,
     loading: projectsLoading,
     error: projectsError,
   } = useProjects()
@@ -354,6 +356,12 @@ export default function Board({
           <span aria-hidden="true">+</span> New Task
         </button>
       </header>
+      {scopedProject && (
+        <CloneStatus
+          clone={clones.find((clone) => clone.project_id === scope)}
+          disabled={overview?.read_only}
+        />
+      )}
       {invalidScope && (
         <p className="feedback feedback-warning" role="status">
           This project is unavailable.{' '}
@@ -554,6 +562,7 @@ export default function Board({
                               >
                                 <CardWorkflow
                                   task={task}
+                                  expanded={expandedTasks.has(task.id)}
                                   repositories={repositories}
                                   routing={routing}
                                   onTask={updateTask}
