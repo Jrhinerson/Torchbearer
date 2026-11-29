@@ -53,13 +53,13 @@ Open **Project settings** from the sidebar or **Manage projects** to rename, pin
 
 Open **Settings → Connections** and choose **Connect GitHub**. Torchbearer requests a one-time code and opens GitHub in a new browser tab. Copy the code from Settings, enter it in GitHub, and sign in to the account you want to connect before approving access. Settings automatically displays the verified username after authorization. If your browser blocks the new tab, use **Continue on GitHub**. Sign-in codes expire after 15 minutes; **Cancel sign-in** stops the attempt.
 
-Sign-in uses Torchbearer's registered GitHub App directly over HTTPS. GitHub CLI is not required. The publisher supplies the app's public Client ID once before distributing a release; end users only authorize the app. The current source has no registered publisher ID yet: follow [publisher registration and configuration](docs/github-app.md) before the first live sign-in. Device authorization requires no client secret or private key.
+Sign-in uses Torchbearer's registered GitHub App directly over HTTPS. GitHub CLI is not required. The publisher supplies the app's public Client ID once before distributing a release; end users only authorize the app. See [publisher registration and configuration](docs/github-app.md). Device authorization requires no client secret or private key.
 
 **Change account** starts a fresh browser authorization and replaces the connection only after successful verification and secure credential storage. Opening Settings or choosing **Check connection** verifies the saved account and automatically refreshes expiring tokens. **Reconnect GitHub** appears when authorization is missing, expired, or revoked. Earlier connections created through the CLI also require fresh consent for Torchbearer's app. **Disconnect** removes this app's saved credentials and connection; revoke the app's grant separately through GitHub's authorized GitHub Apps settings if desired.
 
 Account identity persists in SQLite; access and refresh tokens live only in Windows Credential Manager, macOS Keychain, or Linux Secret Service through the bundled `keyring` dependency. An unavailable/locked system store produces an actionable message; there is no plaintext fallback. Tokens and GitHub's private device code are never returned to the frontend. Moving the database to another machine requires a new sign-in. An unfinished login can survive navigating away or refreshing Settings while Django remains running; start a new sign-in after a backend restart.
 
-The connection records and validates the selected GitHub account and supplies repository discovery. Project cloning and agent CLIs use their existing Git and provider authentication.
+On **Operations**, choose **Pull from GitHub** and select an account, repository, and issue. Torchbearer copies the issue title and description into an editable task draft. Choose **Add to backlog** to save it with a link to the original issue on the card. The picker lists repositories available to both your account and the [GitHub App installation](docs/github-app.md#give-the-issue-picker-repository-access). The same connection supplies repository discovery for projects. Cloning and agent CLIs use their existing Git and provider authentication.
 
 ## Configuration and data
 
@@ -69,7 +69,7 @@ The connection records and validates the selected GitHub account and supplies re
 | `DJANGO_DEBUG` | `1` | Django development diagnostics; use `0` to disable. |
 | `DJANGO_SECRET_KEY` | Local development value | Override Django's development signing key. |
 | `TORCHBEARER_RUN_TIMEOUT` | `1800` | Maximum CLI execution time in seconds for a single run. |
-| `TORCHBEARER_GITHUB_CLIENT_ID` | Bundled public GitHub App Client ID (unset in source) | Publisher/deployment override for native GitHub sign-in; see [registration](docs/github-app.md). |
+| `TORCHBEARER_GITHUB_CLIENT_ID` | Bundled public GitHub App Client ID | Publisher/deployment override for native GitHub sign-in; see [registration](docs/github-app.md). |
 
 The backend listens at `127.0.0.1:8000`. Vite forwards `/api/` requests to it; its own port is fixed at `5173`. The service health endpoint is `/api/v1/health/`.
 

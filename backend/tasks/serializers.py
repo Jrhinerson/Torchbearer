@@ -1,3 +1,4 @@
+from connections.issues import MAX_ISSUE_NUMBER, REPOSITORY_PATTERN
 from django.db import transaction
 from projects.identity import path_key
 from projects.models import Project, ProjectOperation
@@ -74,6 +75,12 @@ class RepositorySerializer(serializers.ModelSerializer):
 
 class TaskSerializer(serializers.ModelSerializer):
     workflow_snapshot = serializers.SerializerMethodField()
+    github_repository = serializers.RegexField(
+        REPOSITORY_PATTERN, max_length=140, allow_blank=True, required=False
+    )
+    github_issue_number = serializers.IntegerField(
+        min_value=1, max_value=MAX_ISSUE_NUMBER, allow_null=True, required=False
+    )
     inherit_project_work_type = serializers.BooleanField(write_only=True, required=False)
 
     def get_workflow_snapshot(self, obj):
@@ -128,6 +135,8 @@ class TaskSerializer(serializers.ModelSerializer):
             "id",
             "title",
             "description",
+            "github_repository",
+            "github_issue_number",
             "work_type",
             "workflow_snapshot",
             "inherit_project_work_type",
@@ -190,6 +199,10 @@ class TaskSerializer(serializers.ModelSerializer):
         return task
 
     def validate(self, data):
+        if bool(data.get("github_repository")) != bool(data.get("github_issue_number")):
+            raise serializers.ValidationError(
+                {"github_issue_number": "Provide both a GitHub repository and issue number."}
+            )
         project = data.get("project")
         mode = data.get(
             "routing_mode", (project.default_routing_mode if project else None) or Approach.FRONTIER
