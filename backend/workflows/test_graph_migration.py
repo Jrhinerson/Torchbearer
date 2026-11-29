@@ -80,6 +80,15 @@ AUTHORED_GRAPHS = {
         ("accept",),
         ("meaningful failure", "reliability"),
     ),
+    "timeboxed-discovery": (
+        "frame",
+        (
+            "proceed",
+            "clarify",
+            "stop",
+        ),
+        ("architectural decision record", "reversibility"),
+    ),
 }
 
 
