@@ -89,6 +89,11 @@ AUTHORED_GRAPHS = {
         ),
         ("architectural decision record", "reversibility"),
     ),
+    "incident-response": (
+        "assess",
+        ("follow-up",),
+        ("monitor stability", "durable correction"),
+    ),
 }
 
 
