@@ -52,6 +52,11 @@ AUTHORED_GRAPHS = {
         ("retire",),
         ("representative existing data", "destructive retirement"),
     ),
+    "measure-optimize": (
+        "target",
+        ("accept",),
+        ("comparable conditions", "correctness"),
+    ),
 }
 
 
