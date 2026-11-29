@@ -159,7 +159,11 @@ test('preserves selected evidence and drafts across modal tabs and failed refres
   expect(await workspace.evaluate((element) => element.matches(':modal'))).toBe(
     true,
   )
-  await expect(workspace.getByRole('tab')).toHaveText(['Workspace', 'Changes'])
+  await expect(workspace.getByRole('tab')).toHaveText([
+    'Workspace',
+    'Changes',
+    'Browser',
+  ])
   await expect(
     workspace.getByRole('button', { name: 'Focus workspace' }),
   ).toHaveCount(0)
@@ -442,7 +446,11 @@ for (const height of [850, 1100]) {
       true,
     )
     await expect(page.locator('body')).toHaveCSS('overflow', 'hidden')
-    await expect(modal.getByRole('tab')).toHaveText(['Workspace', 'Changes'])
+    await expect(modal.getByRole('tab')).toHaveText([
+      'Workspace',
+      'Changes',
+      'Browser',
+    ])
     await expect(
       modal.getByRole('button', { name: /Focus workspace|Return to board/ }),
     ).toHaveCount(0)

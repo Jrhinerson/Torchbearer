@@ -216,6 +216,7 @@
 @media (max-width: 520px) {
   .planning-dialog.task-workspace-dialog > .dialog-heading {
     grid-template-columns: minmax(0, 1fr) auto;
+    padding: var(--space-2) var(--space-3);
   }
   .workspace-title {
     grid-column: 1 / -1;
@@ -232,8 +233,9 @@
     grid-row: 1;
   }
   .workspace-tabs .button {
-    padding-inline: var(--space-2);
+    padding-inline: var(--space-1);
     font-size: var(--text-compact);
+    white-space: nowrap;
   }
 }
 .planning-dialog.task-workspace-dialog {

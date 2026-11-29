@@ -1,0 +1,228 @@
+import { expect, test } from '@playwright/test'
+import type { Locator } from '@playwright/test'
+import { createServer } from 'node:http'
+import type { RequestListener } from 'node:http'
+import type { AddressInfo } from 'node:net'
+
+async function serve(listener: RequestListener) {
+  const server = createServer(listener)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as AddressInfo
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  }
+}
+
+async function viewportPoint(viewport: Locator, x: number, y: number) {
+  const box = (await viewport.boundingBox())!
+  return {
+    x: (box.width * x) / 1100,
+    y: (box.height * y) / 700,
+  }
+}
+
+test('browses and annotates a dev server from the task popup', async ({
+  page,
+}) => {
+  let otherRequests = 0
+  const other = await serve((_request, response) => {
+    otherRequests++
+    response.end('Different origin')
+  })
+  const fixture = await serve((request, response) => {
+    if (request.url === '/redirect') {
+      response.writeHead(302, { Location: other.origin + '/outside' }).end()
+      return
+    }
+    if (request.url === '/next') {
+      response.writeHead(302, { Location: '/landed' }).end()
+      return
+    }
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    response.end(`<!doctype html>
+      <title>Preview fixture</title>
+      <style>
+        form { position:absolute; top:24px; left:24px; }
+        button { position:absolute; top:90px; left:24px; width:150px; height:40px; }
+      </style>
+      <form action="/typed"><input name="query" aria-label="Query"></form>
+      <button id="save-button" onclick="location.href = '/clicked'">Save changes</button>
+    `)
+  })
+
+  try {
+    await page.goto('/')
+    const token = (await (await page.request.get('/api/v1/csrf/')).json())
+      .csrfToken
+    const headers = { 'X-CSRFToken': token }
+    const repositories = await (
+      await page.request.get('/api/v1/repositories/')
+    ).json()
+    const title = 'Workspace browser fixture'
+    const created = await (
+      await page.request.post('/api/v1/tasks/', {
+        headers,
+        data: { title, repository: repositories[0].id },
+      })
+    ).json()
+    const actions = `/api/v1/tasks/${created.id}/actions/`
+    const start = await page.request.post(actions, {
+      headers,
+      data: { action: 'start', revision: created.revision },
+    })
+    expect(start.ok()).toBeTruthy()
+
+    await page.getByRole('button', { name: `Open ${title}` }).click()
+    const dialog = page.getByRole('dialog', { name: title, exact: true })
+    const composer = dialog.getByLabel('Message your planning agent')
+    await composer.fill('Keep this draft')
+    await dialog.getByRole('tab', { name: 'Browser' }).click()
+    const browser = dialog.getByRole('tabpanel', { name: 'Browser' })
+    const address = browser.getByRole('textbox', { name: 'Dev server address' })
+    const go = browser.getByRole('button', { name: 'Go' })
+    await address.fill(fixture.origin)
+    const opening = page.waitForResponse(
+      (response) =>
+        response.url().endsWith(`/tasks/${created.id}/browser/`) &&
+        response.request().method() === 'POST',
+    )
+    await go.click()
+    const opened = await opening
+    expect(opened.status(), await opened.text()).toBe(201)
+    const { session, version } = await opened.json()
+    const sessionUrl = `/api/v1/tasks/${created.id}/browser/${session}/`
+    const viewport = browser.getByRole('img', { name: 'Browser viewport' })
+    await expect(viewport).toBeVisible()
+
+    await viewport.click({ position: await viewportPoint(viewport, 75, 34) })
+    await page.keyboard.type('Torch')
+    await page.keyboard.press('Enter')
+    await expect(address).toHaveValue(fixture.origin + '/typed?query=Torch')
+    await address.fill(fixture.origin + '/next')
+    await go.click()
+    await expect(address).toHaveValue(fixture.origin + '/landed')
+    await browser.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(address).toHaveValue(fixture.origin + '/typed?query=Torch')
+    await browser.getByRole('button', { name: 'Forward', exact: true }).click()
+    await expect(address).toHaveValue(fixture.origin + '/landed')
+    await address.fill(fixture.origin + '/redirect')
+    await go.click()
+    await expect(address).toHaveValue(other.origin + '/outside')
+    expect(otherRequests).toBe(0)
+    await browser.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(address).toHaveValue(fixture.origin + '/landed')
+    const stale = await page.request.post(sessionUrl + 'pick/', {
+      headers,
+      data: {
+        kind: 'element',
+        x: 80,
+        y: 110,
+        version,
+        scroll_x: 0,
+        scroll_y: 0,
+      },
+    })
+    expect(stale.status()).toBe(409)
+    const otherTask = await (
+      await page.request.post('/api/v1/tasks/', {
+        headers,
+        data: {
+          title: 'Another workspace browser',
+          repository: repositories[0].id,
+        },
+      })
+    ).json()
+    expect(
+      (
+        await page.request.get(
+          `/api/v1/tasks/${otherTask.id}/browser/${session}/`,
+        )
+      ).status(),
+    ).toBe(404)
+
+    await browser.getByRole('button', { name: 'Pick element' }).click()
+    await viewport.click({ position: await viewportPoint(viewport, 80, 110) })
+    const comment = browser.getByRole('textbox', { name: 'Annotation comment' })
+    await expect(comment).toBeFocused()
+    await expect(
+      browser.getByText('#save-button', { exact: true }),
+    ).toBeVisible()
+    await comment.fill('Make the save action more prominent.')
+    await browser.getByRole('button', { name: 'Attach to draft' }).click()
+    await expect(composer).toBeFocused()
+    await expect(composer).toHaveValue('Keep this draft')
+    await expect(
+      dialog.getByRole('list', { name: 'Browser annotations' }),
+    ).toContainText('Make the save action more prominent.')
+    await expect(
+      dialog.getByRole('list', { name: 'Planning conversation' }),
+    ).not.toContainText('Make the save action more prominent.')
+
+    await dialog.getByRole('tab', { name: 'Browser' }).click()
+    await expect(address).toHaveValue(fixture.origin + '/landed')
+    await browser.getByRole('button', { name: 'Select region' }).click()
+    const bounds = (await viewport.boundingBox())!
+    const startPoint = await viewportPoint(viewport, 220, 145)
+    const endPoint = await viewportPoint(viewport, 350, 245)
+    await page.mouse.move(bounds.x + startPoint.x, bounds.y + startPoint.y)
+    await page.mouse.down()
+    await page.mouse.move(bounds.x + endPoint.x, bounds.y + endPoint.y, {
+      steps: 3,
+    })
+    await page.mouse.up()
+    await comment.fill('Review spacing here.')
+    await browser.getByRole('button', { name: 'Attach to draft' }).click()
+
+    await composer.fill('x'.repeat(3980))
+    await expect(
+      dialog.getByText('Shorten the draft or remove annotations', {
+        exact: false,
+      }),
+    ).toBeVisible()
+    await expect(
+      dialog.getByRole('button', { name: 'Send message' }),
+    ).toBeDisabled()
+    await composer.fill('Keep this draft')
+    const sending = page.waitForResponse(
+      (response) =>
+        response.url().endsWith(actions) &&
+        response.request().method() === 'POST',
+    )
+    await dialog.getByRole('button', { name: 'Send message' }).click()
+    const sent = await sending
+    expect(sent.ok(), await sent.text()).toBeTruthy()
+    const { feedback } = sent.request().postDataJSON()
+    expect(feedback).toContain('Element: #save-button (Save changes)')
+    expect(feedback).toContain('Region:')
+    expect(feedback).toContain('Review spacing here.')
+    await expect(
+      dialog.getByRole('list', { name: 'Browser annotations' }),
+    ).toHaveCount(0)
+    await expect
+      .poll(async () => {
+        const { runs } = await (
+          await page.request.get(`/api/v1/tasks/${created.id}/runs/`)
+        ).json()
+        return runs.find((run: { sequence: number }) => run.sequence === 2)
+          ?.input_context?.feedback
+      })
+      .toBe(feedback)
+
+    const closed = page.waitForResponse(
+      (response) =>
+        response.url().endsWith(sessionUrl) &&
+        response.request().method() === 'DELETE',
+    )
+    await dialog.getByRole('button', { name: 'Close task review' }).click()
+    expect((await closed).status()).toBe(204)
+    expect((await page.request.get(sessionUrl)).status()).toBe(404)
+    await page.getByRole('button', { name: `Open ${title}` }).click()
+    await dialog.getByRole('tab', { name: 'Browser' }).click()
+    await expect(address).toHaveValue('')
+    await expect(viewport).toHaveCount(0)
+  } finally {
+    await fixture.close()
+    await other.close()
+  }
+})
