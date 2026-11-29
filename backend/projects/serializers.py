@@ -1,15 +1,36 @@
-from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
 from .models import Project
+from .registry import register_project
 from .services import clone_repository, resolve_folder, validate_git_url
 
 
 class ProjectSerializer(serializers.ModelSerializer):
+    archived = serializers.BooleanField(source="removed", read_only=True)
+
     class Meta:
         model = Project
-        fields = ["id", "name", "path", "archived", "created_at", "updated_at"]
-        read_only_fields = ["id", "path", "archived", "created_at", "updated_at"]
+        fields = [
+            "id",
+            "name",
+            "path",
+            "archived",
+            "removed",
+            "archived_at",
+            "pinned_at",
+            "revision",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class ProjectUpdateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=200, required=False)
+    pinned = serializers.BooleanField(required=False)
+    archive = serializers.BooleanField(required=False)
+    removed = serializers.BooleanField(required=False)
+    revision = serializers.IntegerField(min_value=0, required=False)
 
 
 class AddProjectSerializer(serializers.Serializer):
@@ -25,32 +46,11 @@ class AddProjectSerializer(serializers.Serializer):
             validate_git_url(data["url"])
         else:
             data["path"] = str(resolve_folder(data["path"]))
-            if Project.objects.filter(path=data["path"], archived=False).exists():
-                raise serializers.ValidationError(
-                    {"path": ["This folder is already a saved project."]}
-                )
         return data
 
     def create(self, validated_data):
         path = validated_data["path"]
         if validated_data["source"] == "clone":
-            path = str(clone_repository(validated_data["url"], path))
-        name = validated_data.get("name") or (resolve_folder(path).name or path)[:200]
-        try:
-            with transaction.atomic():
-                project, created = Project.objects.get_or_create(
-                    path=path, defaults={"name": name, "archived": False}
-                )
-                if not created:
-                    if not project.archived:
-                        raise serializers.ValidationError(
-                            {"path": ["This folder is already a saved project."]}
-                        )
-                    project.name = name
-                    project.archived = False
-                    project.save(update_fields=["name", "archived", "updated_at"])
-                return project
-        except IntegrityError:
-            raise serializers.ValidationError(
-                {"path": ["This folder is already a saved project."]}
-            ) from None
+            path = clone_repository(validated_data["url"], path)
+        project, self.created = register_project(path, validated_data.get("name"))
+        return project

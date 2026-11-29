@@ -5,6 +5,10 @@ export interface Project {
   name: string
   path: string
   archived: boolean
+  removed: boolean
+  archived_at: string | null
+  pinned_at: string | null
+  revision: number
   created_at: string
   updated_at: string
 }

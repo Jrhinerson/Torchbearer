@@ -1,0 +1,41 @@
+import os
+import shutil
+from pathlib import Path
+
+from tasks.git import git
+
+MESSAGES = {
+    "folder": "Choose a committed Git checkout before starting agent work.",
+    "uncommitted": "Make the first Git commit before starting agent work.",
+    "missing": "The project folder is missing.",
+    "inaccessible": "The project folder cannot be read.",
+    "git_unavailable": "Install Git on the machine running Torchbearer.",
+    "cloning": "Wait for the project clone to finish.",
+    "clone_failed": "Retry the project clone before starting agent work.",
+}
+
+
+def project_readiness(path):
+    folder = Path(path)
+    try:
+        if not folder.is_dir():
+            return "missing"
+        with os.scandir(folder):
+            pass
+    except OSError:
+        return "inaccessible"
+    if not ((folder / ".git").is_file() or (folder / ".git").is_dir()):
+        return "folder"
+    if not shutil.which("git"):
+        return "git_unavailable"
+    try:
+        root = Path(git(folder, "rev-parse", "--show-toplevel", timeout=3)).resolve()
+        if root != folder.resolve():
+            return "folder"
+    except OSError, ValueError:
+        return "inaccessible"
+    try:
+        git(folder, "rev-parse", "--verify", "HEAD", timeout=3)
+    except ValueError:
+        return "uncommitted"
+    return "ready"

@@ -6,7 +6,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import Project
-from .serializers import AddProjectSerializer, ProjectSerializer
+from .readiness import MESSAGES, project_readiness
+from .registry import change_project
+from .serializers import AddProjectSerializer, ProjectSerializer, ProjectUpdateSerializer
 from .services import browse_folders
 
 
@@ -14,14 +16,27 @@ from .services import browse_folders
 class ProjectListCreateView(generics.ListCreateAPIView):
     authentication_classes = []
     permission_classes = [AllowAny]
-    queryset = Project.objects.filter(archived=False)
     serializer_class = ProjectSerializer
+
+    def get_queryset(self):
+        state = self.request.query_params.get("state", "active")
+        projects = Project.objects.all()
+        if state == "all":
+            return projects
+        if state == "archived":
+            return projects.filter(removed=False, archived_at__isnull=False)
+        if state == "removed":
+            return projects.filter(removed=True)
+        return projects.active()
 
     def create(self, request, *args, **kwargs):
         serializer = AddProjectSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         project = serializer.save()
-        return Response(ProjectSerializer(project).data, status=status.HTTP_201_CREATED)
+        return Response(
+            ProjectSerializer(project).data,
+            status=status.HTTP_201_CREATED if serializer.created else status.HTTP_200_OK,
+        )
 
 
 @method_decorator(csrf_protect, name="dispatch")
@@ -29,12 +44,22 @@ class ProjectDetailView(generics.RetrieveUpdateDestroyAPIView):
     authentication_classes = []
     permission_classes = [AllowAny]
     http_method_names = ["get", "patch", "delete", "head", "options"]
-    queryset = Project.objects.filter(archived=False)
+    queryset = Project.objects.all()
     serializer_class = ProjectSerializer
 
-    def perform_destroy(self, instance):
-        instance.archived = True
-        instance.save(update_fields=["archived", "updated_at"])
+    def partial_update(self, request, *args, **kwargs):
+        project = self.get_object()
+        serializer = ProjectUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        project = change_project(project.pk, **serializer.validated_data)
+        return Response(ProjectSerializer(project).data)
+
+    def destroy(self, request, *args, **kwargs):
+        project = self.get_object()
+        data = ProjectUpdateSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        change_project(project.pk, removed=True, revision=data.validated_data.get("revision"))
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @method_decorator(csrf_protect, name="dispatch")
@@ -50,3 +75,13 @@ class FolderBrowseView(APIView):
             else None
         )
         return Response(browse_folders(path))
+
+
+class ProjectReadinessView(generics.GenericAPIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    queryset = Project.objects.all()
+
+    def get(self, request, *args, **kwargs):
+        state = project_readiness(self.get_object().path)
+        return Response({"state": state, "message": MESSAGES.get(state, "")})

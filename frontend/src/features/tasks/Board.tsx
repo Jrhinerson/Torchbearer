@@ -454,7 +454,7 @@ export default function Board() {
                                     <span aria-hidden="true">▱</span>{' '}
                                     <span className="task-project-name">
                                       {task.project.name}
-                                      {task.project.archived && (
+                                      {task.project.removed && (
                                         <span className="removed-project-label">
                                           {' '}
                                           Removed project

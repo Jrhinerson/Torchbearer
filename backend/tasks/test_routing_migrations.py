@@ -98,7 +98,7 @@ def test_merge_upgrades_either_feature_branch_without_losing_task_settings(branc
         assert project.path == repository.path
         if branch == "projects":
             assert saved.routing_mode is None and saved.frontier_agent is None
-            assert project.name == "Preserved project" and project.archived
+            assert project.name == "Preserved project" and project.removed
         else:
             assert saved.routing_mode == "hybrid" and saved.frontier_agent == "claude"
         saved_run = apps.get_model("tasks", "AgentRun").objects.get(pk=run.pk)

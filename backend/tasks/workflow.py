@@ -4,6 +4,7 @@ from django.db import transaction
 from django.db.models import F
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from projects.identity import path_key
 from projects.models import Project
 from rest_framework.exceptions import APIException, ValidationError
 from workflows.profiles import snapshot_for, workflow_snapshot
@@ -91,7 +92,7 @@ def update_settings(task_id, *, revision, **settings):
     if "repository" in settings:
         repository = settings["repository"]
         settings["project"] = (
-            Project.objects.filter(path=repository.path, archived=False).first()
+            Project.objects.active().filter(path_key=path_key(repository.path)).first()
             if repository
             else None
         )

@@ -560,7 +560,7 @@ export default function ProjectPicker({
                                 ),
                               )
                               if (selected?.id === project.id) onSelect(null)
-                              onProjectChange({ ...project, archived: true })
+                              onProjectChange({ ...project, archived: true, removed: true })
                             })
                           }}
                         >

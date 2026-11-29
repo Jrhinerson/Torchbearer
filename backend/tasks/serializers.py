@@ -1,4 +1,5 @@
 from django.db import transaction
+from projects.identity import path_key
 from projects.models import Project
 from projects.serializers import ProjectSerializer
 from rest_framework import serializers
@@ -80,7 +81,7 @@ class TaskSerializer(serializers.ModelSerializer):
     project = ProjectSerializer(read_only=True)
     project_id = serializers.PrimaryKeyRelatedField(
         source="project",
-        queryset=Project.objects.filter(archived=False),
+        queryset=Project.objects.active(),
         required=False,
         allow_null=True,
         write_only=True,
@@ -195,13 +196,13 @@ class TaskSerializer(serializers.ModelSerializer):
                 )[0]
         elif "repository" in data:
             repository = data["repository"]
-            if project and (not repository or repository.path != project.path):
+            if project and (not repository or path_key(repository.path) != project.path_key):
                 raise serializers.ValidationError(
                     {"repository": ["The repository must match the selected project's folder."]}
                 )
             if "project" not in data:
                 data["project"] = (
-                    Project.objects.filter(path=repository.path, archived=False).first()
+                    Project.objects.active().filter(path_key=path_key(repository.path)).first()
                     if repository
                     else None
                 )
