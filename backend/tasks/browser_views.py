@@ -52,6 +52,7 @@ ACTIONS = {
     "back": serializers.Serializer,
     "forward": serializers.Serializer,
     "reload": serializers.Serializer,
+    "move": Coordinates,
     "click": Coordinates,
     "wheel": Wheel,
     "key": Key,
