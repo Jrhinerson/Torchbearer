@@ -31,6 +31,22 @@ class Text(serializers.Serializer):
     text = serializers.CharField(max_length=4000, trim_whitespace=False)
 
 
+class AnnotationPick(Coordinates):
+    kind = serializers.ChoiceField(choices=("element", "region"))
+    version = serializers.IntegerField(min_value=0)
+    scroll_x = serializers.IntegerField()
+    scroll_y = serializers.IntegerField()
+    right = serializers.IntegerField(min_value=1, max_value=WIDTH, required=False)
+    bottom = serializers.IntegerField(min_value=1, max_value=HEIGHT, required=False)
+
+    def validate(self, data):
+        if data["kind"] == "region" and (
+            data.get("right", 0) <= data["x"] or data.get("bottom", 0) <= data["y"]
+        ):
+            raise serializers.ValidationError("Select a region with a width and height.")
+        return data
+
+
 ACTIONS = {
     "navigate": Address,
     "back": serializers.Serializer,
@@ -83,3 +99,10 @@ class BrowserSessionView(LocalView):
 
     def delete(self, request, pk, session):
         return dispatch_preview(HOST.close, str(pk), session, status=204)
+
+
+class BrowserPickView(LocalView):
+    def post(self, request, pk, session):
+        data = AnnotationPick(data=request.data)
+        data.is_valid(raise_exception=True)
+        return dispatch_preview(HOST.pick, str(pk), session, data.validated_data)

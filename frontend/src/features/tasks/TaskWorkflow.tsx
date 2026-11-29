@@ -25,6 +25,7 @@ import { TaskFlow } from './TaskFlow'
 import { DecisionInspector } from './DecisionInspector'
 import { TaskWorkflowEditor } from './WorkflowChoice'
 import { BrowserPanel } from './BrowserPanel'
+import type { BrowserAnnotation } from './browserApi'
 
 const taskTabs = [
   { id: 'workspace', label: 'Workspace' },
@@ -320,6 +321,9 @@ export function WorkflowDialog({
     () => window.matchMedia('(min-width: 1101px)').matches,
   )
   const [focusComposer, setFocusComposer] = useState(0)
+  const [browserAnnotations, setBrowserAnnotations] = useState<
+    BrowserAnnotation[]
+  >([])
   const [localInspectedRunId, setLocalInspectedRunId] = useState<string | null>(
     null,
   )
@@ -603,6 +607,17 @@ export function WorkflowDialog({
               taskId={task.id}
               visible={tab === 'browser'}
               readOnly={Boolean(history?.read_only || routing?.read_only)}
+              canAnnotate={Boolean(
+                history &&
+                !history.read_only &&
+                !busy &&
+                (!task.completed_at || task.latest_run?.stage === 'retro'),
+              )}
+              onAttach={(annotation) => {
+                setBrowserAnnotations((current) => [...current, annotation])
+                setTab('workspace')
+                setFocusComposer((value) => value + 1)
+              }}
             />
           </div>
           <div
@@ -675,6 +690,13 @@ export function WorkflowDialog({
                   Boolean(inspectedRunId && inspectedRunId !== run?.id)
                 }
                 focusRequest={focusComposer}
+                browserAnnotations={browserAnnotations}
+                onRemoveBrowserAnnotation={(id) =>
+                  setBrowserAnnotations((current) =>
+                    current.filter((annotation) => annotation.id !== id),
+                  )
+                }
+                onClearBrowserAnnotations={() => setBrowserAnnotations([])}
                 task={task}
                 history={history}
                 run={run}

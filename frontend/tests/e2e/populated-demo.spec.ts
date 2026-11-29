@@ -32,6 +32,11 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
     path: testInfo.outputPath('populated-operations-desktop.png'),
     fullPage: true,
   })
+  await workspace.getByRole('tab', { name: 'Browser' }).click()
+  await expect(
+    workspace.getByRole('tabpanel', { name: 'Browser' }),
+  ).toContainText('The Browser is unavailable in the read-only demo.')
+  await workspace.getByRole('button', { name: 'Close task review' }).click()
   await page
     .getByRole('button', { name: 'Open Choose queue backend', exact: true })
     .click()
@@ -62,6 +67,7 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
       })
     ).status(),
   ).toBe(403)
+  await discovery.getByRole('button', { name: 'Close task review' }).click()
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.getByRole('tab', { name: 'Activity', exact: true }).click()
   await expect(

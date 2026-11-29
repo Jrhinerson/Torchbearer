@@ -7,9 +7,42 @@ export type BrowserFrame = {
   version: number
   width: number
   height: number
+  scroll: [number, number]
 }
 
 export type BrowserPoint = { x: number; y: number }
+export type BrowserRect = BrowserPoint & { width: number; height: number }
+export type BrowserPick =
+  | ({ kind: 'element' } & BrowserPoint)
+  | ({ kind: 'region'; right: number; bottom: number } & BrowserPoint)
+
+export type BrowserTarget = {
+  url: string
+  title: string
+  scroll: [number, number]
+  rect: BrowserRect
+  selector?: string
+  label?: string
+}
+
+export type BrowserAnnotation = BrowserTarget & { id: string; comment: string }
+
+export function annotationFeedback({
+  url,
+  title,
+  rect,
+  scroll,
+  selector,
+  label,
+  comment,
+}: BrowserAnnotation) {
+  const target = selector
+    ? `Element: ${selector}${label ? ` (${label})` : ''}`
+    : `Region: ${rect.width} × ${rect.height} at (${rect.x + scroll[0]}, ${rect.y + scroll[1]}) in page pixels`
+  return ['Browser annotation', url, title, target, comment]
+    .filter(Boolean)
+    .join('\n')
+}
 
 export type BrowserAction =
   | { action: 'navigate'; url: string }
@@ -42,3 +75,16 @@ export const browserAction = (
 
 export const closeBrowser = (task: string, session: string) =>
   writeJson<void>(browserPath(task, session), 'DELETE')
+
+export const pickBrowserTarget = (
+  task: string,
+  session: string,
+  frame: BrowserFrame,
+  pick: BrowserPick,
+) =>
+  writeJson<BrowserTarget>(browserPath(task, session) + 'pick/', 'POST', {
+    ...pick,
+    version: frame.version,
+    scroll_x: frame.scroll[0],
+    scroll_y: frame.scroll[1],
+  })

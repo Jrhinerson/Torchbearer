@@ -5,9 +5,18 @@ import {
   browserAction,
   closeBrowser,
   openBrowser,
+  pickBrowserTarget,
   readBrowser,
 } from './browserApi'
-import type { BrowserAction, BrowserFrame } from './browserApi'
+import type {
+  BrowserAction,
+  BrowserAnnotation,
+  BrowserFrame,
+  BrowserPick,
+  BrowserPoint,
+  BrowserRect,
+  BrowserTarget,
+} from './browserApi'
 import './browserPanel.css'
 
 function addressUrl(address: string) {
@@ -44,24 +53,48 @@ function imageSource(frame: BrowserFrame) {
   return `data:image/jpeg;base64,${frame.image}`
 }
 
+function rectangle(start: BrowserPoint, end: BrowserPoint): BrowserRect {
+  return {
+    x: Math.min(start.x, end.x),
+    y: Math.min(start.y, end.y),
+    width: Math.abs(start.x - end.x),
+    height: Math.abs(start.y - end.y),
+  }
+}
+
 export function BrowserPanel({
   taskId,
   visible,
   readOnly,
+  canAnnotate,
+  onAttach,
 }: {
   taskId: string
   visible: boolean
   readOnly: boolean
+  canAnnotate: boolean
+  onAttach: (annotation: BrowserAnnotation) => void
 }) {
   const [address, setAddress] = useState<string | null>(null)
   const [frame, setFrame] = useState<BrowserFrame | null>(null)
   const [session, setSession] = useState<string | null>(null)
   const [opening, setOpening] = useState(false)
   const [error, setError] = useState('')
+  const [mode, setMode] = useState<BrowserPick['kind'] | null>(null)
+  const [target, setTarget] = useState<BrowserTarget | null>(null)
+  const [selection, setSelection] = useState<BrowserRect | null>(null)
+  const [comment, setComment] = useState('')
+  const [picking, setPicking] = useState(false)
   const addressField = useRef<HTMLInputElement>(null)
+  const viewport = useRef<HTMLImageElement>(null)
+  const commentField = useRef<HTMLTextAreaElement>(null)
+  const pickRequest = useRef(0)
+  const drag = useRef<{ start: BrowserPoint; frame: BrowserFrame } | null>(null)
   const mounted = useRef(false)
   const handle = useRef<{ id: string; origin: string } | null>(null)
   const inputQueue = useRef(Promise.resolve())
+  const freezeFrame = Boolean(target || picking || selection)
+  const highlight = target?.rect ?? selection
 
   useEffect(() => {
     mounted.current = true
@@ -74,7 +107,7 @@ export function BrowserPanel({
   }, [taskId])
 
   useEffect(() => {
-    if (!visible || !session) return
+    if (!visible || !session || freezeFrame) return
     const controller = new AbortController()
     let nextFrame: ReturnType<typeof setTimeout> | undefined
 
@@ -107,11 +140,67 @@ export function BrowserPanel({
       controller.abort()
       clearTimeout(nextFrame)
     }
-  }, [session, taskId, visible])
+  }, [freezeFrame, session, taskId, visible])
+
+  useEffect(() => {
+    if (visible && target) commentField.current?.focus()
+  }, [target, visible])
+
+  function cancelPick() {
+    pickRequest.current++
+    drag.current = null
+    setMode(null)
+    setTarget(null)
+    setSelection(null)
+    setComment('')
+    setPicking(false)
+  }
+
+  function startPick(next: BrowserPick['kind']) {
+    cancelPick()
+    setError('')
+    if (mode !== next) setMode(next)
+    viewport.current?.focus()
+  }
+
+  async function pick(currentFrame: BrowserFrame, selection: BrowserPick) {
+    const current = handle.current
+    if (!current || picking || !canAnnotate) return
+    const request = ++pickRequest.current
+    setPicking(true)
+    setError('')
+    try {
+      await inputQueue.current
+      const resolved = await pickBrowserTarget(
+        taskId,
+        current.id,
+        currentFrame,
+        selection,
+      )
+      if (handle.current === current && pickRequest.current === request) {
+        setFrame(currentFrame)
+        setTarget(resolved)
+      }
+    } catch (cause) {
+      if (handle.current === current && pickRequest.current === request)
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : 'Could not select the browser target.',
+        )
+    } finally {
+      if (handle.current === current && pickRequest.current === request) {
+        setPicking(false)
+        setSelection(null)
+      }
+    }
+  }
 
   function interact(action: BrowserAction) {
     const current = handle.current
     if (!current || opening || !visible) return
+    if (['navigate', 'back', 'forward', 'reload'].includes(action.action))
+      cancelPick()
     inputQueue.current = inputQueue.current.then(async () => {
       if (handle.current !== current) return
       try {
@@ -131,6 +220,7 @@ export function BrowserPanel({
 
   async function navigate() {
     if (opening || readOnly || !(address ?? frame?.url)) return
+    cancelPick()
     try {
       const url = addressUrl(address ?? frame?.url ?? '')
       const current = handle.current
@@ -167,9 +257,11 @@ export function BrowserPanel({
     if (!session || event.nativeEvent.isComposing) return
     if (event.key === 'Escape') {
       event.preventDefault()
-      addressField.current?.focus()
+      if (mode) cancelPick()
+      else addressField.current?.focus()
       return
     }
+    if (mode) return
     if (['Control', 'Shift', 'Meta', 'Alt'].includes(event.key)) return
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v')
       return
@@ -272,38 +364,193 @@ export function BrowserPanel({
         </p>
       )}
       {frame && session && (
-        <div className="browser-stage">
-          <img
-            className="browser-viewport"
-            src={imageSource(frame)}
-            alt="Browser viewport"
-            aria-label="Browser viewport"
-            tabIndex={0}
-            draggable={false}
-            width={frame.width}
-            height={frame.height}
-            onClick={(event) => {
-              event.currentTarget.focus()
-              interact({ action: 'click', ...pagePoint(event, frame) })
-            }}
-            onWheel={(event) =>
-              interact({
-                action: 'wheel',
-                ...pagePoint(event, frame),
-                dx: scrollAmount(event.deltaX, event.deltaMode, frame.width),
-                dy: scrollAmount(event.deltaY, event.deltaMode, frame.height),
-              })
-            }
-            onKeyDown={press}
-            onPaste={(event) => {
-              event.preventDefault()
-              const text = event.clipboardData
-                .getData('text/plain')
-                .slice(0, 4000)
-              if (text) interact({ action: 'text', text })
-            }}
-          />
-        </div>
+        <>
+          {canAnnotate && (
+            <div className="browser-annotation-toolbar">
+              <button
+                className="button button-quiet"
+                type="button"
+                disabled={opening}
+                aria-pressed={mode === 'element'}
+                onClick={() => startPick('element')}
+              >
+                Pick element
+              </button>
+              <button
+                className="button button-quiet"
+                type="button"
+                disabled={opening}
+                aria-pressed={mode === 'region'}
+                onClick={() => startPick('region')}
+              >
+                Select region
+              </button>
+              {mode && (
+                <button
+                  className="button button-quiet"
+                  type="button"
+                  onClick={cancelPick}
+                >
+                  Cancel annotation
+                </button>
+              )}
+              {mode && !target && !picking && (
+                <span role="status">
+                  {mode === 'element'
+                    ? 'Click an element on the page.'
+                    : 'Drag to select an area of the page.'}
+                </span>
+              )}
+            </div>
+          )}
+          {target && (
+            <form
+              className="browser-annotation-form"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (!canAnnotate || !comment.trim()) return
+                onAttach({
+                  ...target,
+                  id: crypto.randomUUID(),
+                  comment: comment.trim(),
+                })
+                cancelPick()
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape') return
+                event.preventDefault()
+                cancelPick()
+                viewport.current?.focus()
+              }}
+            >
+              <p className="browser-annotation-target">
+                {target.selector ??
+                  `${target.rect.width} × ${target.rect.height} region`}
+              </p>
+              <textarea
+                ref={commentField}
+                className="field"
+                aria-label="Annotation comment"
+                placeholder="Describe what needs attention"
+                rows={2}
+                maxLength={700}
+                value={comment}
+                onChange={(event) => setComment(event.currentTarget.value)}
+              />
+              <button
+                className="button button-primary"
+                type="submit"
+                disabled={!canAnnotate || !comment.trim()}
+              >
+                Attach to draft
+              </button>
+            </form>
+          )}
+          <div className="browser-stage">
+            <div className="browser-screen">
+              <img
+                ref={viewport}
+                className="browser-viewport"
+                data-annotating={mode !== null}
+                src={imageSource(frame)}
+                alt="Browser viewport"
+                aria-label="Browser viewport"
+                tabIndex={0}
+                draggable={false}
+                width={frame.width}
+                height={frame.height}
+                onClick={(event) => {
+                  event.currentTarget.focus()
+                  const point = pagePoint(event, frame)
+                  if (mode === 'element' && !target)
+                    void pick(frame, { kind: 'element', ...point })
+                  if (!mode) interact({ action: 'click', ...point })
+                }}
+                onPointerDown={(event) => {
+                  if (
+                    mode !== 'region' ||
+                    target ||
+                    picking ||
+                    event.button !== 0
+                  )
+                    return
+                  const start = pagePoint(event, frame)
+                  drag.current = { start, frame }
+                  setSelection(rectangle(start, start))
+                  event.currentTarget.setPointerCapture(event.pointerId)
+                }}
+                onPointerMove={(event) => {
+                  if (drag.current)
+                    setSelection(
+                      rectangle(
+                        drag.current.start,
+                        pagePoint(event, drag.current.frame),
+                      ),
+                    )
+                }}
+                onPointerUp={(event) => {
+                  const current = drag.current
+                  if (!current) return
+                  drag.current = null
+                  const { x, y, width, height } = rectangle(
+                    current.start,
+                    pagePoint(event, current.frame),
+                  )
+                  if (width > 2 && height > 2) {
+                    void pick(current.frame, {
+                      kind: 'region',
+                      x,
+                      y,
+                      right: x + width,
+                      bottom: y + height,
+                    })
+                  } else setSelection(null)
+                }}
+                onPointerCancel={() => {
+                  drag.current = null
+                  setSelection(null)
+                }}
+                onWheel={(event) =>
+                  !mode &&
+                  interact({
+                    action: 'wheel',
+                    ...pagePoint(event, frame),
+                    dx: scrollAmount(
+                      event.deltaX,
+                      event.deltaMode,
+                      frame.width,
+                    ),
+                    dy: scrollAmount(
+                      event.deltaY,
+                      event.deltaMode,
+                      frame.height,
+                    ),
+                  })
+                }
+                onKeyDown={press}
+                onPaste={(event) => {
+                  event.preventDefault()
+                  const text = event.clipboardData
+                    .getData('text/plain')
+                    .slice(0, 4000)
+                  if (!mode && text) interact({ action: 'text', text })
+                }}
+              />
+              {highlight && (
+                <div
+                  className="browser-highlight"
+                  aria-hidden="true"
+                  style={{
+                    left: `${(100 * highlight.x) / frame.width}%`,
+                    top: `${(100 * highlight.y) / frame.height}%`,
+                    width: `${(100 * highlight.width) / frame.width}%`,
+                    height: `${(100 * highlight.height) / frame.height}%`,
+                  }}
+                />
+              )}
+            </div>
+          </div>
+        </>
       )}
     </>
   )

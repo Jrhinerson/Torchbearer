@@ -2,6 +2,7 @@
 
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socket import create_connection
 from threading import Thread
 from urllib.parse import urlsplit
 
@@ -98,6 +99,11 @@ class PreviewProxyRequest(BaseHTTPRequestHandler):
         }
         headers["Host"] = authority if port == 80 else f"{authority}:{port}"
         try:
+            if host == "localhost":
+                try:
+                    upstream.connect()
+                except OSError:
+                    upstream.sock = create_connection(("::1", port), upstream.timeout)
             upstream.request(self.command, path, self.rfile.read(size) if size else None, headers)
             response = upstream.getresponse()
         except OSError, HTTPException, ValueError:
