@@ -27,6 +27,11 @@ AUTHORED_GRAPHS = {
         ("accept",),
         ("intended behavioral reason", "refactoring"),
     ),
+    "diagnose-regression": (
+        "reproduce",
+        ("accept",),
+        ("detects the reported failure", "original reproduction"),
+    ),
 }
 
 
