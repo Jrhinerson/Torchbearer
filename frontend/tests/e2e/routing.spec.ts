@@ -27,7 +27,11 @@ async function backlog(
     })
     .click()
   await composer.getByRole('button', { name: 'Add to backlog' }).click()
-  const card = page.getByRole('article', { name: title, exact: true })
+  const card = page.getByRole('article', {
+    name: title,
+    exact: true,
+    includeHidden: true,
+  })
   await expect(card).toBeVisible()
   return card
 }
@@ -41,12 +45,7 @@ async function start(page: Page, card: Locator, title: string) {
     .click()
   await card.getByRole('button', { name: /View run|Review step/ }).click()
   const workspace = page.getByRole('dialog', { name: title, exact: true })
-  await workspace
-    .getByRole('tab', { name: 'Conversation', exact: true })
-    .click()
-  await workspace
-    .getByRole('button', { name: 'Focus workspace', exact: true })
-    .click()
+  await workspace.getByRole('tab', { name: 'Workspace', exact: true }).click()
   return workspace
 }
 
@@ -146,7 +145,11 @@ test('chooses a missing repository in settings while keeping card controls compa
   const composer = page.getByRole('dialog', { name: 'New task', exact: true })
   await composer.getByLabel('Title', { exact: false }).fill(title)
   await composer.getByRole('button', { name: 'Add to backlog' }).click()
-  const card = page.getByRole('article', { name: title, exact: true })
+  const card = page.getByRole('article', {
+    name: title,
+    exact: true,
+    includeHidden: true,
+  })
   await card
     .getByRole('button', { name: `Expand ${title}`, exact: true })
     .click()
@@ -270,10 +273,7 @@ for (const policy of [
       .click()
     await expect(card).toContainText('Approved')
     await card.getByRole('button', { name: 'View history' }).click()
-    await review.getByRole('tab', { name: 'Conversation', exact: true }).click()
-    await review
-      .getByRole('button', { name: 'Focus workspace', exact: true })
-      .click()
+    await review.getByRole('tab', { name: 'Workspace', exact: true }).click()
     await expect(review.locator('.workflow-run')).toHaveCount(
       policy.mode === 'hybrid' ? 4 : 3,
     )
@@ -294,10 +294,7 @@ test('refines a Backlog task through questions and carries the answers into Plan
     .click()
   await card.getByRole('button', { name: 'Refine task', exact: true }).click()
   const review = page.getByRole('dialog', { name: title, exact: true })
-  await review.getByRole('tab', { name: 'Conversation', exact: true }).click()
-  await review
-    .getByRole('button', { name: 'Focus workspace', exact: true })
-    .click()
+  await review.getByRole('tab', { name: 'Workspace', exact: true }).click()
   await expect(
     review
       .locator('.planning-conversation')
@@ -305,8 +302,12 @@ test('refines a Backlog task through questions and carries the answers into Plan
   ).toBeVisible({ timeout: 20000 })
   await expect(
     page
-      .getByRole('region', { name: 'Needs you', exact: true })
-      .getByRole('article', { name: title }),
+      .getByRole('region', {
+        name: 'Needs you',
+        exact: true,
+        includeHidden: true,
+      })
+      .getByRole('article', { name: title, includeHidden: true }),
   ).toBeVisible()
   await expect(card.getByLabel('Approach', { exact: true })).toHaveCount(0)
   await expect(card.getByRole('button', { name: /^Delete / })).toHaveCount(0)
@@ -373,10 +374,7 @@ test('requires one routing choice before continuing an existing started task', a
   )
   await review.getByRole('button', { name: 'Save routing' }).click()
   await expect(review.getByLabel('Approach')).toHaveCount(0)
-  await review.getByRole('tab', { name: 'Conversation', exact: true }).click()
-  await review
-    .getByRole('button', { name: 'Focus workspace', exact: true })
-    .click()
+  await review.getByRole('tab', { name: 'Workspace', exact: true }).click()
   await advance(review, 'Retry reply')
   await expect(
     review
@@ -473,8 +471,10 @@ test('prevents approval after the reviewed code changes', async ({ page }) => {
   await expect(approve).toBeDisabled({ timeout: 10000 })
   await expect(
     review
-      .locator('.planning-conversation')
-      .getByText(/made this result stale/),
+      .getByRole('complementary', { name: 'Task evidence and actions' })
+      .getByText(
+        /Review is unavailable until the current workspace matches this result/,
+      ),
   ).toBeVisible()
 })
 
@@ -570,10 +570,7 @@ test('revises working stages in the conversation and requests changes from final
   await review.getByRole('button', { name: 'Close task review' }).click()
   await page.reload()
   await card.getByRole('button', { name: `Open ${title}`, exact: true }).click()
-  await review.getByRole('tab', { name: 'Conversation', exact: true }).click()
-  await review
-    .getByRole('button', { name: 'Focus workspace', exact: true })
-    .click()
+  await review.getByRole('tab', { name: 'Workspace', exact: true }).click()
   await expect(review.locator('.workflow-run')).toHaveCount(6)
   await expect(
     review.getByRole('list', { name: 'Task conversation' }),
@@ -682,10 +679,7 @@ for (const width of [1280, 390]) {
       .getByRole('button', { name: `Open ${title}`, exact: true })
       .click()
     review = page.getByRole('dialog', { name: title, exact: true })
-    await review.getByRole('tab', { name: 'Conversation', exact: true }).click()
-    await review
-      .getByRole('button', { name: 'Focus workspace', exact: true })
-      .click()
+    await review.getByRole('tab', { name: 'Workspace', exact: true }).click()
     await expect(thread().locator('.planning-message-user')).toHaveCount(2)
     await expect(thread()).toContainText(firstMessage)
     await message().fill('Also offer a clear filter button.')

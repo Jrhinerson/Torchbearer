@@ -133,6 +133,10 @@ export function DecisionInspector({
                   'plan_message',
                   'revise',
                   'send_back',
+                  'cancel',
+                  'retry',
+                  'refine',
+                  'retro',
                 ].includes(action.action) &&
                 action.label !== 'Answer question' &&
                 !(action.action === 'start' && run?.state === 'succeeded'),
@@ -191,37 +195,39 @@ export function DecisionInspector({
         </>
       )}
       <section aria-label="Validation evidence">
-        <h4>Evidence</h4>
-        {evidence.length ? (
-          <ul className="evidence-list">
-            {evidence.map((check, index) => (
-              <li key={index} data-outcome={check.outcome}>
-                <span>
-                  {check.outcome === 'pass'
-                    ? '✓'
-                    : check.outcome === 'fail'
-                      ? '×'
-                      : '○'}{' '}
-                  {check.outcome.replaceAll('_', ' ')}
-                </span>
-                <code>{check.command}</code>
-                <details>
-                  <summary>Command report</summary>
-                  <p>{check.details}</p>
-                </details>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="workflow-hint">
-            No validation commands reported for this attempt.
-          </p>
-        )}
-        {run && (
-          <p className="workflow-hint">
-            Source: attempt {run.sequence} · {agentLabel(run.agent, routing)}
-          </p>
-        )}
+        <details className="inspector-evidence">
+          <summary>Evidence</summary>
+          {evidence.length ? (
+            <ul className="evidence-list">
+              {evidence.map((check, index) => (
+                <li key={index} data-outcome={check.outcome}>
+                  <span>
+                    {check.outcome === 'pass'
+                      ? '✓'
+                      : check.outcome === 'fail'
+                        ? '×'
+                        : '○'}{' '}
+                    {check.outcome.replaceAll('_', ' ')}
+                  </span>
+                  <code>{check.command}</code>
+                  <details>
+                    <summary>Command report</summary>
+                    <p>{check.details}</p>
+                  </details>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="workflow-hint">
+              No validation commands reported for this attempt.
+            </p>
+          )}
+          {run && (
+            <p className="workflow-hint">
+              Source: attempt {run.sequence} · {agentLabel(run.agent, routing)}
+            </p>
+          )}
+        </details>
       </section>
       {run?.result.workflow_steps && (
         <section aria-label="Procedure evidence">

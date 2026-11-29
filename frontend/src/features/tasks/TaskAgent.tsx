@@ -11,6 +11,18 @@ const logos: Record<Agent, string> = {
   pi: piLogo,
 }
 
+export function AgentLogo({ agent }: { agent: Agent }) {
+  return (
+    <img
+      className="task-agent-logo"
+      data-agent={agent}
+      src={logos[agent]}
+      alt=""
+      aria-hidden="true"
+    />
+  )
+}
+
 export function TaskAgent({
   task,
   routing,
@@ -32,13 +44,7 @@ export function TaskAgent({
         aria-hidden="true"
       />
       {agent ? (
-        <img
-          className="task-agent-logo"
-          data-agent={agent}
-          src={logos[agent]}
-          alt=""
-          aria-hidden="true"
-        />
+        <AgentLogo agent={agent} />
       ) : (
         <span className="task-agent-unassigned" aria-hidden="true">
           ?

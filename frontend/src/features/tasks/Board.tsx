@@ -55,9 +55,6 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
 export default function Board() {
   const publishSummary = useContext(OperationsSummaryContext)
   const [overview, setOverview] = useState<OperationsOverview | null>(null)
-  const [query, setQuery] = useState('')
-  const [projectFilter, setProjectFilter] = useState('')
-  const [projectOptions, setProjectOptions] = useState<Project[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(
     () => new Set(),
@@ -66,6 +63,7 @@ export default function Board() {
   const [repositories, setRepositories] = useState<Repository[]>([])
   const [routingMode, setRoutingMode] = useState<Approach>('frontier')
   const [frontier, setFrontier] = useState<FrontierAgent>('codex')
+  const selectionTrigger = useRef<HTMLElement | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedFallback, setSelectedFallback] = useState<Task | null>(null)
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
@@ -118,9 +116,28 @@ export default function Board() {
   )
 
   function selectTask(task: Task, runId: string | null = null) {
+    selectionTrigger.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
     setSelectedFallback(task)
     setSelectedRunId(runId)
     setSelectedId(task.id)
+  }
+
+  function closeTask() {
+    const id = selectedId
+    const trigger = selectionTrigger.current
+    setSelectedId(null)
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected) trigger.focus()
+      else if (id)
+        document
+          .querySelector<HTMLElement>(
+            `.task-title-button[data-task-id="${id}"]`,
+          )
+          ?.focus()
+    })
   }
 
   function toggleTask(id: string) {
@@ -147,7 +164,7 @@ export default function Board() {
       const version = mutation.current
       try {
         const [updated, configuration, registered] = await Promise.all([
-          getOperations(controller.signal, query, projectFilter),
+          getOperations(controller.signal),
           initial ? getRouting(controller.signal) : Promise.resolve(null),
           initial ? listRepositories(controller.signal) : Promise.resolve(null),
         ])
@@ -159,17 +176,6 @@ export default function Board() {
           )
           setOverview(updated)
           publishSummary?.(updated)
-          setProjectOptions((current) => {
-            const projects = new Map(
-              current.map((project) => [project.id, project]),
-            )
-            updated.tasks.forEach((task) => {
-              if (task.project) projects.set(task.project.id, task.project)
-            })
-            return [...projects.values()].sort((a, b) =>
-              a.name.localeCompare(b.name),
-            )
-          })
           if (configuration) setRouting(configuration)
           else
             setRouting((current) =>
@@ -203,7 +209,7 @@ export default function Board() {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [query, projectFilter, reload, publishSummary])
+  }, [reload, publishSummary])
 
   function openComposer() {
     setSaveError('')
@@ -274,50 +280,37 @@ export default function Board() {
   return (
     <>
       <header className="operations-heading">
-        <div>
-          <h1>Operations</h1>
-          <p>Agent work, handoffs, and decisions.</p>
+        <h1>Operations</h1>
+        <div
+          className="operations-view-switch"
+          role="tablist"
+          aria-label="Operations views"
+        >
+          {(['board', 'activity'] as const).map((mode) => (
+            <button
+              className="button button-quiet"
+              id={`operations-${mode}-tab`}
+              aria-controls={`operations-${mode}-panel`}
+              type="button"
+              role="tab"
+              aria-selected={view === mode}
+              onClick={() => setView(mode)}
+              key={mode}
+            >
+              {mode === 'board' ? 'Board' : 'Activity'}
+            </button>
+          ))}
         </div>
-        <div className="operations-filters">
-          <label className="sr-only" htmlFor="operations-search">
-            Search tasks
-          </label>
-          <input
-            id="operations-search"
-            className="field"
-            type="search"
-            placeholder="Search tasks…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <label className="sr-only" htmlFor="operations-project">
-            Filter by project
-          </label>
-          <select
-            id="operations-project"
-            className="field"
-            value={projectFilter}
-            onChange={(event) => setProjectFilter(event.target.value)}
-          >
-            <option value="">All projects</option>
-            <option value="none">No project</option>
-            {projectOptions.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.name}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="button button-primary new-task-button"
-            aria-busy={loading}
-            ref={newTaskButton}
-            onClick={openComposer}
-            disabled={loading || Boolean(loadError) || overview?.read_only}
-          >
-            <span aria-hidden="true">+</span> New Task
-          </button>
-        </div>
+        <button
+          type="button"
+          className="button button-primary new-task-button"
+          aria-busy={loading}
+          ref={newTaskButton}
+          onClick={openComposer}
+          disabled={loading || Boolean(loadError) || overview?.read_only}
+        >
+          <span aria-hidden="true">+</span> New Task
+        </button>
       </header>
       {overview?.read_only && (
         <p className="feedback feedback-warning" role="status">
@@ -344,26 +337,6 @@ export default function Board() {
           {syncError} The board will retry automatically.
         </p>
       )}
-      <div
-        className="operations-view-switch"
-        role="tablist"
-        aria-label="Operations views"
-      >
-        {(['board', 'activity'] as const).map((mode) => (
-          <button
-            className="button button-quiet"
-            id={`operations-${mode}-tab`}
-            aria-controls={`operations-${mode}-panel`}
-            type="button"
-            role="tab"
-            aria-selected={view === mode}
-            onClick={() => setView(mode)}
-            key={mode}
-          >
-            {mode === 'board' ? 'Board' : 'Activity'}
-          </button>
-        ))}
-      </div>
       <div
         hidden={view !== 'board'}
         id="operations-board-panel"
@@ -466,6 +439,7 @@ export default function Board() {
                                   <button
                                     type="button"
                                     className="task-title-button"
+                                    data-task-id={task.id}
                                     aria-label={`Open ${task.title}`}
                                     onClick={() => selectTask(task)}
                                   >
@@ -594,9 +568,8 @@ export default function Board() {
           aria-labelledby="operations-activity-tab"
         >
           <OperationsActivity
-            key={`${query}:${projectFilter}`}
-            query={query}
-            project={projectFilter}
+            query=""
+            project=""
             refreshToken={overview?.observed_at}
             onSelect={(taskId, runId) => {
               const task = tasks.find((entry) => entry.id === taskId)
@@ -735,11 +708,10 @@ export default function Board() {
           routing={routing}
           onTask={updateTask}
           onAdded={repositoryAdded}
-          onClose={() => setSelectedId(null)}
+          onClose={closeTask}
         />
       ) : selectedTask ? (
         <WorkflowDialog
-          embedded
           selectedRunId={selectedRunId}
           onInspectRun={setSelectedRunId}
           refreshToken={overview?.observed_at}
@@ -747,7 +719,7 @@ export default function Board() {
           task={selectedTask}
           routing={routing}
           onTask={updateTask}
-          onClose={() => setSelectedId(null)}
+          onClose={closeTask}
         />
       ) : null}
       <p className="sr-only" aria-live="polite">

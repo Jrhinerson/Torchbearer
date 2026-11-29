@@ -938,6 +938,13 @@ main {
 }
 .planning-dialog .dialog-heading > div {
   flex: 1;
+  min-width: 0;
+}
+.planning-dialog .workflow-header-hint {
+  margin: var(--space-1) 0 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .planning-dialog .close-dialog-button {
   margin: 0;
@@ -974,10 +981,13 @@ main {
   margin: var(--space-5);
 }
 .planning-conversation {
+  --chat-content-width: 46rem;
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
+  background: var(--color-canvas);
 }
 .planning-thread {
   display: flex;
@@ -990,28 +1000,31 @@ main {
   flex-direction: column;
   gap: var(--space-8);
   width: 100%;
-  max-width: 52rem;
   min-height: 0;
   list-style: none;
   margin: 0 auto;
-  padding: var(--space-6) var(--space-5);
+  padding: var(--space-6)
+    max(var(--space-5), calc((100% - var(--chat-content-width)) / 2));
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-gutter: stable both-edges;
 }
 .planning-message {
   min-width: 0;
   flex-shrink: 0;
   font-size: var(--text-body);
-  line-height: 1.8;
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
 .planning-message-user {
   align-self: flex-end;
-  max-width: 84%;
+  max-width: 80%;
+}
+.planning-user-bubble {
   border-radius: 1rem;
   padding: var(--space-3) var(--space-4);
-  background: var(--color-selection);
+  background: var(--color-chat-message);
 }
 .planning-message-agent {
   align-self: stretch;
@@ -1021,10 +1034,6 @@ main {
   margin: 0;
   font-weight: var(--weight-semibold);
 }
-.planning-message-text {
-  white-space: pre-wrap;
-}
-.planning-message-summary + .planning-message-text,
 .planning-message-summary + .planning-markdown {
   margin-top: var(--space-3);
 }
@@ -1041,6 +1050,17 @@ main {
   flex-shrink: 0;
   border-radius: 50%;
   background: var(--color-primary);
+  animation: chat-thinking 1.5s ease-in-out infinite;
+}
+@keyframes chat-thinking {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .planning-thinking-dot {
+    animation: none;
+  }
 }
 .planning-reply-error {
   margin: var(--space-2) 0 0;
@@ -1048,14 +1068,14 @@ main {
 }
 .planning-jump {
   position: absolute;
-  right: max(var(--space-5), calc((100% - 48rem) / 2));
+  left: 50%;
+  transform: translateX(-50%);
   bottom: var(--space-3);
   border-radius: var(--radius-pill);
   font-size: var(--text-meta);
   box-shadow: var(--shadow-card);
 }
-.planning-jump svg,
-.planning-agent svg {
+.planning-jump svg {
   width: 1rem;
   height: 1rem;
   flex-shrink: 0;
@@ -1068,15 +1088,16 @@ main {
 .planning-footer {
   flex-shrink: 0;
   width: 100%;
-  max-width: 52rem;
+  max-width: calc(var(--chat-content-width) + 2 * var(--space-5));
   margin-inline: auto;
   padding: var(--space-3) var(--space-5);
 }
 .planning-composer {
   padding: var(--space-2);
   border: 1px solid var(--color-border);
-  border-radius: 1.25rem;
+  border-radius: 1rem;
   background: var(--color-surface-raised);
+  box-shadow: var(--shadow-card);
 }
 .planning-composer:focus-within {
   border-color: var(--color-focus);
@@ -1118,6 +1139,11 @@ main {
   align-items: center;
   gap: var(--space-1);
 }
+.planning-agent .task-agent-logo,
+.workflow-run-meta .task-agent-logo {
+  width: 1rem;
+  height: 1rem;
+}
 .planning-send {
   width: var(--control-size);
   height: var(--control-size);
@@ -1150,7 +1176,11 @@ main {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-3) 0 var(--space-4);
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-dialog);
+  background: var(--color-surface);
   font-size: var(--text-compact);
 }
 .planning-approval > div {
@@ -1227,6 +1257,61 @@ main {
   background: var(--color-input);
   white-space: pre;
   line-height: 1.7;
+}
+.planning-code-block {
+  margin-block: var(--space-4);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-input);
+}
+.planning-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: var(--space-3) var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--text-meta);
+}
+.planning-code-block pre {
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+}
+.message-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity var(--duration-feedback);
+}
+.planning-message-user .message-actions {
+  justify-content: flex-end;
+}
+.planning-message:hover > .message-actions,
+.planning-message:focus-within > .message-actions {
+  opacity: 1;
+}
+.message-copy {
+  display: inline-flex;
+}
+.message-copy-button svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (hover: none), (pointer: coarse) {
+  .message-actions {
+    opacity: 1;
+  }
 }
 .planning-markdown pre code {
   padding: 0;
@@ -1346,9 +1431,16 @@ main {
   border-top: 1px solid var(--color-border);
 }
 .workflow-run-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
   margin: 0 0 var(--space-2);
   color: var(--color-text-muted);
   font-size: var(--text-meta);
+}
+.workflow-run-stage {
+  margin-left: auto;
 }
 .workflow-evidence {
   min-width: 0;

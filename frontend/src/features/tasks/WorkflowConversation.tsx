@@ -1,15 +1,9 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { agentLabel } from './api'
-import type {
-  Routing,
-  Run,
-  RunHistory,
-  Stage,
-  SupportStage,
-  Task,
-  WorkspaceChanges,
-} from './api'
+import type { Routing, Run, RunHistory, Stage, SupportStage, Task } from './api'
 import { PlanningMessage } from './PlanningMessage'
+import { MessageActions } from './MessageActions'
+import { AgentLogo } from './TaskAgent'
 import {
   stageLabels,
   taskStageLabel,
@@ -28,8 +22,6 @@ export function WorkflowConversation({
   canApprove,
   approvalHint,
   error,
-  workspace,
-  workspaceError,
   onMessage,
   onRetry,
   onStop,
@@ -49,8 +41,6 @@ export function WorkflowConversation({
   canApprove: boolean
   approvalHint: string
   error: string
-  workspace: WorkspaceChanges | null
-  workspaceError: string
   onMessage: (action: MessageAction, message: string) => Promise<boolean>
   onRetry: () => void
   onStop: () => void
@@ -95,6 +85,12 @@ export function WorkflowConversation({
     Stage | SupportStage
   const agent = task.stage_agents[target]
   const name = agent ? agentLabel(agent, routing) : 'Agent'
+  const openingMessage = [
+    task.title,
+    task.description !== task.title ? task.description : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n')
   const unavailable = Boolean(
     agent &&
     routing?.agents.find((entry) => entry.id === agent)?.available === false,
@@ -142,10 +138,23 @@ export function WorkflowConversation({
         ? 'Sending returns the task to ' + taskStageLabel(task, returnStage)
         : 'Sending reruns ' + taskStageLabel(task, task.status)
 
-  useEffect(() => {
-    if (followReplies.current && thread.current)
-      thread.current.scrollTop = thread.current.scrollHeight
-  }, [task.latest_run?.id, task.latest_run?.state, history.runs])
+  useLayoutEffect(() => {
+    const element = thread.current
+    if (!element) return
+    // Follow new content and layout changes only while the reader is at the end.
+    // Observing rows also covers expanded diagnostics and Markdown reflow.
+    const observer = new ResizeObserver(() => {
+      if (followReplies.current) element.scrollTop = element.scrollHeight
+      const atEnd =
+        element.scrollHeight - element.scrollTop - element.clientHeight < 60
+      followReplies.current = atEnd
+      setFollowing(atEnd)
+    })
+    observer.observe(element)
+    for (const row of element.children) observer.observe(row)
+    if (followReplies.current) element.scrollTop = element.scrollHeight
+    return () => observer.disconnect()
+  }, [history.runs, active])
 
   useLayoutEffect(() => {
     const element = composer.current
@@ -214,12 +223,15 @@ export function WorkflowConversation({
         >
           <li className="planning-message planning-message-user">
             <span className="sr-only">You</span>
-            {task.description && task.description !== task.title && (
-              <p className="planning-message-summary">{task.title}</p>
-            )}
-            <div className="planning-message-text">
-              {task.description || task.title}
+            <div className="planning-user-bubble">
+              {task.description && task.description !== task.title && (
+                <p className="planning-message-summary">{task.title}</p>
+              )}
+              <PlanningMessage>
+                {task.description || task.title}
+              </PlanningMessage>
             </div>
+            <MessageActions text={openingMessage} timestamp={task.created_at} />
           </li>
           {attempts.map((attempt, index) => (
             <Fragment key={attempt.id}>
@@ -267,61 +279,6 @@ export function WorkflowConversation({
                   evidence, and remaining risks before approving.
                 </p>
               </section>
-            </li>
-          )}
-          {!planning && !active && (
-            <li className="workflow-evidence">
-              <details>
-                <summary>Current code changes</summary>
-                <p className="workflow-hint">
-                  {task.branch}
-                  <br />
-                  <span className="workspace-path">
-                    {task.workspace_path || 'Workspace not available.'}
-                  </span>
-                </p>
-                {workspaceError ? (
-                  <p
-                    role="alert"
-                    className="feedback feedback-error form-error"
-                  >
-                    {workspaceError}
-                  </p>
-                ) : workspace ? (
-                  <>
-                    <pre className="run-log">
-                      {workspace.diff || 'No code changes.'}
-                    </pre>
-                    {workspace.truncated && (
-                      <p className="workflow-hint">
-                        Preview truncated. Review the full diff in the task
-                        worktree.
-                      </p>
-                    )}
-                  </>
-                ) : (
-                  <p role="status">Loading code changes…</p>
-                )}
-              </details>
-            </li>
-          )}
-          {!planning && history.decisions.length > 0 && (
-            <li className="workflow-evidence">
-              <details className="decision-history">
-                <summary>Human decisions</summary>
-                <ol>
-                  {history.decisions.map((decision) => (
-                    <li key={decision.id}>
-                      <strong>{decision.action.replaceAll('_', ' ')}</strong> ·{' '}
-                      {decision.from_stage} → {decision.to_stage}
-                      <time dateTime={decision.created_at}>
-                        {new Date(decision.created_at).toLocaleString()}
-                      </time>
-                      {decision.feedback && <p>{decision.feedback}</p>}
-                    </li>
-                  ))}
-                </ol>
-              </details>
             </li>
           )}
         </ol>
@@ -466,9 +423,7 @@ export function WorkflowConversation({
                       taskStageLabel(task, target)
                     }
                   >
-                    <svg aria-hidden="true" viewBox="0 0 20 20">
-                      <path d="m10 2 2.2 5.8L18 10l-5.8 2.2L10 18l-2.2-5.8L2 10l5.8-2.2Z" />
-                    </svg>
+                    {agent && <AgentLogo agent={agent} />}
                     {name}
                   </span>
                 </div>
@@ -560,7 +515,10 @@ function ConversationTurn({
       {run.feedback && (
         <li className="planning-message planning-message-user">
           <span className="sr-only">You</span>
-          <div className="planning-message-text">{run.feedback}</div>
+          <div className="planning-user-bubble">
+            <PlanningMessage>{run.feedback}</PlanningMessage>
+          </div>
+          <MessageActions text={run.feedback} timestamp={run.created_at} />
         </li>
       )}
       {(hasReply || failure) && (
@@ -578,8 +536,11 @@ function ConversationTurn({
           }
         >
           <p className="workflow-run-meta">
-            {stageLabels[run.stage]} · {agentLabel(run.agent, routing)} · Run{' '}
-            {run.sequence}
+            <AgentLogo agent={run.agent} />
+            <span>{agentLabel(run.agent, routing)}</span>
+            <span className="workflow-run-stage">
+              {stageLabels[run.stage]} · Run {run.sequence}
+            </span>
           </p>
           {run.result.summary && (
             <p className="planning-message-summary">{run.result.summary}</p>
@@ -627,6 +588,14 @@ function ConversationTurn({
                 <pre className="run-log">{run.log}</pre>
               </details>
             </div>
+          )}
+          {hasReply && (
+            <MessageActions
+              text={[run.result.summary, run.result.details]
+                .filter(Boolean)
+                .join('\n\n')}
+              timestamp={run.finished_at || run.created_at}
+            />
           )}
         </li>
       )}
