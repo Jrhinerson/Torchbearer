@@ -351,6 +351,12 @@ class GitHubService:
             lambda client, token, _snapshot: operation(client, token), reconnect
         )
 
+    def repository_query(self, query):
+        def reconnect():
+            raise GitHubError("Connect or reconnect GitHub in Settings to continue.")
+
+        return self._with_connection(query, reconnect)
+
     def _with_connection(self, operation, disconnected):
         # Refresh tokens are single-use: concurrent tabs must not rotate the same token twice.
         # Keep cancellation/disconnect free to take the separate service lock during HTTPS.
@@ -410,6 +416,10 @@ class GitHubService:
                 if error.code in {"unauthorized", "reauthorization_required"}:
                     self._invalidate(snapshot)
                     return disconnected()
+                if error.code == "rate_limited":
+                    raise GitHubError(
+                        "GitHub rate limit reached. Wait a moment and try again."
+                    ) from None
                 raise GitHubError(str(error)) from None
             except CredentialError as error:
                 raise GitHubError(str(error)) from None

@@ -6,12 +6,12 @@ export default function FolderBrowser({
   initialPath,
   onChoose,
   onCancel,
-  onClone,
+  alternatives,
 }: {
   initialPath?: string
   onChoose: (path: string) => void
   onCancel: () => void
-  onClone?: () => void
+  alternatives?: readonly { label: string; select: () => void }[]
 }) {
   const [listing, setListing] = useState<FolderListing | null>(null)
   const [path, setPath] = useState(initialPath ?? '')
@@ -93,14 +93,22 @@ export default function FolderBrowser({
       >
         <div className="folder-toolbar">
           <strong>Choose a local folder</strong>
-          {onClone && (
-            <button
-              type="button"
-              className="button button-link"
-              onClick={onClone}
+          {alternatives && (
+            <div
+              className="folder-alternatives"
+              aria-label="Other project sources"
             >
-              Clone a Git URL
-            </button>
+              {alternatives.map(({ label, select }) => (
+                <button
+                  key={label}
+                  type="button"
+                  className="button button-link"
+                  onClick={select}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           )}
         </div>
         <p className="project-hint">

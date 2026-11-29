@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { locationChanged, navigateTo } from '../lib/navigation'
+import { ProjectProvider } from '../features/projects/projectState'
+import ProjectSidebar from '../features/projects/ProjectSidebar'
+import { TaskDraftProvider } from '../features/tasks/taskDraft'
 import Board from '../features/tasks/Board'
 import WorkflowsPage from '../features/workflows/WorkflowsPage'
 import SettingsPage from '../features/settings/SettingsPage'
@@ -41,8 +44,22 @@ const pages = [
 ]
 
 export default function App() {
+  return (
+    <ProjectProvider>
+      <TaskDraftProvider>
+        <AppShell />
+      </TaskDraftProvider>
+    </ProjectProvider>
+  )
+}
+
+function AppShell() {
   const [summary, setSummary] = useState<OperationsOverview | null>(null)
-  const [pathname, setPathname] = useState(() => window.location.pathname)
+  const [location, setLocation] = useState(() => new URL(window.location.href))
+  const pathname = location.pathname
+  const project = location.searchParams.get('project') ?? ''
+  const view =
+    location.searchParams.get('view') === 'activity' ? 'activity' : 'board'
   const main = useRef<HTMLElement>(null)
   const previousPath = useRef(pathname)
   const page = pages.find(
@@ -52,7 +69,7 @@ export default function App() {
 
   useEffect(() => {
     function handlePopState() {
-      setPathname(window.location.pathname)
+      setLocation(new URL(window.location.href))
     }
     window.addEventListener(locationChanged, handlePopState)
     return () => window.removeEventListener(locationChanged, handlePopState)
@@ -80,7 +97,7 @@ export default function App() {
 
     event.preventDefault()
     const destination = event.currentTarget
-    if (destination.pathname === window.location.pathname) return
+    if (destination.href === window.location.href) return
     navigateTo(destination.href)
   }
 
@@ -136,6 +153,10 @@ export default function App() {
                 </a>
               ))}
             </nav>
+            <ProjectSidebar
+              scope={page?.href === '/' ? project : 'settings'}
+              summary={summary}
+            />
             {page?.href === '/' && <AgentActivity summary={summary} />}
           </aside>
           <div className="app-content">
@@ -144,8 +165,12 @@ export default function App() {
               tabIndex={-1}
               aria-label={page?.label ?? 'Page not found'}
             >
-              {Page ? (
-                <Page />
+              {Page === Board ? (
+                <Board scope={project} view={view} />
+              ) : Page === SettingsPage ? (
+                <SettingsPage projectId={project} />
+              ) : Page ? (
+                <WorkflowsPage />
               ) : (
                 <section className="placeholder-page">
                   <h1>Page not found</h1>

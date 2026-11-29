@@ -20,9 +20,12 @@ from .workspaces import ensure_workspace, fingerprint
 
 
 class WorkerLock:
+    def __init__(self, name="agent-worker"):
+        self.name = name
+
     def __enter__(self):
         settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
-        self.file = (settings.DATA_DIR / "agent-worker.lock").open("a+b")
+        self.file = (settings.DATA_DIR / f"{self.name}.lock").open("a+b")
         self.file.seek(0, os.SEEK_END)
         if not self.file.tell():
             self.file.write(b"0")
@@ -39,7 +42,10 @@ class WorkerLock:
                 fcntl.flock(self.file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
             self.file.close()
-            raise RuntimeError("Another agent worker already owns this data directory.") from error
+            worker = self.name.removesuffix("-worker").replace("-", " ")
+            raise RuntimeError(
+                f"Another {worker} worker already owns this data directory."
+            ) from error
         return self
 
     def __exit__(self, *args):

@@ -10,6 +10,8 @@ import {
   taskApprovalLabel,
 } from './workflowLabels'
 
+const conversationDrafts = new Map<string, string>()
+
 type MessageAction = 'plan_message' | 'revise' | 'send_back' | SupportStage
 
 export function WorkflowConversation({
@@ -59,7 +61,14 @@ export function WorkflowConversation({
     : retrospective
       ? 'retro'
       : task.status
-  const [draft, setDraft] = useState('')
+  const [draft, updateDraft] = useState(
+    () => conversationDrafts.get(task.id) ?? '',
+  )
+  function setDraft(value: string) {
+    if (value) conversationDrafts.set(task.id, value)
+    else conversationDrafts.delete(task.id)
+    updateDraft(value)
+  }
   const [action, setAction] = useState<MessageAction>(
     refining
       ? 'refine'
