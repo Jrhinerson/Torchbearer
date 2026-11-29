@@ -169,6 +169,23 @@ export function TaskFlow({
           ))}
         </ol>
       </details>
+      {flow.decisions.length > 0 && (
+        <details className="decision-history">
+          <summary>Human decisions ({flow.decisions.length})</summary>
+          <ol>
+            {flow.decisions.map((decision) => (
+              <li key={decision.id}>
+                <strong>{decision.action.replaceAll('_', ' ')}</strong>{' '}
+                {decision.from_stage} {'\u2192'} {decision.to_stage}
+                <time dateTime={decision.created_at}>
+                  {new Date(decision.created_at).toLocaleString()}
+                </time>
+                {decision.feedback && <p>{decision.feedback}</p>}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
       {flow.edges
         .filter((edge) => edge.kind === 'rework')
         .map((edge) => (

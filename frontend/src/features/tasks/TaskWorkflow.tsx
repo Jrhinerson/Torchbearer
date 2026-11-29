@@ -281,7 +281,6 @@ export function WorkflowDialog({
   onTask,
   onClose,
   routing,
-  embedded = false,
   refreshToken,
   selectedRunId,
   onInspectRun,
@@ -290,13 +289,11 @@ export function WorkflowDialog({
   onTask: (task: Task) => void
   onClose: () => void
   routing: Routing | null
-  embedded?: boolean
   refreshToken?: string
   selectedRunId?: string | null
   onInspectRun?: (id: string | null) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const suppressedCloseEvents = useRef(0)
   const closeButton = useRef<HTMLButtonElement>(null)
   const [history, setHistory] = useState<TaskFlowData | null>(null)
   const flowEtag = useRef<string | undefined>(undefined)
@@ -308,10 +305,13 @@ export function WorkflowDialog({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
-  const [tab, setTab] = useState<'flow' | 'conversation' | 'changes'>(
-    embedded ? 'flow' : 'conversation',
+  const [tab, setTab] = useState<'workspace' | 'changes'>('workspace')
+  const [inspectorOpen, setInspectorOpen] = useState(
+    () => window.matchMedia('(min-width: 1101px)').matches,
   )
-  const [focused, setFocused] = useState(false)
+  const [flowOpen, setFlowOpen] = useState(
+    () => window.matchMedia('(min-width: 1101px)').matches,
+  )
   const [focusComposer, setFocusComposer] = useState(0)
   const [localInspectedRunId, setLocalInspectedRunId] = useState<string | null>(
     null,
@@ -358,17 +358,24 @@ export function WorkflowDialog({
   }, [])
 
   useEffect(() => {
-    const element = dialog.current
-    if (!element) return
-    if (element.open) {
-      suppressedCloseEvents.current++
-      element.close()
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    dialog.current?.showModal()
+    closeButton.current?.focus()
+    return () => {
+      document.body.style.overflow = overflow
     }
-    if (!embedded || focused) {
-      element.showModal()
-      closeButton.current?.focus()
-    } else element.show()
-  }, [embedded, focused])
+  }, [])
+
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1101px)')
+    function resize() {
+      setInspectorOpen(media.matches)
+      setFlowOpen(media.matches)
+    }
+    media.addEventListener('change', resize)
+    return () => media.removeEventListener('change', resize)
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -405,7 +412,7 @@ export function WorkflowDialog({
               diffFingerprint.current = null
             }
             if (
-              (!embedded || tab !== 'flow') &&
+              tab === 'changes' &&
               diffFingerprint.current !== current.fingerprint
             ) {
               snapshot = await getWorkspace(task.id, controller.signal)
@@ -437,7 +444,7 @@ export function WorkflowDialog({
           )
       } finally {
         if (!controller.signal.aborted)
-          if (!embedded) timer = setTimeout(() => void load(), 2000)
+          if (!refreshToken) timer = setTimeout(() => void load(), 2000)
       }
     }
     void load()
@@ -450,7 +457,6 @@ export function WorkflowDialog({
     task.revision,
     onTask,
     refreshToken,
-    embedded,
     task.latest_run?.id,
     task.latest_run?.state,
     task.workspace_path,
@@ -487,15 +493,12 @@ export function WorkflowDialog({
   return (
     <dialog
       ref={dialog}
-      className={`surface surface-overlay task-dialog workflow-dialog planning-dialog ${embedded && !focused ? 'embedded-workspace' : ''}`}
+      className="surface surface-overlay task-dialog workflow-dialog planning-dialog task-workspace-dialog"
       aria-labelledby="workflow-heading"
       onCancel={(event) => {
         if (busy) event.preventDefault()
       }}
-      onClose={() => {
-        if (suppressedCloseEvents.current) suppressedCloseEvents.current--
-        else onClose()
-      }}
+      onClose={onClose}
     >
       <div className="dialog-heading">
         <div>
@@ -545,88 +548,80 @@ export function WorkflowDialog({
         </p>
       )}
       {!history && !loadError && <p role="status">Loading runs…</p>}
-      {embedded && (
-        <div className="workspace-tabs" role="tablist" aria-label="Task views">
-          {(['flow', 'conversation', 'changes'] as const).map((view) => (
-            <button
-              className="button button-quiet"
-              type="button"
-              role="tab"
-              aria-selected={tab === view}
-              key={view}
-              onClick={() => setTab(view)}
-            >
-              {view[0].toUpperCase() + view.slice(1)}
-            </button>
-          ))}
+      <div className="workspace-tabs" role="tablist" aria-label="Task views">
+        {(['workspace', 'changes'] as const).map((view) => (
           <button
-            className="button button-secondary workspace-focus"
+            className="button button-quiet"
             type="button"
-            aria-label={focused ? 'Return to board' : 'Focus workspace'}
-            title={focused ? 'Return to board' : 'Focus workspace'}
-            onClick={() => setFocused(!focused)}
+            role="tab"
+            id={`task-${view}-tab`}
+            aria-controls={`task-${view}-panel`}
+            aria-selected={tab === view}
+            key={view}
+            onClick={() => setTab(view)}
           >
-            <svg aria-hidden="true" viewBox="0 0 20 20">
-              {focused ? (
-                <path d="M3 8h5V3m9 5h-5V3M3 12h5v5m9-5h-5v5" />
-              ) : (
-                <path d="M8 3H3v5m9-5h5v5M3 12v5h5m4 0h5v-5" />
-              )}
-            </svg>
-            <span className="workspace-focus-label">
-              {focused ? 'Return to board' : 'Focus workspace'}
-            </span>
+            {view === 'workspace' ? 'Workspace' : 'Changes'}
           </button>
-        </div>
-      )}
-      <div className={embedded ? 'selected-task-layout' : undefined}>
+        ))}
+      </div>
+      <div className="selected-task-layout">
         <div className="selected-task-content">
-          {history && embedded && (
-            <div hidden={tab !== 'flow'} role="tabpanel" aria-label="Flow">
-              <TaskFlow
-                flow={history}
-                routing={routing}
-                onRun={setInspectedRunId}
-              />
-            </div>
-          )}
-          {embedded && (
-            <div
-              hidden={tab !== 'changes'}
-              role="tabpanel"
-              aria-label="Changes"
-            >
-              <h3>Current workspace changes</h3>
-              {workspaceError ? (
-                <p role="alert">{workspaceError}</p>
-              ) : workspace && workspace.preview_loaded !== false ? (
-                <>
-                  <pre className="run-log">
-                    {workspace.diff || 'No code changes.'}
-                  </pre>
-                  {workspace.truncated && (
-                    <p>
-                      Preview truncated. Review the full diff in the task
-                      worktree.
-                    </p>
-                  )}
-                </>
-              ) : (
-                <p>
-                  {active
-                    ? 'Changes are available after the current attempt finishes.'
-                    : task.workspace_path
-                      ? 'Loading code changes…'
-                      : 'No task workspace is available.'}
-                </p>
-              )}
-            </div>
-          )}
           <div
-            hidden={embedded && tab !== 'conversation'}
-            role={embedded ? 'tabpanel' : undefined}
-            aria-label={embedded ? 'Conversation' : undefined}
+            hidden={tab !== 'changes'}
+            role="tabpanel"
+            id="task-changes-panel"
+            aria-labelledby="task-changes-tab"
+            className="workspace-changes"
           >
+            <h3>Current workspace changes</h3>
+            {workspaceError ? (
+              <p role="alert">{workspaceError}</p>
+            ) : workspace && workspace.preview_loaded !== false ? (
+              <>
+                <pre className="run-log">
+                  {workspace.diff || 'No code changes.'}
+                </pre>
+                {workspace.truncated && (
+                  <p>
+                    Preview truncated. Review the full diff in the task
+                    worktree.
+                  </p>
+                )}
+              </>
+            ) : (
+              <p>
+                {active
+                  ? 'Changes are available after the current attempt finishes.'
+                  : task.workspace_path
+                    ? 'Loading code changes…'
+                    : 'No task workspace is available.'}
+              </p>
+            )}
+          </div>
+          <div
+            hidden={tab !== 'workspace'}
+            role="tabpanel"
+            id="task-workspace-panel"
+            aria-labelledby="task-workspace-tab"
+            className="workspace-main"
+          >
+            {history && (
+              <details
+                className="workspace-flow"
+                open={flowOpen}
+                onToggle={(event) => setFlowOpen(event.currentTarget.open)}
+              >
+                <summary>Workflow &amp; attempts</summary>
+                <TaskFlow
+                  flow={history}
+                  routing={routing}
+                  onRun={(id) => {
+                    setInspectedRunId(id)
+                    setInspectorOpen(true)
+                  }}
+                />
+              </details>
+            )}
             {history && (
               <WorkflowConversation
                 key={
@@ -636,7 +631,10 @@ export function WorkflowDialog({
                   ':' +
                   (task.latest_run?.stage === 'retro' ? 'retro' : 'workflow')
                 }
-                showApproval={!embedded || focused}
+                showApproval={
+                  !inspectorOpen ||
+                  Boolean(inspectedRunId && inspectedRunId !== run?.id)
+                }
                 focusRequest={focusComposer}
                 task={task}
                 history={history}
@@ -644,11 +642,7 @@ export function WorkflowDialog({
                 routing={routing}
                 active={active}
                 busy={busy}
-                error={error}
-                workspace={
-                  workspace?.preview_loaded === false ? null : workspace
-                }
-                workspaceError={workspaceError}
+                error={inspectorOpen ? '' : error}
                 canApprove={canApprove && !missingAgent}
                 approvalHint={
                   workspaceError ||
@@ -685,58 +679,71 @@ export function WorkflowDialog({
             )}
           </div>
         </div>
-        {embedded && history && (
-          <DecisionInspector
-            task={task}
-            history={history}
-            onInspectRun={setInspectedRunId}
-            run={
-              history.runs.find((attempt) => attempt.id === inspectedRunId) ??
-              run
-            }
-            routing={routing}
-            historical={Boolean(inspectedRunId && inspectedRunId !== run?.id)}
-            onLatest={() => setInspectedRunId(null)}
-            canApprove={canApprove && !missingAgent}
-            approvalHint={
-              workspaceError ||
-              (!reviewCurrent
-                ? 'Review is unavailable until the current workspace matches this result.'
-                : missingAgent
-                  ? 'Install the next agent before continuing.'
-                  : '')
-            }
-            busy={busy}
-            actionsCurrent={
-              !history.read_only &&
-              !loadError &&
-              history.revision === task.revision &&
-              history.latest_run_id === task.latest_run?.id
-            }
-            onAction={(descriptor) => {
-              if (
-                descriptor.action === 'settings' ||
-                descriptor.label === 'Answer question'
-              ) {
-                setTab('conversation')
+        {history && (
+          <details
+            className="workspace-inspector"
+            open={inspectorOpen}
+            onToggle={(event) => setInspectorOpen(event.currentTarget.open)}
+          >
+            <summary>Evidence &amp; actions</summary>
+            <DecisionInspector
+              task={task}
+              history={history}
+              onInspectRun={setInspectedRunId}
+              run={
+                history.runs.find((attempt) => attempt.id === inspectedRunId) ??
+                run
+              }
+              routing={routing}
+              historical={Boolean(inspectedRunId && inspectedRunId !== run?.id)}
+              onLatest={() => setInspectedRunId(null)}
+              canApprove={canApprove && !missingAgent}
+              approvalHint={
+                workspaceError ||
+                (!reviewCurrent
+                  ? 'Review is unavailable until the current workspace matches this result.'
+                  : missingAgent
+                    ? 'Install the next agent before continuing.'
+                    : '')
+              }
+              busy={busy}
+              actionsCurrent={
+                !history.read_only &&
+                !loadError &&
+                history.revision === task.revision &&
+                history.latest_run_id === task.latest_run?.id
+              }
+              onAction={(descriptor) => {
+                if (
+                  descriptor.action === 'settings' ||
+                  descriptor.label === 'Answer question'
+                ) {
+                  setTab('workspace')
+                  setInspectorOpen(
+                    window.matchMedia('(min-width: 1101px)').matches,
+                  )
+                  setFocusComposer((value) => value + 1)
+                } else void act(descriptor.action)
+              }}
+              error={error}
+              onConversation={() => {
+                setTab('workspace')
+                setInspectorOpen(
+                  window.matchMedia('(min-width: 1101px)').matches,
+                )
                 setFocusComposer((value) => value + 1)
-              } else void act(descriptor.action)
-            }}
-            error={error}
-            onConversation={() => {
-              setTab('conversation')
-              setFocusComposer((value) => value + 1)
-            }}
-            onApprove={() =>
-              void act(
-                task.status === 'backlog'
-                  ? 'start'
-                  : task.status === 'final_approval'
-                    ? 'final_approve'
-                    : 'approve',
-              )
-            }
-          />
+              }}
+              onApprove={() =>
+                void act(
+                  task.status === 'backlog'
+                    ? 'start'
+                    : task.status === 'final_approval'
+                      ? 'final_approve'
+                      : 'approve',
+                )
+              }
+            />
+          </details>
         )}
       </div>
     </dialog>

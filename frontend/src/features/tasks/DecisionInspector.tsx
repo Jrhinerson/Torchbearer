@@ -133,6 +133,10 @@ export function DecisionInspector({
                   'plan_message',
                   'revise',
                   'send_back',
+                  'cancel',
+                  'retry',
+                  'refine',
+                  'retro',
                 ].includes(action.action) &&
                 action.label !== 'Answer question' &&
                 !(action.action === 'start' && run?.state === 'succeeded'),

@@ -51,6 +51,7 @@ test('uses a selected discovery workflow through decision acceptance', async ({
     fullPage: true,
   })
   await page.setViewportSize({ width: 320, height: 800 })
+  await workspace.getByText('Evidence & actions', { exact: true }).click()
   await expect(
     workspace.getByRole('region', { name: 'Decision artifact' }),
   ).toContainText('Local queue')
@@ -71,6 +72,7 @@ test('uses a selected discovery workflow through decision acceptance', async ({
   await approve('Approve decision review & continue').click()
   await expect(approve('Accept decision')).toBeEnabled({ timeout: 20000 })
   await approve('Accept decision').click()
+  await workspace.getByRole('button', { name: 'Close task review' }).click()
   await expect(
     page
       .getByRole('region', { name: 'Done', exact: true })
@@ -78,7 +80,7 @@ test('uses a selected discovery workflow through decision acceptance', async ({
   ).toBeVisible()
 })
 
-test('preserves selected evidence and drafts across tabs, focus mode, and failed refreshes', async ({
+test('preserves selected evidence and drafts across modal tabs and failed refreshes', async ({
   page,
 }) => {
   await page.goto('/')
@@ -101,7 +103,7 @@ test('preserves selected evidence and drafts across tabs, focus mode, and failed
   await page.getByRole('button', { name: `Open ${title}`, exact: true }).click()
   const workspace = page.getByRole('dialog', { name: title, exact: true })
   await expect(
-    workspace.getByRole('tab', { name: 'Flow', exact: true }),
+    workspace.getByRole('tab', { name: 'Workspace', exact: true }),
   ).toHaveAttribute('aria-selected', 'true')
   await expect(
     workspace.getByRole('button', {
@@ -112,28 +114,18 @@ test('preserves selected evidence and drafts across tabs, focus mode, and failed
   await expect(
     workspace.getByRole('complementary', { name: 'Task evidence and actions' }),
   ).toContainText('Decision required')
-  await workspace
-    .getByRole('tab', { name: 'Conversation', exact: true })
-    .click()
+  await workspace.getByRole('tab', { name: 'Workspace', exact: true }).click()
   await workspace
     .getByLabel('Message your planning agent')
     .fill('Keep this draft')
-  await workspace.getByRole('tab', { name: 'Flow', exact: true }).click()
-  await workspace
-    .getByRole('tab', { name: 'Conversation', exact: true })
-    .click()
+  await workspace.getByRole('tab', { name: 'Changes', exact: true }).click()
+  await workspace.getByRole('tab', { name: 'Workspace', exact: true }).click()
   await expect(workspace.getByLabel('Message your planning agent')).toHaveValue(
     'Keep this draft',
   )
-  await workspace
-    .getByRole('button', { name: 'Focus workspace', exact: true })
-    .click()
   await expect(workspace.getByLabel('Message your planning agent')).toHaveValue(
     'Keep this draft',
   )
-  await workspace
-    .getByRole('button', { name: 'Return to board', exact: true })
-    .click()
   await expect(workspace.getByLabel('Message your planning agent')).toHaveValue(
     'Keep this draft',
   )
@@ -163,27 +155,18 @@ test('preserves selected evidence and drafts across tabs, focus mode, and failed
       exact: true,
     }),
   ).toBeEnabled()
-  await page.getByRole('tab', { name: 'Activity', exact: true }).click()
-  const feed = page.getByRole('region', { name: 'Operations activity' })
-  await expect(
-    feed.getByRole('button', { name: title, exact: true }).first(),
-  ).toBeVisible()
-  await page
-    .getByRole('searchbox', { name: 'Search tasks' })
-    .fill('No matching selection 8c52')
-  await expect(
-    page.getByRole('region', { name: 'Operations activity' }),
-  ).toContainText('No recorded activity matches these filters.')
   await expect(workspace).toBeVisible()
-  await expect(
-    workspace.getByRole('button', {
-      name: 'Approve plan & start Integrate',
-      exact: true,
-    }),
-  ).toBeEnabled()
-  await expect(workspace.getByLabel('Message your planning agent')).toHaveValue(
-    'Keep this draft',
+  expect(await workspace.evaluate((element) => element.matches(':modal'))).toBe(
+    true,
   )
+  await expect(workspace.getByRole('tab')).toHaveText(['Workspace', 'Changes'])
+  await expect(
+    workspace.getByRole('button', { name: 'Focus workspace' }),
+  ).toHaveCount(0)
+  await workspace.getByRole('button', { name: 'Close task review' }).click()
+  await expect(
+    page.getByRole('button', { name: `Open ${title}`, exact: true }),
+  ).toBeFocused()
 })
 
 test('ignores delayed flow responses after selecting another task', async ({
@@ -231,6 +214,7 @@ test('ignores delayed flow responses after selecting another task', async ({
     .getByRole('button', { name: `Open ${tasks[0].title}`, exact: true })
     .click()
   await requested
+  await page.getByRole('button', { name: 'Close task review' }).click()
   await page
     .getByRole('button', { name: `Open ${tasks[1].title}`, exact: true })
     .click()
@@ -284,7 +268,7 @@ test('shows operations groups and filters cards and counts together', async ({
   ).toBe(true)
 })
 
-test('retries a failed attempt from its inspector and preserves the source error', async ({
+test('retries a failed attempt from the shared composer and preserves the source error', async ({
   page,
 }) => {
   await page.goto('/')
@@ -324,8 +308,9 @@ test('retries a failed attempt from its inspector and preserves the source error
   const before = await (
     await page.request.get(`/api/v1/tasks/${task.id}/runs/`)
   ).json()
-  await inspector
-    .getByRole('button', { name: 'Retry reply', exact: true })
+  await workspace
+    .locator('.planning-conversation')
+    .getByRole('button', { name: 'Retry step', exact: true })
     .click()
   await expect
     .poll(
@@ -403,3 +388,70 @@ test('revalidates unchanged flows and fetches full diffs only when opened', asyn
   )
   expect(previews).toBe(1)
 })
+
+for (const height of [850, 1100]) {
+  test(`fills the board and opens a unified modal at ${height}px height`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height })
+    await page.goto('/')
+    const token = (await (await page.request.get('/api/v1/csrf/')).json())
+      .csrfToken
+    const repositories = await (
+      await page.request.get('/api/v1/repositories/')
+    ).json()
+    const task = await (
+      await page.request.post('/api/v1/tasks/', {
+        headers: { 'X-CSRFToken': token },
+        data: {
+          title: `Modal workspace ${height} ${Date.now()}`,
+          repository: repositories[0].id,
+        },
+      })
+    ).json()
+    await page.request.post(`/api/v1/tasks/${task.id}/actions/`, {
+      headers: { 'X-CSRFToken': token },
+      data: { action: 'start', revision: task.revision },
+    })
+    const trigger = page.getByRole('button', {
+      name: `Open ${task.title}`,
+      exact: true,
+    })
+    await expect(trigger).toBeVisible()
+    const footer = (await page.locator('.app-footer').boundingBox())!
+    for (const column of await page
+      .locator('.operations-board .workflow-column')
+      .all()) {
+      const bounds = (await column.boundingBox())!
+      expect(footer.y - bounds.y - bounds.height).toBeLessThan(24)
+      expect(bounds.height).toBeGreaterThan(height - 360)
+    }
+    await trigger.click()
+    const modal = page.getByRole('dialog', { name: task.title, exact: true })
+    expect(await modal.evaluate((element) => element.matches(':modal'))).toBe(
+      true,
+    )
+    await expect(page.locator('body')).toHaveCSS('overflow', 'hidden')
+    await expect(modal.getByRole('tab')).toHaveText(['Workspace', 'Changes'])
+    await expect(
+      modal.getByRole('button', { name: /Focus workspace|Return to board/ }),
+    ).toHaveCount(0)
+    const backgroundCanFocus = await page
+      .getByRole('button', { name: 'New Task', exact: true })
+      .evaluate((element) => {
+        element.focus()
+        return document.activeElement === element
+      })
+    expect(backgroundCanFocus).toBe(false)
+    const message = modal.getByLabel('Message your planning agent')
+    await message.fill('Keep this draft in the workspace.')
+    await modal.getByRole('tab', { name: 'Changes', exact: true }).click()
+    await modal.getByRole('tab', { name: 'Workspace', exact: true }).click()
+    await expect(message).toHaveValue('Keep this draft in the workspace.')
+    await expect(modal.locator('.planning-composer')).toBeInViewport()
+    await page.keyboard.press('Escape')
+    await expect(modal).toHaveCount(0)
+    await expect(page.locator('body')).toHaveCSS('overflow', 'visible')
+    await expect(trigger).toBeFocused()
+  })
+}

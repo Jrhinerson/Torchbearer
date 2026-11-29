@@ -1,14 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { agentLabel } from './api'
-import type {
-  Routing,
-  Run,
-  RunHistory,
-  Stage,
-  SupportStage,
-  Task,
-  WorkspaceChanges,
-} from './api'
+import type { Routing, Run, RunHistory, Stage, SupportStage, Task } from './api'
 import { PlanningMessage } from './PlanningMessage'
 import { MessageActions } from './MessageActions'
 import { AgentLogo } from './TaskAgent'
@@ -30,8 +22,6 @@ export function WorkflowConversation({
   canApprove,
   approvalHint,
   error,
-  workspace,
-  workspaceError,
   onMessage,
   onRetry,
   onStop,
@@ -51,8 +41,6 @@ export function WorkflowConversation({
   canApprove: boolean
   approvalHint: string
   error: string
-  workspace: WorkspaceChanges | null
-  workspaceError: string
   onMessage: (action: MessageAction, message: string) => Promise<boolean>
   onRetry: () => void
   onStop: () => void
@@ -291,61 +279,6 @@ export function WorkflowConversation({
                   evidence, and remaining risks before approving.
                 </p>
               </section>
-            </li>
-          )}
-          {!planning && !active && (
-            <li className="workflow-evidence">
-              <details>
-                <summary>Current code changes</summary>
-                <p className="workflow-hint">
-                  {task.branch}
-                  <br />
-                  <span className="workspace-path">
-                    {task.workspace_path || 'Workspace not available.'}
-                  </span>
-                </p>
-                {workspaceError ? (
-                  <p
-                    role="alert"
-                    className="feedback feedback-error form-error"
-                  >
-                    {workspaceError}
-                  </p>
-                ) : workspace ? (
-                  <>
-                    <pre className="run-log">
-                      {workspace.diff || 'No code changes.'}
-                    </pre>
-                    {workspace.truncated && (
-                      <p className="workflow-hint">
-                        Preview truncated. Review the full diff in the task
-                        worktree.
-                      </p>
-                    )}
-                  </>
-                ) : (
-                  <p role="status">Loading code changes…</p>
-                )}
-              </details>
-            </li>
-          )}
-          {!planning && history.decisions.length > 0 && (
-            <li className="workflow-evidence">
-              <details className="decision-history">
-                <summary>Human decisions</summary>
-                <ol>
-                  {history.decisions.map((decision) => (
-                    <li key={decision.id}>
-                      <strong>{decision.action.replaceAll('_', ' ')}</strong> ·{' '}
-                      {decision.from_stage} → {decision.to_stage}
-                      <time dateTime={decision.created_at}>
-                        {new Date(decision.created_at).toLocaleString()}
-                      </time>
-                      {decision.feedback && <p>{decision.feedback}</p>}
-                    </li>
-                  ))}
-                </ol>
-              </details>
             </li>
           )}
         </ol>

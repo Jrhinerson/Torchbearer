@@ -66,6 +66,7 @@ export default function Board() {
   const [repositories, setRepositories] = useState<Repository[]>([])
   const [routingMode, setRoutingMode] = useState<Approach>('frontier')
   const [frontier, setFrontier] = useState<FrontierAgent>('codex')
+  const selectionTrigger = useRef<HTMLElement | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedFallback, setSelectedFallback] = useState<Task | null>(null)
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
@@ -118,9 +119,28 @@ export default function Board() {
   )
 
   function selectTask(task: Task, runId: string | null = null) {
+    selectionTrigger.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
     setSelectedFallback(task)
     setSelectedRunId(runId)
     setSelectedId(task.id)
+  }
+
+  function closeTask() {
+    const id = selectedId
+    const trigger = selectionTrigger.current
+    setSelectedId(null)
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected) trigger.focus()
+      else if (id)
+        document
+          .querySelector<HTMLElement>(
+            `.task-title-button[data-task-id="${id}"]`,
+          )
+          ?.focus()
+    })
   }
 
   function toggleTask(id: string) {
@@ -466,6 +486,7 @@ export default function Board() {
                                   <button
                                     type="button"
                                     className="task-title-button"
+                                    data-task-id={task.id}
                                     aria-label={`Open ${task.title}`}
                                     onClick={() => selectTask(task)}
                                   >
@@ -735,11 +756,10 @@ export default function Board() {
           routing={routing}
           onTask={updateTask}
           onAdded={repositoryAdded}
-          onClose={() => setSelectedId(null)}
+          onClose={closeTask}
         />
       ) : selectedTask ? (
         <WorkflowDialog
-          embedded
           selectedRunId={selectedRunId}
           onInspectRun={setSelectedRunId}
           refreshToken={overview?.observed_at}
@@ -747,7 +767,7 @@ export default function Board() {
           task={selectedTask}
           routing={routing}
           onTask={updateTask}
-          onClose={() => setSelectedId(null)}
+          onClose={closeTask}
         />
       ) : null}
       <p className="sr-only" aria-live="polite">

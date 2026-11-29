@@ -86,7 +86,10 @@ export default function App() {
 
   return (
     <OperationsSummaryContext.Provider value={setSummary}>
-      <div className="app-shell">
+      <div
+        className="app-shell"
+        data-page={page?.href === '/' ? 'operations' : undefined}
+      >
         <header className="app-header">
           <a
             href="/"

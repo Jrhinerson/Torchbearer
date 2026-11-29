@@ -170,12 +170,7 @@ async function openPlanning(
     .getByRole('button', { name: `Open ${task.title}`, exact: true })
     .click()
   const workspace = page.getByRole('dialog', { name: task.title, exact: true })
-  await workspace
-    .getByRole('tab', { name: 'Conversation', exact: true })
-    .click()
-  await workspace
-    .getByRole('button', { name: 'Focus workspace', exact: true })
-    .click()
+  await workspace.getByRole('tab', { name: 'Workspace', exact: true }).click()
   return workspace
 }
 
@@ -509,10 +504,11 @@ for (const stage of reviewStages) {
       const after = await composer.boundingBox()
       expect(Math.abs(before!.y - after!.y)).toBeLessThan(2)
       await dialog.getByRole('button', { name: 'Jump to latest' }).click()
-      await thread.getByText('Current code changes', { exact: true }).click()
+      await dialog.getByRole('tab', { name: 'Changes', exact: true }).click()
       await expect(
-        thread.getByText('+Reviewed change', { exact: true }),
+        dialog.getByText('+Reviewed change', { exact: true }),
       ).toBeVisible()
+      await dialog.getByRole('tab', { name: 'Workspace', exact: true }).click()
       await expect(dialog.getByLabel('Run history')).toHaveCount(0)
       await dialog
         .getByLabel('Revision or rework instructions')
