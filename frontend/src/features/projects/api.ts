@@ -64,6 +64,16 @@ export function addProject(data: {
   return projectRequest<Project>('', 'POST', data)
 }
 
+export function updateProject(
+  project: Project,
+  changes: { pinned?: boolean; archive?: boolean; removed?: boolean },
+) {
+  return projectRequest<Project>(`${project.id}/`, 'PATCH', {
+    ...changes,
+    revision: project.revision,
+  })
+}
+
 export function renameProject(id: string, name: string, revision: number) {
   return projectRequest<Project>(`${encodeURIComponent(id)}/`, 'PATCH', {
     name,

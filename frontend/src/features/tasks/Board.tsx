@@ -7,7 +7,7 @@ import {
   listRepositories,
   getOperations,
 } from './api'
-import type { Approach, FrontierAgent, Repository, Routing, Task } from './api'
+import type { Repository, Routing, Task } from './api'
 import type { OperationsOverview } from './api'
 import { OperationsSummaryContext } from './operationsSummary'
 import TaskRoute from './TaskRoute'
@@ -22,7 +22,11 @@ import {
   WorkflowDialog,
 } from './TaskWorkflow'
 import ProjectPicker from '../projects/ProjectPicker'
-import type { Project } from '../projects/api'
+import { isActiveProject, type Project } from '../projects/api'
+import { useProjects } from '../projects/projectState'
+import { projectUrl } from '../projects/ProjectSidebar'
+import { navigateTo } from '../../lib/navigation'
+import { useTaskDraft } from './taskDraft'
 
 const columns = [
   {
@@ -52,7 +56,39 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
   day: 'numeric',
 })
 
-export default function Board() {
+export default function Board({
+  scope,
+  view,
+}: {
+  scope: string
+  view: 'board' | 'activity'
+}) {
+  const {
+    projects,
+    loading: projectsLoading,
+    error: projectsError,
+  } = useProjects()
+  const scopedProject = projects.find(
+    (item) => item.id === scope && isActiveProject(item),
+  )
+  const knownScope =
+    !scope ||
+    scope === 'none' ||
+    /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(scope)
+  const invalidScope =
+    !knownScope ||
+    Boolean(
+      scope &&
+      scope !== 'none' &&
+      !scopedProject &&
+      !projectsLoading &&
+      !projectsError,
+    )
+  const { draft, update, reset } = useTaskDraft()
+  const { title, description, routingMode, frontier, workType } = draft
+  const project =
+    projects.find((item) => item.id === draft.project?.id) ?? draft.project
+  const setProject = (value: Project | null) => update('project', value)
   const publishSummary = useContext(OperationsSummaryContext)
   const [overview, setOverview] = useState<OperationsOverview | null>(null)
   const [tasks, setTasks] = useState<Task[]>([])
@@ -61,23 +97,16 @@ export default function Board() {
   )
   const [routing, setRouting] = useState<Routing | null>(null)
   const [repositories, setRepositories] = useState<Repository[]>([])
-  const [routingMode, setRoutingMode] = useState<Approach>('frontier')
-  const [frontier, setFrontier] = useState<FrontierAgent>('codex')
   const selectionTrigger = useRef<HTMLElement | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedFallback, setSelectedFallback] = useState<Task | null>(null)
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
-  const [view, setView] = useState<'board' | 'activity'>('board')
   const [syncError, setSyncError] = useState('')
   const mutation = useRef(0)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [reload, setReload] = useState(0)
-  const [title, setTitle] = useState('')
-  const [description, setDescription] = useState('')
-  const [project, setProject] = useState<Project | null>(null)
   const [projectBusy, setProjectBusy] = useState(false)
-  const [workType, setWorkType] = useState('maintenance')
   const [workflowReady, setWorkflowReady] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -94,6 +123,7 @@ export default function Board() {
     tasks.find((task) => task.id === selectedId) ??
     (selectedFallback?.id === selectedId ? selectedFallback : undefined)
   const formBusy = saving || projectBusy
+  const currentScope = overview?.filters.project === scope
 
   const updateTask = useCallback(
     (task: Task) => {
@@ -164,7 +194,7 @@ export default function Board() {
       const version = mutation.current
       try {
         const [updated, configuration, registered] = await Promise.all([
-          getOperations(controller.signal),
+          getOperations(controller.signal, '', knownScope ? scope : ''),
           initial ? getRouting(controller.signal) : Promise.resolve(null),
           initial ? listRepositories(controller.signal) : Promise.resolve(null),
         ])
@@ -209,10 +239,15 @@ export default function Board() {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [reload, publishSummary])
+  }, [reload, publishSummary, scope, knownScope])
 
   function openComposer() {
     setSaveError('')
+    if (draft.fresh) {
+      if (scope) setProject(scopedProject ?? null)
+      else if (project && !isActiveProject(project)) setProject(null)
+      update('fresh', false)
+    }
     composer.current?.showModal()
     titleInput.current?.focus()
   }
@@ -234,12 +269,10 @@ export default function Board() {
         workType,
       )
       mutation.current++
-      setTasks((current) => [task, ...current])
+      if (!scope || (task.project?.id ?? 'none') === scope)
+        setTasks((current) => [task, ...current])
       setReload((value) => value + 1)
-      setTitle('')
-      setDescription('')
-      setRoutingMode('frontier')
-      setFrontier('codex')
+      reset(project)
       setAnnouncement(`Added ${task.title} to the backlog.`)
       composer.current?.close()
     } catch (error) {
@@ -280,7 +313,10 @@ export default function Board() {
   return (
     <>
       <header className="operations-heading">
-        <h1>Operations</h1>
+        <h1>
+          {scopedProject?.name ??
+            (scope === 'none' ? 'No project' : 'Operations')}
+        </h1>
         <div
           className="operations-view-switch"
           role="tablist"
@@ -294,7 +330,7 @@ export default function Board() {
               type="button"
               role="tab"
               aria-selected={view === mode}
-              onClick={() => setView(mode)}
+              onClick={() => navigateTo(projectUrl(scope, mode))}
               key={mode}
             >
               {mode === 'board' ? 'Board' : 'Activity'}
@@ -307,18 +343,38 @@ export default function Board() {
           aria-busy={loading}
           ref={newTaskButton}
           onClick={openComposer}
-          disabled={loading || Boolean(loadError) || overview?.read_only}
+          disabled={
+            loading ||
+            !currentScope ||
+            invalidScope ||
+            Boolean(loadError) ||
+            overview?.read_only
+          }
         >
           <span aria-hidden="true">+</span> New Task
         </button>
       </header>
+      {invalidScope && (
+        <p className="feedback feedback-warning" role="status">
+          This project is unavailable.{' '}
+          <a
+            href="/"
+            onClick={(event) => {
+              event.preventDefault()
+              navigateTo('/')
+            }}
+          >
+            Show all projects
+          </a>
+        </p>
+      )}
       {overview?.read_only && (
         <p className="feedback feedback-warning" role="status">
           Read-only demo: 40 fictional tasks. Agent execution and changes are
           disabled; queued and running records are simulated.
         </p>
       )}
-      {overview && (
+      {overview && currentScope && (
         <p className="operations-counts" role="status">
           {overview.agents.reduce((total, agent) => total + agent.running, 0)}{' '}
           running ·{' '}
@@ -338,7 +394,7 @@ export default function Board() {
         </p>
       )}
       <div
-        hidden={view !== 'board'}
+        hidden={view !== 'board' || !currentScope || invalidScope}
         id="operations-board-panel"
         role="tabpanel"
         aria-labelledby="operations-board-tab"
@@ -561,7 +617,7 @@ export default function Board() {
           </div>
         </div>
       </div>
-      {view === 'activity' && (
+      {view === 'activity' && !invalidScope && (
         <div
           id="operations-activity-panel"
           role="tabpanel"
@@ -569,7 +625,7 @@ export default function Board() {
         >
           <OperationsActivity
             query=""
-            project=""
+            project={scope}
             refreshToken={overview?.observed_at}
             onSelect={(taskId, runId) => {
               const task = tasks.find((entry) => entry.id === taskId)
@@ -620,7 +676,7 @@ export default function Board() {
             className="field"
             ref={titleInput}
             value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) => update('title', event.target.value)}
             placeholder="What needs to happen?"
             maxLength={200}
             required
@@ -631,12 +687,12 @@ export default function Board() {
             frontier={frontier}
             routing={routing}
             disabled={formBusy}
-            onMode={setRoutingMode}
-            onFrontier={setFrontier}
+            onMode={(value) => update('routingMode', value)}
+            onFrontier={(value) => update('frontier', value)}
           />
           <WorkflowChoice
             value={workType}
-            onChange={setWorkType}
+            onChange={(value) => update('workType', value)}
             disabled={formBusy}
             onReady={setWorkflowReady}
           />
@@ -647,7 +703,7 @@ export default function Board() {
             id="task-description"
             className="field"
             value={description}
-            onChange={(event) => setDescription(event.target.value)}
+            onChange={(event) => update('description', event.target.value)}
             placeholder="Describe the goal, context, or a useful starting point."
             rows={5}
             maxLength={10000}

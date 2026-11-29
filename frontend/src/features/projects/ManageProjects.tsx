@@ -3,6 +3,7 @@ import {
   isActiveProject,
   removeProject,
   renameProject,
+  updateProject,
   type Project,
 } from './api'
 import { useProjects } from './projectState'
@@ -12,14 +13,20 @@ export default function ManageProjects({
   onBusy,
   onBack,
   onChanged,
+  projectId,
 }: {
   disabled?: boolean
   onBusy?: (busy: boolean) => void
   onBack?: () => void
   onChanged?: (project: Project) => void
+  projectId?: string
 }) {
   const { projects: all, upsert, refresh } = useProjects()
-  const projects = all.filter(isActiveProject)
+  const projects = projectId
+    ? all.filter((project) => project.id === projectId)
+    : onBack
+      ? all.filter(isActiveProject)
+      : all
   const [editing, setEditing] = useState<string | null>(null)
   const [rename, setRename] = useState('')
   const [busy, setBusy] = useState(false)
@@ -76,6 +83,11 @@ export default function ManageProjects({
               <div className="project-summary">
                 <strong>{project.name}</strong>
                 <span className="project-path">{project.path}</span>
+                {project.removed ? (
+                  <small>Removed</small>
+                ) : project.archived_at ? (
+                  <small>Archived</small>
+                ) : null}
               </div>
               {editing === project.id ? (
                 <>
@@ -108,7 +120,7 @@ export default function ManageProjects({
                         })
                       }
                     >
-                      {busy ? 'Saving?' : 'Save name'}
+                      {busy ? 'Saving…' : 'Save name'}
                     </button>
                     <button
                       type="button"
@@ -120,6 +132,26 @@ export default function ManageProjects({
                     </button>
                   </div>
                 </>
+              ) : !isActiveProject(project) ? (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={blocked}
+                  onClick={() =>
+                    void run(async () =>
+                      apply(
+                        await updateProject(
+                          project,
+                          project.removed
+                            ? { removed: false }
+                            : { archive: false },
+                        ),
+                      ),
+                    )
+                  }
+                >
+                  Restore {project.name}
+                </button>
               ) : (
                 <div className="project-row-actions">
                   <button

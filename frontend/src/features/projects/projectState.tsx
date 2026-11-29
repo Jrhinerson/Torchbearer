@@ -74,7 +74,13 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     window.addEventListener('focus', refresh)
-    return () => window.removeEventListener('focus', refresh)
+    const timer = setInterval(() => {
+      if (!document.hidden) refresh()
+    }, 5000)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      clearInterval(timer)
+    }
   }, [refresh])
 
   return (

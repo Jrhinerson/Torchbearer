@@ -374,7 +374,7 @@ test('renames and removes a saved project while preserving its task', async ({
   ).toHaveCount(0)
 })
 
-test('keeps the draft when folder validation or duplicate registration fails', async ({
+test('keeps the draft when adding an already saved folder', async ({
   page,
   projectFolder,
 }) => {
@@ -398,14 +398,9 @@ test('keeps the draft when folder validation or duplicate registration fails', a
   await expect(browser.locator('.folder-current')).toContainText(projectFolder)
   await browser.getByRole('button', { name: 'Use this folder' }).click()
   await dialog.getByRole('button', { name: 'Add and select project' }).click()
-  await expect(dialog.getByRole('alert')).toContainText(
-    'already a saved project',
-  )
-  await expect(dialog.locator('.selected-project-folder')).toContainText(
-    projectFolder,
-  )
   await expect(projectTrigger(dialog)).toContainText(name)
-  await dialog.getByRole('button', { name: 'Back to projects' }).click()
+  await expect(dialog.getByLabel('Title', { exact: false })).toHaveValue(title)
+  await projectTrigger(dialog).click()
   await dialog.getByRole('button', { name: 'No project', exact: false }).click()
   await dialog.getByRole('button', { name: 'Add to backlog' }).click()
   await expect(
@@ -416,7 +411,9 @@ test('keeps the draft when folder validation or duplicate registration fails', a
 test('recovers from project loading failure and still allows unassigned tasks', async ({
   page,
 }) => {
-  await page.route('**/api/v1/projects/', (route) => route.abort('failed'))
+  await page.route('**/api/v1/projects/?state=all', (route) =>
+    route.abort('failed'),
+  )
   const title = `Unassigned during outage ${Date.now()}`
   const dialog = await openTask(page, title)
   await expect(dialog.getByRole('alert')).toContainText(
@@ -427,7 +424,7 @@ test('recovers from project loading failure and still allows unassigned tasks', 
     page.getByRole('article', { name: title, exact: true }),
   ).toBeVisible()
   await page.getByRole('button', { name: 'New Task', exact: true }).click()
-  await page.unroute('**/api/v1/projects/')
+  await page.unroute('**/api/v1/projects/?state=all')
   await dialog.getByRole('button', { name: 'Retry projects' }).click()
   await expect(dialog.getByRole('alert')).toHaveCount(0)
   await projectTrigger(dialog).click()

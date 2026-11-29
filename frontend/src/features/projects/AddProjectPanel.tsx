@@ -185,7 +185,7 @@ export default function AddProjectPanel({
         <p className="project-hint">
           {source === 'local'
             ? 'Use an existing folder on the machine running Torchbearer.'
-            : 'The parent folder must exist. Git uses this machine?s credentials; cloning can take up to two minutes.'}
+            : 'The parent folder must exist. Git uses this machine’s credentials; cloning can take up to two minutes.'}
         </p>
         <label className="field-label" htmlFor="project-name">
           Project name <span className="optional">defaults to folder name</span>
@@ -213,8 +213,8 @@ export default function AddProjectPanel({
           >
             {busy
               ? source === 'clone'
-                ? 'Cloning repository?'
-                : 'Adding project?'
+                ? 'Cloning repository…'
+                : 'Adding project…'
               : source === 'clone'
                 ? 'Clone and select project'
                 : 'Add and select project'}

@@ -91,7 +91,7 @@ export default function ProjectPicker({
         onClick={() => changeView(view === 'closed' ? 'choose' : 'closed')}
       >
         <span className="project-icon" aria-hidden="true">
-          ?
+          ▱
         </span>
         <span className="project-summary">
           <span id="task-project-value">
@@ -101,7 +101,7 @@ export default function ProjectPicker({
             {selected?.path ?? 'Choose a saved project or add one'}
           </span>
         </span>
-        <span aria-hidden="true">{view === 'closed' ? '?' : '?'}</span>
+        <span aria-hidden="true">{view === 'closed' ? '⌄' : '⌃'}</span>
       </button>
       {loadError && (
         <div className="feedback feedback-error form-error" role="alert">
@@ -134,7 +134,7 @@ export default function ProjectPicker({
                 value={query}
                 disabled={blocked}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search by project name or folder?"
+                placeholder="Search by project name or folder…"
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && matches.length > 0) {
                     event.preventDefault()
@@ -156,11 +156,11 @@ export default function ProjectPicker({
                       Keep this task unassigned
                     </span>
                   </span>
-                  {!selected && <span aria-hidden="true">?</span>}
+                  {!selected && <span aria-hidden="true">✓</span>}
                 </button>
                 {loading && (
                   <p className="project-hint" role="status">
-                    Loading projects?
+                    Loading projects…
                   </p>
                 )}
                 {matches.map((project) => (
@@ -178,7 +178,7 @@ export default function ProjectPicker({
                       <span className="project-path">{project.path}</span>
                     </span>
                     {selected?.id === project.id && (
-                      <span aria-hidden="true">?</span>
+                      <span aria-hidden="true">✓</span>
                     )}
                   </button>
                 ))}
