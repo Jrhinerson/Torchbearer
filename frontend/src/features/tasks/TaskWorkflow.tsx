@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   agentLabel,
   cancelRun,
@@ -25,13 +25,12 @@ import { taskStageLabel } from './workflowLabels'
 import { TaskFlow } from './TaskFlow'
 import { DecisionInspector } from './DecisionInspector'
 import { TaskWorkflowEditor } from './WorkflowChoice'
-import { BrowserPanel } from './BrowserPanel'
+import { TaskBrowserPane } from './TaskBrowserPane'
 import type { BrowserAnnotation } from './browserApi'
 
 const taskTabs = [
   { id: 'workspace', label: 'Workspace' },
   { id: 'changes', label: 'Changes' },
-  { id: 'browser', label: 'Browser' },
 ] as const
 
 const states: Record<RunState, string> = {
@@ -325,6 +324,16 @@ export function WorkflowDialog({
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
   const [tab, setTab] = useState<(typeof taskTabs)[number]['id']>('workspace')
+  const [browserOpen, setBrowserOpen] = useState(false)
+  const [browserPopup, setBrowserPopup] = useState<Window | null>(null)
+  const browserDocked = browserOpen && tab === 'workspace' && !browserPopup
+  const changeBrowserPopup = useCallback((popup: Window | null) => {
+    setBrowserPopup(popup)
+    if (!popup) {
+      setBrowserOpen(true)
+      setTab('workspace')
+    }
+  }, [])
   const [inspectorOpen, setInspectorOpen] = useState(
     () => window.matchMedia('(min-width: 1101px)').matches,
   )
@@ -539,38 +548,60 @@ export function WorkflowDialog({
             {task.workflow_snapshot?.name ?? 'Legacy engineering workflow'}
           </p>
         </div>
-        <div className="workspace-tabs" role="tablist" aria-label="Task views">
-          {taskTabs.map(({ id: view, label }, index) => (
-            <button
-              className="button button-quiet"
-              type="button"
-              role="tab"
-              id={`task-${view}-tab`}
-              aria-controls={`task-${view}-panel`}
-              aria-selected={tab === view}
-              tabIndex={tab === view ? 0 : -1}
-              key={view}
-              onClick={() => setTab(view)}
-              onKeyDown={(event) => {
-                const last = taskTabs.length - 1
-                const target = {
-                  ArrowLeft: index === 0 ? last : index - 1,
-                  ArrowRight: index === last ? 0 : index + 1,
-                  Home: 0,
-                  End: last,
-                }[event.key]
-                if (target === undefined) return
-                event.preventDefault()
-                const next = taskTabs[target].id
-                setTab(next)
-                dialog.current
-                  ?.querySelector<HTMLElement>(`#task-${next}-tab`)
-                  ?.focus()
-              }}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="workspace-tabs">
+          <div
+            className="workspace-view-tabs"
+            role="tablist"
+            aria-label="Task views"
+          >
+            {taskTabs.map(({ id: view, label }, index) => (
+              <button
+                className="button button-quiet"
+                type="button"
+                role="tab"
+                id={`task-${view}-tab`}
+                aria-controls={`task-${view}-panel`}
+                aria-selected={tab === view}
+                tabIndex={tab === view ? 0 : -1}
+                key={view}
+                onClick={() => setTab(view)}
+                onKeyDown={(event) => {
+                  const last = taskTabs.length - 1
+                  const target = {
+                    ArrowLeft: index === 0 ? last : index - 1,
+                    ArrowRight: index === last ? 0 : index + 1,
+                    Home: 0,
+                    End: last,
+                  }[event.key]
+                  if (target === undefined) return
+                  event.preventDefault()
+                  const next = taskTabs[target].id
+                  setTab(next)
+                  dialog.current
+                    ?.querySelector<HTMLElement>(`#task-${next}-tab`)
+                    ?.focus()
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <button
+            className="button button-quiet"
+            type="button"
+            aria-controls="task-browser-panel"
+            aria-pressed={browserDocked || Boolean(browserPopup)}
+            onClick={() => {
+              if (browserPopup && !browserPopup.closed) {
+                browserPopup.focus()
+              } else {
+                setBrowserOpen(!browserDocked)
+                setTab('workspace')
+              }
+            }}
+          >
+            Browser
+          </button>
         </div>
         <button
           ref={closeButton}
@@ -604,33 +635,9 @@ export function WorkflowDialog({
       )}
       {!history && !loadError && <p role="status">Loading runs…</p>}
       <div
-        className={`selected-task-layout${tab === 'browser' ? ' browser-selected' : ''}`}
+        className={`selected-task-layout${browserDocked ? ' browser-docked' : ''}`}
       >
         <div className="selected-task-content">
-          <div
-            hidden={tab !== 'browser'}
-            role="tabpanel"
-            id="task-browser-panel"
-            aria-labelledby="task-browser-tab"
-            className="browser-panel"
-          >
-            <BrowserPanel
-              taskId={task.id}
-              visible={tab === 'browser'}
-              readOnly={Boolean(history?.read_only || routing?.read_only)}
-              canAnnotate={Boolean(
-                history &&
-                !history.read_only &&
-                !busy &&
-                (!task.completed_at || task.latest_run?.stage === 'retro'),
-              )}
-              onAttach={(annotation) => {
-                setBrowserAnnotations((current) => [...current, annotation])
-                setTab('workspace')
-                setFocusComposer((value) => value + 1)
-              }}
-            />
-          </div>
           <div
             hidden={tab !== 'changes'}
             role="tabpanel"
@@ -683,6 +690,7 @@ export function WorkflowDialog({
                   onRun={(id) => {
                     setInspectedRunId(id)
                     setInspectorOpen(true)
+                    if (browserDocked) setBrowserOpen(false)
                   }}
                 />
               </details>
@@ -697,6 +705,7 @@ export function WorkflowDialog({
                   (task.latest_run?.stage === 'retro' ? 'retro' : 'workflow')
                 }
                 showApproval={
+                  browserDocked ||
                   !inspectorOpen ||
                   Boolean(inspectedRunId && inspectedRunId !== run?.id)
                 }
@@ -714,7 +723,7 @@ export function WorkflowDialog({
                 routing={routing}
                 active={active}
                 busy={busy}
-                error={inspectorOpen ? '' : error}
+                error={inspectorOpen && !browserDocked ? '' : error}
                 canApprove={canApprove && !missingAgent}
                 approvalHint={
                   workspaceError ||
@@ -751,10 +760,29 @@ export function WorkflowDialog({
             )}
           </div>
         </div>
+        <TaskBrowserPane
+          taskId={task.id}
+          docked={browserDocked}
+          popup={browserPopup}
+          onPopupChange={changeBrowserPopup}
+          readOnly={Boolean(history?.read_only || routing?.read_only)}
+          canAnnotate={Boolean(
+            history &&
+            !history.read_only &&
+            !busy &&
+            (!task.completed_at || task.latest_run?.stage === 'retro'),
+          )}
+          onAttach={(annotation) => {
+            setBrowserAnnotations((current) => [...current, annotation])
+            setTab('workspace')
+            if (browserPopup) window.focus()
+            setFocusComposer((value) => value + 1)
+          }}
+        />
         {history && (
           <details
             className="workspace-inspector"
-            hidden={tab === 'browser'}
+            hidden={browserDocked}
             open={inspectorOpen}
             onToggle={(event) => setInspectorOpen(event.currentTarget.open)}
           >

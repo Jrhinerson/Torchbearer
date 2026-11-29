@@ -1,14 +1,83 @@
 .browser-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
   background: var(--color-surface);
   overflow: auto;
 }
 
-.selected-task-layout.browser-selected {
-  grid-template-columns: minmax(0, 1fr);
+.selected-task-layout.browser-docked {
+  display: grid;
+  grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
 }
 
-.browser-selected > .workspace-inspector {
+.task-browser-dock[hidden],
+.browser-docked > .workspace-inspector {
   display: none;
+}
+
+.task-browser-dock {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.task-browser-dock > div,
+.browser-popup > div,
+.task-browser-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.browser-popup {
+  display: flex;
+  height: 100dvh;
+}
+
+.task-browser-heading {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: var(--space-2);
+  background: var(--color-surface-raised);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.task-browser-heading > span {
+  padding: var(--space-2);
+}
+
+.task-browser-grip {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.task-browser-grip:active {
+  cursor: grabbing;
+}
+
+@media (max-width: 56rem) {
+  .task-browser-dock {
+    flex: 0 0 min(32rem, 72dvh);
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--color-border);
+  }
+
+  .selected-task-layout.browser-docked {
+    display: flex;
+    overflow-y: auto;
+  }
+
+  .selected-task-layout.browser-docked > .selected-task-content {
+    flex: 1 0 22rem;
+  }
 }
 
 .browser-toolbar {

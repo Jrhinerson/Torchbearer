@@ -77,8 +77,13 @@ test('browses and annotates a dev server from the task popup', async ({
     const dialog = page.getByRole('dialog', { name: title, exact: true })
     const composer = dialog.getByLabel('Message your planning agent')
     await composer.fill('Keep this draft')
-    await dialog.getByRole('tab', { name: 'Browser' }).click()
-    const browser = dialog.getByRole('tabpanel', { name: 'Browser' })
+    const browserToggle = dialog.getByRole('button', {
+      name: 'Browser',
+      exact: true,
+    })
+    await browserToggle.click()
+    await expect(composer).toBeVisible()
+    const browser = dialog.getByRole('complementary', { name: 'Browser' })
     const address = browser.getByRole('textbox', { name: 'Browser address' })
     const go = browser.getByRole('button', { name: 'Go' })
     await address.fill(fixture.origin)
@@ -170,8 +175,29 @@ test('browses and annotates a dev server from the task popup', async ({
       browser.getByText('#save-button', { exact: true }),
     ).toBeVisible()
     await comment.fill('Make the save action more prominent.')
-    await browser.getByRole('button', { name: 'Attach to draft' }).click()
+    const grip = browser.getByRole('button', { name: 'Detach browser' })
+    const gripBox = (await grip.boundingBox())!
+    const openedPopup = page.waitForEvent('popup')
+    await page.mouse.move(gripBox.x + 12, gripBox.y + 12)
+    await page.mouse.down()
+    await page.mouse.move(gripBox.x - 70, gripBox.y + 50, { steps: 5 })
+    await page.mouse.up()
+    const popup = await openedPopup
+    await expect(
+      popup.getByRole('textbox', { name: 'Browser address' }),
+    ).toHaveValue(fixture.origin + '/landed')
+    await expect(composer).toBeVisible()
+    await expect(
+      popup.getByRole('textbox', { name: 'Annotation comment' }),
+    ).toHaveValue('Make the save action more prominent.')
+    await popup.getByRole('button', { name: 'Attach to draft' }).click()
     await expect(composer).toBeFocused()
+    await popup.getByRole('button', { name: 'Dock browser' }).click()
+    await expect(address).toHaveValue(fixture.origin + '/landed')
+    const reopenedPopup = page.waitForEvent('popup')
+    await browser.getByRole('button', { name: 'Pop out' }).click()
+    await (await reopenedPopup).close()
+    await expect(address).toHaveValue(fixture.origin + '/landed')
     await expect(composer).toHaveValue('Keep this draft')
     await expect(
       dialog.getByRole('list', { name: 'Browser annotations' }),
@@ -180,10 +206,10 @@ test('browses and annotates a dev server from the task popup', async ({
       dialog.getByRole('list', { name: 'Planning conversation' }),
     ).not.toContainText('Make the save action more prominent.')
 
-    await dialog.getByRole('tab', { name: 'Browser' }).click()
     await expect(address).toHaveValue(fixture.origin + '/landed')
     await page.setViewportSize({ width: 390, height: 844 })
     await browser.getByRole('button', { name: 'Select region' }).click()
+    await viewport.scrollIntoViewIfNeeded()
     const bounds = (await viewport.boundingBox())!
     const startPoint = await viewportPoint(viewport, 220, 145)
     const endPoint = await viewportPoint(viewport, 350, 245)
@@ -241,7 +267,7 @@ test('browses and annotates a dev server from the task popup', async ({
     expect((await closed).status()).toBe(204)
     expect((await page.request.get(sessionUrl)).status()).toBe(404)
     await page.getByRole('button', { name: `Open ${title}` }).click()
-    await dialog.getByRole('tab', { name: 'Browser' }).click()
+    await dialog.getByRole('button', { name: 'Browser', exact: true }).click()
     await expect(address).toHaveValue('')
     await expect(viewport).toHaveCount(0)
   } finally {
