@@ -21,7 +21,15 @@ import './browserPanel.css'
 
 function addressUrl(address: string) {
   const value = address.trim()
-  return new URL(value.includes('://') ? value : `http://${value}`)
+  const url = new URL(value.includes('://') ? value : `https://${value}`)
+  if (!value.includes('://') && browserScope(url)) url.protocol = 'http:'
+  return url
+}
+
+function browserScope(url: URL) {
+  return ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    ? url.origin
+    : null
 }
 
 function pagePoint(event: MouseEvent, frame: BrowserFrame) {
@@ -91,7 +99,7 @@ export function BrowserPanel({
   const pickRequest = useRef(0)
   const drag = useRef<{ start: BrowserPoint; frame: BrowserFrame } | null>(null)
   const mounted = useRef(false)
-  const handle = useRef<{ id: string; origin: string } | null>(null)
+  const handle = useRef<{ id: string; scope: string | null } | null>(null)
   const inputQueue = useRef(Promise.resolve())
   const freezeFrame = Boolean(target || picking || selection)
   const highlight = target?.rect ?? selection
@@ -223,8 +231,9 @@ export function BrowserPanel({
     cancelPick()
     try {
       const url = addressUrl(address ?? frame?.url ?? '')
+      const scope = browserScope(url)
       const current = handle.current
-      if (current && current.origin === url.origin) {
+      if (current && current.scope === scope) {
         interact({ action: 'navigate', url: url.href })
         setAddress(null)
         return
@@ -236,7 +245,7 @@ export function BrowserPanel({
         void closeBrowser(taskId, opened.session).catch(() => {})
         return
       }
-      handle.current = { id: opened.session, origin: url.origin }
+      handle.current = { id: opened.session, scope }
       setSession(opened.session)
       setFrame(opened)
       setAddress(null)
@@ -246,7 +255,7 @@ export function BrowserPanel({
         setError(
           cause instanceof Error && !(cause instanceof TypeError)
             ? cause.message
-            : 'Enter an HTTP URL for a running localhost dev server.',
+            : 'Enter a public HTTP or HTTPS address, or an HTTP localhost address.',
         )
     } finally {
       if (mounted.current) setOpening(false)
@@ -332,8 +341,8 @@ export function BrowserPanel({
             className="field"
             type="text"
             inputMode="url"
-            aria-label="Dev server address"
-            placeholder="http://localhost:3000"
+            aria-label="Browser address"
+            placeholder="example.com or localhost:3000"
             autoComplete="off"
             spellCheck={false}
             maxLength={2048}
@@ -360,7 +369,7 @@ export function BrowserPanel({
       )}
       {!frame && !opening && (
         <p className="browser-help">
-          Start the app in your task worktree, then enter its localhost address.
+          Enter a public website or the address of your running local app.
         </p>
       )}
       {frame && session && (

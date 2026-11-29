@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from playwright.sync_api import Browser, Error, Page, Playwright, sync_playwright
 
-from .browser_proxy import PreviewProxy, preview_origin
+from .browser_proxy import PreviewProxy, preview_scope
 
 WIDTH, HEIGHT = 1100, 700
 IDLE_SECONDS = 10 * 60
@@ -83,7 +83,6 @@ def close_browser(browser, proxy):
 @dataclass
 class Session:
     task_id: str
-    origin: tuple[str, int]
     proxy: PreviewProxy
     browser: Browser
     page: Page
@@ -97,11 +96,24 @@ class Session:
         close_browser(self.browser, self.proxy)
 
     def navigate(self, url):
-        if preview_origin(url) != self.origin:
-            raise PreviewError("Open a new session to browse a different dev server.")
-        response = self.page.goto(url, wait_until="domcontentloaded")
-        if response and response.headers.get("x-torchbearer-preview-error") == "unreachable":
-            raise PreviewError("Could not reach the selected dev server. Check that it is running.")
+        if preview_scope(url) != self.proxy.scope:
+            raise PreviewError("Open a separate browser session for this address.")
+        try:
+            response = self.page.goto(url, wait_until="domcontentloaded")
+        except Error as error:
+            if "ERR_TUNNEL_CONNECTION_FAILED" in str(error):
+                raise PreviewError(
+                    "Could not reach a public HTTPS site at this address."
+                ) from error
+            raise
+        if response:
+            failure = response.headers.get("x-torchbearer-preview-error")
+            if failure == "blocked":
+                raise PreviewError(
+                    "This destination is outside the current browser session's scope."
+                )
+            if failure == "unreachable":
+                raise PreviewError("Could not reach this address. Check that the site is running.")
 
     def frame(self):
         version = self.version
@@ -127,11 +139,11 @@ class Session:
         if version != self.version or target["scroll"] != [data["scroll_x"], data["scroll_y"]]:
             raise PreviewError("The browser view changed. Select the target again.", 409)
         try:
-            allowed = preview_origin(target["url"]) == self.origin
+            allowed = preview_scope(target["url"]) == self.proxy.scope
         except ValueError:
             allowed = False
         if not allowed:
-            raise PreviewError("Return to the selected dev server to annotate a page.")
+            raise PreviewError("Return to a page within this browser session to annotate it.")
         return target
 
     def perform(self, action, data):
@@ -218,12 +230,12 @@ class PreviewHost:
                 session.close()
 
     def open(self, task_id, url):
-        origin = preview_origin(url)
+        scope = preview_scope(url)
         if len(self.sessions) >= MAX_SESSIONS:
             raise PreviewError("Close another task browser before opening a new session.", 409)
         if self.playwright is None:
             self.playwright = sync_playwright().start()
-        proxy = PreviewProxy(origin)
+        proxy = PreviewProxy(scope)
         try:
             browser = self.playwright.chromium.launch(
                 timeout=10000,
@@ -251,7 +263,7 @@ class PreviewHost:
             page = context.new_page()
             context.on("page", lambda popup: popup.close())
             page.set_default_timeout(BROWSER_TIMEOUT)
-            session = Session(task_id, origin, proxy, browser, page, monotonic())
+            session = Session(task_id, proxy, browser, page, monotonic())
             page.on("framenavigated", lambda frame: session.advance())
             session.navigate(url)
             frame = session.frame()

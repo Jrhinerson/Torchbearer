@@ -79,7 +79,7 @@ test('browses and annotates a dev server from the task popup', async ({
     await composer.fill('Keep this draft')
     await dialog.getByRole('tab', { name: 'Browser' }).click()
     const browser = dialog.getByRole('tabpanel', { name: 'Browser' })
-    const address = browser.getByRole('textbox', { name: 'Dev server address' })
+    const address = browser.getByRole('textbox', { name: 'Browser address' })
     const go = browser.getByRole('button', { name: 'Go' })
     await address.fill(fixture.origin)
     const opening = page.waitForResponse(
