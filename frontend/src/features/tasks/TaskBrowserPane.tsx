@@ -7,12 +7,14 @@ type Props = Omit<ComponentProps<typeof BrowserPanel>, 'visible'> & {
   docked: boolean
   popup: Window | null
   onPopupChange: (popup: Window | null) => void
+  onClose: () => void
 }
 
 export function TaskBrowserPane({
   docked,
   popup,
   onPopupChange,
+  onClose,
   ...browser
 }: Props) {
   // Keep the portal target stable so moving it between documents preserves the
@@ -129,15 +131,28 @@ export function TaskBrowserPane({
             ) : (
               <span>Browser</span>
             )}
-            {!browser.readOnly && (
-              <button
-                className="button button-quiet"
-                type="button"
-                onClick={() => (popup ? onPopupChange(null) : popOut())}
-              >
-                {popup ? 'Dock browser' : 'Pop out'}
-              </button>
-            )}
+            <div className="task-browser-actions">
+              {!browser.readOnly && (
+                <button
+                  className="button button-quiet"
+                  type="button"
+                  onClick={() => (popup ? onPopupChange(null) : popOut())}
+                >
+                  {popup ? 'Dock browser' : 'Pop out'}
+                </button>
+              )}
+              {!popup && (
+                <button
+                  className="button button-quiet button-icon"
+                  type="button"
+                  aria-label="Close browser pane"
+                  title="Close browser pane"
+                  onClick={onClose}
+                >
+                  ×
+                </button>
+              )}
+            </div>
           </header>
           {popupBlocked && (
             <p className="browser-help" role="alert">

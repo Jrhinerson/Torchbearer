@@ -327,6 +327,7 @@ export function WorkflowDialog({
   const [reload, setReload] = useState(0)
   const [tab, setTab] = useState<(typeof taskTabs)[number]['id']>('workspace')
   const [browserOpen, setBrowserOpen] = useState(false)
+  const browserToggle = useRef<HTMLButtonElement>(null)
   const [browserSplit, setBrowserSplit] = useState(45)
   const [browserPopup, setBrowserPopup] = useState<Window | null>(null)
   const browserDocked = browserOpen && tab === 'workspace' && !browserPopup
@@ -593,6 +594,7 @@ export function WorkflowDialog({
             className="button button-quiet"
             type="button"
             aria-controls="task-browser-panel"
+            ref={browserToggle}
             aria-pressed={browserDocked || Boolean(browserPopup)}
             onClick={() => {
               if (browserPopup && !browserPopup.closed) {
@@ -783,6 +785,10 @@ export function WorkflowDialog({
           docked={browserDocked}
           popup={browserPopup}
           onPopupChange={changeBrowserPopup}
+          onClose={() => {
+            setBrowserOpen(false)
+            browserToggle.current?.focus()
+          }}
           readOnly={Boolean(history?.read_only || routing?.read_only)}
           canAnnotate={Boolean(
             history &&

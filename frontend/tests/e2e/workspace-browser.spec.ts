@@ -121,6 +121,11 @@ test('browses and annotates a dev server from the task popup', async ({
     await browser.getByRole('button', { name: 'Set size' }).click()
     await expect(viewport).toHaveAttribute('width', '1100')
     await expect(viewport).toHaveAttribute('height', '700')
+    await browser.getByRole('button', { name: 'Close browser pane' }).click()
+    await expect(browser).toBeHidden()
+    await expect(browserToggle).toBeFocused()
+    await browserToggle.click()
+    await expect(address).toHaveValue(fixture.origin + '/')
     await expect(
       browser.getByText('Preview fixture', { exact: true }),
     ).toBeVisible()
