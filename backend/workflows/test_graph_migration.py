@@ -22,6 +22,11 @@ AUTHORED_GRAPHS = {
         ("accept",),
         ("contract", "representative environment"),
     ),
+    "test-driven": (
+        "agree",
+        ("accept",),
+        ("intended behavioral reason", "refactoring"),
+    ),
 }
 
 
