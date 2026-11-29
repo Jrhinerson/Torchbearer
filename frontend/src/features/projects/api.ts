@@ -87,6 +87,17 @@ export function removeProject(id: string, revision: number) {
   })
 }
 
+export function getProjectsRoot(signal?: AbortSignal) {
+  return requestJson<{ root: string }>('projects/new/', { signal })
+}
+
+export function createManagedProject(name: string, parent?: string) {
+  return projectRequest<{ project: Project; warning: string }>('new/', 'POST', {
+    name,
+    parent,
+  })
+}
+
 export function browseFolders(path?: string, signal?: AbortSignal) {
   return projectRequest<FolderListing>(
     'folders/',

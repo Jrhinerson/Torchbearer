@@ -20,7 +20,13 @@ export default function ProjectPicker({
   onBusyChange: (busy: boolean) => void
   disabled: boolean
 }) {
-  const { projects: all, loading, error: loadError, refresh } = useProjects()
+  const {
+    projects: all,
+    loading,
+    error: loadError,
+    refresh,
+    notice,
+  } = useProjects()
   const projects = all.filter(isActiveProject)
   const [view, setView] = useState<View>('closed')
   const [query, setQuery] = useState('')
@@ -103,6 +109,11 @@ export default function ProjectPicker({
         </span>
         <span aria-hidden="true">{view === 'closed' ? '⌄' : '⌃'}</span>
       </button>
+      {notice && (
+        <p className="project-hint" role="status">
+          {notice}
+        </p>
+      )}
       {loadError && (
         <div className="feedback feedback-error form-error" role="alert">
           {loadError}{' '}

@@ -15,6 +15,8 @@ interface ProjectState {
   error: string
   refresh: () => void
   upsert: (project: Project) => void
+  notice: string
+  setNotice: (notice: string) => void
 }
 
 const Context = createContext<ProjectState | null>(null)
@@ -29,6 +31,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<Project[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [request, setRequest] = useState(0)
   const mutation = useRef(0)
 
@@ -84,7 +87,9 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   }, [refresh])
 
   return (
-    <Context.Provider value={{ projects, loading, error, refresh, upsert }}>
+    <Context.Provider
+      value={{ projects, loading, error, refresh, upsert, notice, setNotice }}
+    >
       {children}
     </Context.Provider>
   )

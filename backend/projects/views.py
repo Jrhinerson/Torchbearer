@@ -5,6 +5,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .managed import create_managed_project, projects_root
 from .models import Project
 from .readiness import MESSAGES, project_readiness
 from .registry import change_project
@@ -75,6 +76,27 @@ class FolderBrowseView(APIView):
             else None
         )
         return Response(browse_folders(path))
+
+
+@method_decorator(csrf_protect, name="dispatch")
+class NewProjectView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        return Response({"root": str(projects_root())})
+
+    def post(self, request):
+        class Input(serializers.Serializer):
+            name = serializers.CharField(max_length=200)
+            parent = serializers.CharField(max_length=4096, required=False)
+
+        data = Input(data=request.data)
+        data.is_valid(raise_exception=True)
+        project, warning = create_managed_project(**data.validated_data)
+        return Response(
+            {"project": ProjectSerializer(project).data, "warning": warning}, status=201
+        )
 
 
 class ProjectReadinessView(generics.GenericAPIView):

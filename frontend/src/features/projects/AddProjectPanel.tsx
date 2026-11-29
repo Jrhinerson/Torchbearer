@@ -1,7 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
-import { addProject, type Project } from './api'
+import {
+  addProject,
+  createManagedProject,
+  getProjectsRoot,
+  type Project,
+} from './api'
 import FolderBrowser from './FolderBrowser'
 import { useProjects } from './projectState'
+
+function projectSlug(name: string) {
+  const slug = name
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 64)
+    .replace(/-$/, '')
+  return /^(con|prn|aux|nul|(com|lpt)[0-9])$/.test(slug)
+    ? `project-${slug}`
+    : slug || 'project'
+}
 
 export default function AddProjectPanel({
   disabled,
@@ -14,9 +33,10 @@ export default function AddProjectPanel({
   onBusy?: (busy: boolean) => void
   onAdded: (project: Project) => void
 }) {
-  const { upsert } = useProjects()
-  const [source, setSource] = useState<'local' | 'clone'>('local')
+  const { upsert, setNotice } = useProjects()
+  const [source, setSource] = useState<'local' | 'clone' | 'new'>('local')
   const [path, setPath] = useState('')
+  const [root, setRoot] = useState('')
   const [url, setUrl] = useState('')
   const [name, setName] = useState('')
   const [browsing, setBrowsing] = useState(true)
@@ -31,6 +51,17 @@ export default function AddProjectPanel({
     if (!browsing && source === 'clone') urlInput.current?.focus()
   }, [source, browsing])
 
+  useEffect(() => {
+    if (source !== 'new') return
+    const controller = new AbortController()
+    getProjectsRoot(controller.signal)
+      .then(({ root }) => {
+        if (!controller.signal.aborted) setRoot(root)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [source])
+
   function changeSource(next: typeof source) {
     setSource(next)
     setPath('')
@@ -44,6 +75,16 @@ export default function AddProjectPanel({
     setBusy(true)
     onBusy?.(true)
     try {
+      if (source === 'new') {
+        const result = await createManagedProject(
+          name.trim(),
+          path || undefined,
+        )
+        upsert(result.project)
+        setNotice(result.warning)
+        onAdded(result.project)
+        return
+      }
       const project = await addProject({
         source,
         path: path.trim(),
@@ -95,6 +136,15 @@ export default function AddProjectPanel({
           >
             Clone a Git URL
           </button>
+          <button
+            type="button"
+            className="button button-secondary"
+            aria-pressed={source === 'new'}
+            disabled={blocked}
+            onClick={() => changeSource('new')}
+          >
+            New project
+          </button>
         </div>
         {source === 'clone' && (
           <>
@@ -139,6 +189,35 @@ export default function AddProjectPanel({
             </div>
           </>
         )}
+        {source === 'new' && (
+          <div className="selected-project-folder">
+            <span className="project-summary">
+              <strong>Project location</strong>
+              <span className="folder-current-path">
+                {path || root || 'Managed projects folder'}
+                {name.trim() && ` / ${projectSlug(name)}`}
+              </span>
+            </span>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => setBrowsing(true)}
+              disabled={blocked}
+            >
+              Browse parent
+            </button>
+            {path && (
+              <button
+                type="button"
+                className="button button-link"
+                onClick={() => setPath('')}
+                disabled={blocked}
+              >
+                Use default parent
+              </button>
+            )}
+          </div>
+        )}
         {source === 'local' && path && !browsing && (
           <div className="selected-project-folder">
             <span className="project-summary">
@@ -174,7 +253,7 @@ export default function AddProjectPanel({
                   .at(-1)
                   ?.replace(/\.git$/, '') || 'repository'
               setPath(
-                source === 'local'
+                source !== 'clone'
                   ? folder
                   : `${folder.replace(/[\\/]$/, '')}${folder.includes('\\') ? '\\' : '/'}${repoName}`,
               )
@@ -182,20 +261,27 @@ export default function AddProjectPanel({
             }}
           />
         )}
-        <p className="project-hint">
-          {source === 'local'
-            ? 'Use an existing folder on the machine running Torchbearer.'
-            : 'The parent folder must exist. Git uses this machine’s credentials; cloning can take up to two minutes.'}
-        </p>
+        {source !== 'new' && (
+          <p className="project-hint">
+            {source === 'local'
+              ? 'Use an existing folder on the machine running Torchbearer.'
+              : 'The parent folder must exist. Git uses this machine’s credentials; cloning can take up to two minutes.'}
+          </p>
+        )}
         <label className="field-label" htmlFor="project-name">
-          Project name <span className="optional">defaults to folder name</span>
+          Project name{' '}
+          {source !== 'new' && (
+            <span className="optional">defaults to folder name</span>
+          )}
         </label>
         <input
           className="field"
           id="project-name"
           value={name}
           onChange={(event) => setName(event.target.value)}
-          placeholder="Optional display name"
+          placeholder={
+            source === 'new' ? 'Name your project' : 'Optional display name'
+          }
           maxLength={200}
           disabled={blocked}
         />
@@ -205,7 +291,7 @@ export default function AddProjectPanel({
             className="button button-primary"
             disabled={
               blocked ||
-              !path.trim() ||
+              (source === 'new' ? !name.trim() : !path.trim()) ||
               browsing ||
               (source === 'clone' && !url.trim())
             }
@@ -215,9 +301,11 @@ export default function AddProjectPanel({
               ? source === 'clone'
                 ? 'Cloning repository…'
                 : 'Adding project…'
-              : source === 'clone'
-                ? 'Clone and select project'
-                : 'Add and select project'}
+              : source === 'new'
+                ? 'Create project'
+                : source === 'clone'
+                  ? 'Clone and select project'
+                  : 'Add and select project'}
           </button>
         </div>
       </>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { navigateTo } from '../../lib/navigation'
 import type { OperationsOverview } from '../tasks/api'
 import AddProjectPanel from './AddProjectPanel'
@@ -19,7 +19,8 @@ export default function ProjectSidebar({
   scope: string
   summary: OperationsOverview | null
 }) {
-  const { projects, loading, error, refresh, upsert } = useProjects()
+  const { projects, loading, error, refresh, upsert, notice, setNotice } =
+    useProjects()
   const [query, setQuery] = useState('')
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -39,10 +40,6 @@ export default function ProjectSidebar({
         Number(Boolean(b.pinned_at)) - Number(Boolean(a.pinned_at)) ||
         a.name.localeCompare(b.name),
     )
-
-  useEffect(() => {
-    if (adding) dialog.current?.showModal()
-  }, [adding])
 
   function close() {
     dialog.current?.close()
@@ -101,7 +98,10 @@ export default function ProjectSidebar({
           className="button button-quiet"
           aria-label="Add Project"
           disabled={readOnly}
-          onClick={() => setAdding(true)}
+          onClick={() => {
+            dialog.current?.showModal()
+            setAdding(true)
+          }}
         >
           +
         </button>
@@ -200,16 +200,28 @@ export default function ProjectSidebar({
           {actionError}
         </p>
       )}
-      {adding && (
-        <dialog
-          ref={dialog}
-          className="surface surface-overlay project-add-dialog"
-          aria-label="Add project"
-          onCancel={(event) => {
-            event.preventDefault()
-            if (!busy) close()
-          }}
-        >
+      {notice && (
+        <p className="project-hint" role="status">
+          {notice}{' '}
+          <button
+            type="button"
+            className="button button-link"
+            onClick={() => setNotice('')}
+          >
+            Dismiss
+          </button>
+        </p>
+      )}
+      <dialog
+        ref={dialog}
+        className="surface surface-overlay project-add-dialog"
+        aria-label="Add project"
+        onCancel={(event) => {
+          event.preventDefault()
+          if (!busy) close()
+        }}
+      >
+        {adding && (
           <AddProjectPanel
             onBack={close}
             onBusy={setBusy}
@@ -218,8 +230,8 @@ export default function ProjectSidebar({
               navigateTo(projectUrl(project.id))
             }}
           />
-        </dialog>
-      )}
+        )}
+      </dialog>
     </nav>
   )
 }
