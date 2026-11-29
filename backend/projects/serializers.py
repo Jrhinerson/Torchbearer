@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
-from .models import Project
+from .identity import path_key
+from .models import Project, ProjectOperation
 from .registry import register_project
 from .services import clone_repository, resolve_folder, validate_git_url
 
@@ -51,6 +52,10 @@ class AddProjectSerializer(serializers.Serializer):
     def create(self, validated_data):
         path = validated_data["path"]
         if validated_data["source"] == "clone":
+            if ProjectOperation.objects.filter(destination_key=path_key(path)).exists():
+                raise serializers.ValidationError(
+                    {"path": ["This path belongs to a background clone."]}
+                )
             path = clone_repository(validated_data["url"], path)
         project, self.created = register_project(path, validated_data.get("name"))
         return project

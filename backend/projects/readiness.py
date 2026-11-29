@@ -4,6 +4,8 @@ from pathlib import Path
 
 from tasks.git import git
 
+from .models import ProjectOperation
+
 MESSAGES = {
     "folder": "Choose a committed Git checkout before starting agent work.",
     "uncommitted": "Make the first Git commit before starting agent work.",
@@ -15,8 +17,14 @@ MESSAGES = {
 }
 
 
-def project_readiness(path):
-    folder = Path(path)
+def project_readiness(project):
+    operation = getattr(project, "clone_operation", None)
+    if operation:
+        if operation.state in (ProjectOperation.State.QUEUED, ProjectOperation.State.RUNNING):
+            return "cloning"
+        if operation.state != ProjectOperation.State.SUCCEEDED:
+            return "clone_failed"
+    folder = Path(project.path)
     try:
         if not folder.is_dir():
             return "missing"

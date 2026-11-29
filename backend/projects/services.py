@@ -114,6 +114,34 @@ def validate_git_url(value):
     )
 
 
+def clone_command(url, checkout, *, progress=False):
+    env = {
+        **os.environ,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GCM_INTERACTIVE": "Never",
+        "GIT_SSH_COMMAND": "ssh -o BatchMode=yes -o ConnectTimeout=15",
+    }
+    if progress:
+        env.update(GIT_PROGRESS_DELAY="0", LC_ALL="C")
+    return (
+        [
+            "git",
+            "-c",
+            "protocol.file.allow=never",
+            "-c",
+            "protocol.ext.allow=never",
+            "-c",
+            f"core.hooksPath={settings.DATA_DIR / 'disabled-hooks'}",
+            "clone",
+            *(["--progress"] if progress else []),
+            "--",
+            url,
+            str(checkout),
+        ],
+        env,
+    )
+
+
 def clone_repository(url, destination):
     """Clone into staging, then move to a new destination only after Git succeeds."""
     validate_git_url(url)
@@ -127,29 +155,11 @@ def clone_repository(url, destination):
             raise ValidationError(
                 {"path": ["Choose a new folder. The destination already exists."]}
             )
-        # Never prompt for credentials in the service process or run globally configured hooks.
-        env = {
-            **os.environ,
-            "GIT_TERMINAL_PROMPT": "0",
-            "GCM_INTERACTIVE": "Never",
-            "GIT_SSH_COMMAND": "ssh -o BatchMode=yes -o ConnectTimeout=15",
-        }
         with tempfile.TemporaryDirectory(prefix=".torchbearer-clone-", dir=parent) as staging:
             checkout = Path(staging) / "checkout"
+            command, env = clone_command(url, checkout)
             subprocess.run(
-                [
-                    "git",
-                    "-c",
-                    "protocol.file.allow=never",
-                    "-c",
-                    "protocol.ext.allow=never",
-                    "-c",
-                    f"core.hooksPath={settings.DATA_DIR / 'disabled-hooks'}",
-                    "clone",
-                    "--",
-                    url,
-                    str(checkout),
-                ],
+                command,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 timeout=120,

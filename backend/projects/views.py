@@ -121,5 +121,5 @@ class ProjectReadinessView(generics.GenericAPIView):
     queryset = Project.objects.all()
 
     def get(self, request, *args, **kwargs):
-        state = project_readiness(self.get_object().path)
+        state = project_readiness(self.get_object())
         return Response({"state": state, "message": MESSAGES.get(state, "")})

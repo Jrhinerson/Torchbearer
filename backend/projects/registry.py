@@ -5,7 +5,7 @@ from django.utils import timezone
 from rest_framework.exceptions import APIException
 
 from .identity import path_key
-from .models import Project
+from .models import Project, ProjectOperation
 
 
 class ProjectConflict(APIException):
@@ -33,6 +33,14 @@ def change_project(project_id, *, revision=None, **changes):
     project = Project.objects.get(pk=project_id)
     if revision is not None and project.revision != revision:
         raise ProjectConflict()
+    if (
+        changes.get("removed")
+        and ProjectOperation.objects.filter(
+            project=project,
+            state__in=(ProjectOperation.State.QUEUED, ProjectOperation.State.RUNNING),
+        ).exists()
+    ):
+        raise ProjectConflict("Cancel the active clone before removing this project.")
     for field in ("pinned", "archive"):
         if field in changes:
             enabled = changes.pop(field)

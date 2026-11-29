@@ -83,6 +83,7 @@ def main():
             ROOT,
         ),
         ([str(PYTHON), "backend/manage.py", "runagentworker"], ROOT),
+        ([str(PYTHON), "backend/manage.py", "runcloneworker"], ROOT),
     ]
     if not args.backend_only:
         commands.append(([node, str(vite)], ROOT / "frontend"))

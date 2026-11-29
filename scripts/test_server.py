@@ -74,12 +74,15 @@ def main():
             if sys.platform == "win32"
             else {"start_new_session": True}
         )
-        worker = subprocess.Popen(
-            [sys.executable, str(ROOT / "backend/manage.py"), "runagentworker"],
-            cwd=ROOT,
-            stdin=subprocess.DEVNULL,
-            **options,
-        )
+        workers = [
+            subprocess.Popen(
+                [sys.executable, str(ROOT / "backend/manage.py"), command],
+                cwd=ROOT,
+                stdin=subprocess.DEVNULL,
+                **options,
+            )
+            for command in ("runagentworker", "runcloneworker")
+        ]
 
         def stop(signum, frame):
             raise SystemExit(0)
@@ -88,7 +91,8 @@ def main():
         try:
             call_command("runserver", f"127.0.0.1:{backend_port}", use_reloader=False)
         finally:
-            stop_process(worker)
+            for worker in reversed(workers):
+                stop_process(worker)
             connections.close_all()
 
 
