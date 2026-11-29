@@ -116,6 +116,8 @@ export interface Task {
   id: string
   title: string
   description: string
+  github_repository: string
+  github_issue_number: number | null
   work_type: string | null
   workflow_snapshot: WorkflowSnapshot
   project: Project | null
@@ -245,32 +247,51 @@ export async function writeJson<T>(
   path: string,
   method: string,
   body?: unknown,
+  signal?: AbortSignal,
 ) {
-  const { csrfToken } = await requestJson<{ csrfToken: string }>('csrf/')
+  const { csrfToken } = await requestJson<{ csrfToken: string }>('csrf/', {
+    signal,
+  })
   return requestJson<T>(path, {
     method,
     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   })
 }
 
-export function createTask(
-  title: string,
-  description: string,
-  repository = '',
-  routing_mode: Approach = 'frontier',
-  frontier_agent: FrontierAgent | null = 'codex',
-  projectId: string | null = null,
-  workType?: string,
-) {
+export function createTask({
+  title,
+  description,
+  routingMode,
+  frontier,
+  projectId,
+  workType,
+  githubIssue,
+}: {
+  title: string
+  description: string
+  routingMode?: Approach
+  frontier?: FrontierAgent
+  projectId: string | null
+  workType?: string
+  githubIssue?: { repository: string; number: number }
+}) {
   return writeJson<Task>('tasks/', 'POST', {
     title: title.trim(),
     description: description.trim(),
-    routing_mode,
-    frontier_agent: routing_mode === 'local_only' ? null : frontier_agent,
+    routing_mode: routingMode,
+    frontier_agent: frontier,
     project_id: projectId,
-    ...(repository ? { repository } : {}),
-    ...(workType ? { work_type: workType } : {}),
+    ...(workType
+      ? { work_type: workType }
+      : { inherit_project_work_type: true }),
+    ...(githubIssue
+      ? {
+          github_repository: githubIssue.repository,
+          github_issue_number: githubIssue.number,
+        }
+      : {}),
   })
 }
 

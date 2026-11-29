@@ -1,3 +1,4 @@
+import type { Approach, FrontierAgent } from '../tasks/api'
 import { requestJson } from '../../lib/api'
 
 export interface Project {
@@ -5,6 +6,15 @@ export interface Project {
   name: string
   path: string
   archived: boolean
+  removed: boolean
+  archived_at: string | null
+  pinned_at: string | null
+  revision: number
+  default_routing_mode: Approach | null
+  default_frontier_agent: FrontierAgent | null
+  default_work_type: string | null
+  icon: 'folder' | 'code' | 'book' | 'tool'
+  color: 'gold' | 'blue' | 'green' | 'purple'
   created_at: string
   updated_at: string
 }
@@ -23,8 +33,15 @@ export interface FolderListing {
   folders: (FolderLocation & { is_repository: boolean })[]
 }
 
-export function listProjects(signal?: AbortSignal) {
-  return requestJson<Project[]>('projects/', { signal })
+export function isActiveProject(project: Project) {
+  return !project.removed && !project.archived_at
+}
+
+export function listProjects(signal?: AbortSignal, state = 'active') {
+  return requestJson<Project[]>(
+    state === 'active' ? 'projects/' : `projects/?state=${state}`,
+    { signal },
+  )
 }
 
 async function projectRequest<T>(
@@ -44,6 +61,72 @@ async function projectRequest<T>(
   })
 }
 
+export interface ProjectReadiness {
+  state:
+    | 'ready'
+    | 'folder'
+    | 'uncommitted'
+    | 'missing'
+    | 'inaccessible'
+    | 'git_unavailable'
+    | 'cloning'
+    | 'clone_failed'
+  message: string
+}
+
+export function getProjectReadiness(id: string, signal?: AbortSignal) {
+  return requestJson<ProjectReadiness>(
+    `projects/${encodeURIComponent(id)}/readiness/`,
+    { signal, cache: 'no-store' },
+  )
+}
+
+export interface ProjectClone {
+  id: string
+  project_id: string
+  state:
+    'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted'
+  stage: string
+  attempt: number
+  progress: number | null
+  error: string
+  cancel_requested: boolean
+  stalled: boolean
+  worker_interrupted: boolean
+}
+
+export function cloneIsActive(clone: ProjectClone) {
+  return clone.state === 'queued' || clone.state === 'running'
+}
+
+export function listClones(signal?: AbortSignal) {
+  return requestJson<ProjectClone[]>('projects/clones/', {
+    signal,
+    cache: 'no-store',
+  })
+}
+
+export function startClone(data: {
+  name?: string
+  path: string
+  url: string
+  request_key: string
+}) {
+  return projectRequest<{ project: Project; operation: ProjectClone }>(
+    'clones/',
+    'POST',
+    data,
+  )
+}
+
+export function changeClone(id: string, action: 'cancel' | 'retry') {
+  return projectRequest<ProjectClone>(
+    `clones/${encodeURIComponent(id)}/`,
+    'POST',
+    { action },
+  )
+}
+
 export function addProject(data: {
   name?: string
   path: string
@@ -53,14 +136,66 @@ export function addProject(data: {
   return projectRequest<Project>('', 'POST', data)
 }
 
-export function renameProject(id: string, name: string) {
-  return projectRequest<Project>(`${encodeURIComponent(id)}/`, 'PATCH', {
-    name,
+export type ProjectUpdate = Partial<
+  Pick<
+    Project,
+    | 'name'
+    | 'removed'
+    | 'default_routing_mode'
+    | 'default_frontier_agent'
+    | 'default_work_type'
+    | 'icon'
+    | 'color'
+  >
+> & { pinned?: boolean; archive?: boolean }
+
+export function updateProject(project: Project, changes: ProjectUpdate) {
+  return projectRequest<Project>(`${project.id}/`, 'PATCH', {
+    ...changes,
+    revision: project.revision,
   })
 }
 
-export function removeProject(id: string) {
-  return projectRequest<void>(`${encodeURIComponent(id)}/`, 'DELETE')
+export function renameProject(id: string, name: string, revision: number) {
+  return projectRequest<Project>(`${encodeURIComponent(id)}/`, 'PATCH', {
+    name,
+    revision,
+  })
+}
+
+export function removeProject(id: string, revision: number) {
+  return projectRequest<void>(`${encodeURIComponent(id)}/`, 'DELETE', {
+    revision,
+  })
+}
+
+export interface GitHubRepository {
+  name: string
+  private: boolean
+  clone_url: string
+  ssh_url: string
+}
+
+export function findGitHubRepositories(
+  repository: string,
+  cursor: string,
+  signal?: AbortSignal,
+) {
+  return projectRequest<{
+    repositories: GitHubRepository[]
+    next: string | null
+  }>('github/', 'POST', { repository, cursor }, signal)
+}
+
+export function getProjectsRoot(signal?: AbortSignal) {
+  return requestJson<{ root: string }>('projects/new/', { signal })
+}
+
+export function createManagedProject(name: string, parent?: string) {
+  return projectRequest<{ project: Project; warning: string }>('new/', 'POST', {
+    name,
+    parent,
+  })
 }
 
 export function browseFolders(path?: string, signal?: AbortSignal) {

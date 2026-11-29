@@ -39,27 +39,29 @@ ports with `--frontend-port` and `--backend-port`.
 Run its isolated browser acceptance check with `npm run test:e2e:demo` from `frontend/`.
 It captures the actual populated board and verifies phone layouts and read-only behavior.
 
-## Projects in New Task
+## Projects
 
-Choose **Project** to search saved projects by name or folder, then select one for the task. A Git project with an initial commit also supplies the repository used for agent execution. **No project** keeps a task unassigned. The selection stays with the draft when you dismiss the popup and stays selected for subsequent tasks until you change it. Existing registered repositories and their task selections are retained as saved projects when upgrading.
+Choose a saved project in the sidebar to scope Operations and Activity and prefill New Task. **All projects** shows the full board, and **No project** shows unassigned work. In New Task, the **Project** field lets you search and select a different project for that draft. A Git project with an initial commit also supplies the repository used for agent execution. **No project** keeps a task unassigned. The selection stays with the draft when you dismiss the popup and stays selected for subsequent tasks until you change it. Existing registered repositories and their task selections are retained as saved projects when upgrading.
 
 Use **Add Project** to open the local folder explorer. Navigate with Home, available common-folder and drive shortcuts, breadcrumbs, or **Parent folder**. Open a folder, then choose **Use this folder** and **Add and select project**. Git repositories and linked worktrees appear first with a **Git repository** marker; ordinary folders are also supported. **Filter folders** searches the current location, and **Enter a path** is an optional shortcut. **Change folder** reopens the selected location, while Cancel or Escape returns to the task draft.
 
-Alternatively, choose **Clone a Git URL**, enter an HTTPS or SSH clone URL and the full path to a new destination folder, then **Clone and select project**. **Browse parent** opens the same explorer to choose an existing parent and suggests a destination using the repository name. The machine running Django supplies the folders, Git installation and Git credentials. Cloning is noninteractive and times out after two minutes; an existing destination is never overwritten. Repository search and using the Settings connection for cloning are future work.
+Alternatively, choose **Clone a Git URL**, enter an HTTPS or SSH clone URL and the full path to a new destination folder, then **Clone and select project**. **Browse parent** opens the same explorer to choose an existing parent and suggests a destination using the repository name. The machine running Django supplies the folders, Git installation and Git credentials. Cloning runs in the background so you can draft and save tasks while files download. Check the project for progress, cancellation, or retry. Existing destinations are preserved. The **GitHub** source uses the Settings connection to find repositories the app can access. Git still uses the host’s Git credentials for the clone.
 
-Project names default to the folder name. Adding a project selects it while keeping the task title and description. **Manage projects** provides rename and removal controls. Renaming updates existing task labels; removal hides the project from the picker while keeping its files and task history. Adding the same folder again restores the saved project. A project association does not execute any work.
+Project names default to the folder name. Adding a project selects it while keeping the task title and description. **New project** creates a local Git repository under the data directory’s `projects/` folder or a parent you choose. You can save tasks before the first commit, and agent work becomes available once the repository has one.
+
+Open **Project settings** from the sidebar or **Manage projects** to rename, pin, archive, restore, remove, and set the project’s icon and task defaults. Changes to defaults apply when creating future tasks, and a draft can override them. Removing or archiving a project preserves its files, tasks, and worktrees. Re-adding the same folder restores its saved name and task associations. A project association does not execute any work.
 
 ## GitHub connection
 
 Open **Settings → Connections** and choose **Connect GitHub**. Torchbearer requests a one-time code and opens GitHub in a new browser tab. Copy the code from Settings, enter it in GitHub, and sign in to the account you want to connect before approving access. Settings automatically displays the verified username after authorization. If your browser blocks the new tab, use **Continue on GitHub**. Sign-in codes expire after 15 minutes; **Cancel sign-in** stops the attempt.
 
-Sign-in uses Torchbearer's registered GitHub App directly over HTTPS. GitHub CLI is not required. The publisher supplies the app's public Client ID once before distributing a release; end users only authorize the app. The current source has no registered publisher ID yet: follow [publisher registration and configuration](docs/github-app.md) before the first live sign-in. Device authorization requires no client secret or private key.
+Sign-in uses Torchbearer's registered GitHub App directly over HTTPS. GitHub CLI is not required. The publisher supplies the app's public Client ID once before distributing a release; end users only authorize the app. See [publisher registration and configuration](docs/github-app.md). Device authorization requires no client secret or private key.
 
 **Change account** starts a fresh browser authorization and replaces the connection only after successful verification and secure credential storage. Opening Settings or choosing **Check connection** verifies the saved account and automatically refreshes expiring tokens. **Reconnect GitHub** appears when authorization is missing, expired, or revoked. Earlier connections created through the CLI also require fresh consent for Torchbearer's app. **Disconnect** removes this app's saved credentials and connection; revoke the app's grant separately through GitHub's authorized GitHub Apps settings if desired.
 
 Account identity persists in SQLite; access and refresh tokens live only in Windows Credential Manager, macOS Keychain, or Linux Secret Service through the bundled `keyring` dependency. An unavailable/locked system store produces an actionable message; there is no plaintext fallback. Tokens and GitHub's private device code are never returned to the frontend. Moving the database to another machine requires a new sign-in. An unfinished login can survive navigating away or refreshing Settings while Django remains running; start a new sign-in after a backend restart.
 
-The connection currently records and validates the selected GitHub account. Project cloning and agent CLIs retain their existing authentication behavior.
+On **Operations**, choose **Pull from GitHub** and select an account, repository, and issue. Torchbearer copies the issue title and description into an editable task draft. Choose **Add to backlog** to save it with a link to the original issue on the card. The picker lists repositories available to both your account and the [GitHub App installation](docs/github-app.md#give-the-issue-picker-repository-access). The same connection supplies repository discovery for projects. Cloning and agent CLIs use their existing Git and provider authentication.
 
 ## Configuration and data
 
@@ -69,7 +71,7 @@ The connection currently records and validates the selected GitHub account. Proj
 | `DJANGO_DEBUG` | `1` | Django development diagnostics; use `0` to disable. |
 | `DJANGO_SECRET_KEY` | Local development value | Override Django's development signing key. |
 | `TORCHBEARER_RUN_TIMEOUT` | `1800` | Maximum CLI execution time in seconds for a single run. |
-| `TORCHBEARER_GITHUB_CLIENT_ID` | Bundled public GitHub App Client ID (unset in source) | Publisher/deployment override for native GitHub sign-in; see [registration](docs/github-app.md). |
+| `TORCHBEARER_GITHUB_CLIENT_ID` | Bundled public GitHub App Client ID | Publisher/deployment override for native GitHub sign-in; see [registration](docs/github-app.md). |
 
 The backend listens at `127.0.0.1:8000`. Vite forwards `/api/` requests to it; its own port is fixed at `5173`. The service health endpoint is `/api/v1/health/`.
 

@@ -7,6 +7,7 @@ from collections import Counter
 from django.conf import settings
 from django.db.models import Prefetch, Q
 from django.utils import timezone
+from projects.readiness import MESSAGES, project_readiness
 from workflows.profiles import workflow_snapshot
 
 from .cli import agent_catalog
@@ -148,6 +149,15 @@ def projection(task, worker):
     }
 
 
+def execution_status(task, run):
+    if task.project_id and task.status == "backlog" and not run:
+        if not hasattr(task, "_execution_status"):
+            task._execution_status = project_readiness(task.project)
+        state = task._execution_status
+        return state == "ready", MESSAGES.get(state, "")
+    return bool(task.repository_id), "" if task.repository_id else "Choose a Git project"
+
+
 def action_descriptors(task, run):
     active = bool(run and run.state in {"queued", "running"})
     actions = []
@@ -174,11 +184,12 @@ def action_descriptors(task, run):
         if task.routing_mode is None:
             add("settings", "Choose routing")
         elif task.status == "backlog":
+            ready, reason = execution_status(task, run)
             add(
                 "start",
                 "Start planning",
-                bool(task.repository),
-                "Choose a Git project" if not task.repository else "",
+                ready,
+                reason,
                 bool(run),
             )
             add(
@@ -190,7 +201,8 @@ def action_descriptors(task, run):
                 else "Retry refinement"
                 if run
                 else "Refine task",
-                bool(task.repository),
+                ready,
+                reason,
             )
         elif run:
             if run.state == "succeeded":
@@ -425,6 +437,7 @@ def flow_etag(task):
         "finished": run.finished_at if run else None,
         "worker": [worker["available"], str(worker["active_run"])],
         "read_only": settings.DEMO_MODE,
+        "execution": execution_status(task, run) if task.status == "backlog" else None,
     }
     return (
         '"'

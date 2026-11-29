@@ -13,7 +13,14 @@ import type { GitHubConnection } from './api'
 
 type Action = 'connect' | 'cancel' | 'disconnect' | 'verify'
 
-export default function SettingsPage() {
+import ManageProjects from '../projects/ManageProjects'
+import ProjectSettings from '../projects/ProjectSettings'
+
+export default function SettingsPage({
+  projectId = '',
+}: {
+  projectId?: string
+}) {
   const [connection, setConnection] = useState<GitHubConnection | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState<Action | null>(null)
@@ -159,6 +166,7 @@ export default function SettingsPage() {
   return (
     <section className="settings-page" aria-labelledby="settings-heading">
       <h1 id="settings-heading">Settings</h1>
+      {projectId && <ProjectSettings projectId={projectId} />}
       <section
         className="connections-section"
         aria-labelledby="connections-heading"
@@ -356,6 +364,11 @@ export default function SettingsPage() {
           </div>
         </article>
       </section>
+      {!projectId && (
+        <section className="connections-section" aria-label="Projects">
+          <ManageProjects />
+        </section>
+      )}
     </section>
   )
 }

@@ -17,6 +17,7 @@ import type {
   TaskAction,
   WorkspaceChanges,
 } from './api'
+import { useProjectReadiness } from '../projects/useProjectReadiness'
 import { RepositoryPicker } from './RepositoryPicker'
 import { TaskRoutingEditor } from './TaskRouting'
 import { WorkflowConversation } from './WorkflowConversation'
@@ -47,12 +48,14 @@ const isActive = (task: Task) =>
 
 export function CardWorkflow({
   task,
+  expanded,
   repositories,
   routing,
   onTask,
   onReview,
 }: {
   task: Task
+  expanded: boolean
   repositories: Repository[]
   routing: Routing | null
   onTask: (task: Task) => void
@@ -61,6 +64,13 @@ export function CardWorkflow({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const run = task.latest_run
+  const readiness = useProjectReadiness(
+    task.project?.id,
+    expanded && task.status === 'backlog' && !run,
+  )
+  const canExecute = readiness
+    ? readiness.state === 'ready'
+    : Boolean(task.repository)
   const repository = repositories.find((item) => item.id === task.repository)
   async function change(operation: () => Promise<Task>) {
     setBusy(true)
@@ -92,7 +102,7 @@ export function CardWorkflow({
             disabled={
               busy ||
               isActive(task) ||
-              !task.repository ||
+              !canExecute ||
               !task.routing_mode ||
               Boolean(run && run.state !== 'succeeded')
             }
@@ -105,7 +115,7 @@ export function CardWorkflow({
               <button
                 type="button"
                 className="button button-quiet step-button"
-                disabled={busy || !task.repository || !task.routing_mode}
+                disabled={busy || !canExecute || !task.routing_mode}
                 onClick={() =>
                   void change(async () => {
                     const updated = await performAction(task, 'refine')
@@ -142,9 +152,10 @@ export function CardWorkflow({
               Open the task title to choose routing.
             </p>
           )}
-          {!task.repository && (
+          {!canExecute && (
             <p className="workflow-hint">
-              Open the task title to choose a repository.
+              {readiness?.message ??
+                'Open the task title to choose a repository.'}
             </p>
           )}
         </>

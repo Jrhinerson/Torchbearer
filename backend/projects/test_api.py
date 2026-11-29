@@ -71,21 +71,21 @@ def test_register_rename_remove_and_restore_project(client, tmp_path):
             "name": "Restored project",
         },
     )
-    assert response.status_code == 201
+    assert response.status_code == 200
     assert response.json()["id"] == saved["id"]
     assert response.json()["archived"] is False
-    assert client.get(reverse("task-list")).json()[0]["project"]["name"] == "Restored project"
+    assert client.get(reverse("task-list")).json()[0]["project"]["name"] == "Renamed project"
 
 
 @pytest.mark.django_db
-def test_duplicate_canonical_folder_is_rejected(client, tmp_path):
+def test_duplicate_canonical_folder_reuses_project(client, tmp_path):
     folder = tmp_path / "project"
     folder.mkdir()
     assert write(client, "post", reverse("project-list"), {"path": str(folder)}).status_code == 201
     alias = str(folder / ".." / "project")
     response = write(client, "post", reverse("project-list"), {"path": alias})
-    assert response.status_code == 400
-    assert "already" in response.json()["path"][0]
+    assert response.status_code == 200
+    assert response.json()["path"] == str(folder.resolve())
     assert Project.objects.count() == 1
 
 
@@ -217,7 +217,7 @@ def test_project_operations_require_csrf(client, tmp_path, operation, verificati
     response = getattr(client, method)(url, data, format="json", **headers)
     assert response.status_code == 403
     project.refresh_from_db()
-    assert project.name == "Keep project" and not project.archived
+    assert project.name == "Keep project" and not project.removed
     assert Project.objects.count() == 1
 
 

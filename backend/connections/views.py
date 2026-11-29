@@ -5,6 +5,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from . import issues
 from .credentials import CredentialError
 from .device import GitHubError, github
 
@@ -65,3 +66,35 @@ class GitHubVerifyView(GitHubView):
 
     def post(self, request):
         return Response(github.verify())
+
+
+class GitHubBrowseSerializer(serializers.Serializer):
+    page = serializers.IntegerField(default=1, min_value=1, max_value=2**31 - 1)
+    installation_id = serializers.IntegerField(
+        required=False, min_value=1, max_value=issues.MAX_ISSUE_NUMBER
+    )
+    repository = serializers.RegexField(issues.REPOSITORY_PATTERN, required=False, max_length=140)
+    state = serializers.ChoiceField(choices=["open", "closed"], default="open")
+
+
+class GitHubBrowseView(GitHubView):
+    http_method_names = ["post", "options"]
+
+    def post(self, request):
+        serializer = GitHubBrowseSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        page = data["page"]
+        if repository := data.get("repository"):
+            result = github.read(
+                lambda client, token: issues.repository_issues(
+                    client, token, repository, data["state"], page
+                )
+            )
+        elif installation_id := data.get("installation_id"):
+            result = github.read(
+                lambda client, token: issues.repositories(client, token, installation_id, page)
+            )
+        else:
+            result = github.read(lambda client, token: issues.installations(client, token, page))
+        return Response(result)

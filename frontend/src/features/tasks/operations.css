@@ -39,6 +39,34 @@
   color: var(--color-primary-text);
 }
 
+.operations-task-actions,
+.github-picker-controls {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.github-picker-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+  max-height: 42vh;
+  overflow: auto;
+}
+
+.github-picker-list .button {
+  width: 100%;
+  justify-content: start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.task-issue-link {
+  font-size: var(--text-meta);
+}
+
 .task-mini-route li > span:last-child {
   max-width: 100%;
   overflow: hidden;
@@ -600,7 +628,7 @@
   .operations-view-switch {
     margin-left: 0;
   }
-  .operations-heading .new-task-button {
+  .operations-heading .operations-task-actions {
     margin-left: auto;
   }
   .workspace-flow .flow-nodes {

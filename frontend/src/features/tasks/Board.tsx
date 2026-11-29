@@ -7,7 +7,7 @@ import {
   listRepositories,
   getOperations,
 } from './api'
-import type { Approach, FrontierAgent, Repository, Routing, Task } from './api'
+import type { Repository, Routing, Task } from './api'
 import type { OperationsOverview } from './api'
 import { OperationsSummaryContext } from './operationsSummary'
 import TaskRoute from './TaskRoute'
@@ -21,8 +21,15 @@ import {
   TaskSettingsDialog,
   WorkflowDialog,
 } from './TaskWorkflow'
+import CloneStatus from '../projects/CloneStatus'
 import ProjectPicker from '../projects/ProjectPicker'
-import type { Project } from '../projects/api'
+import GitHubIssuePicker from './GitHubIssuePicker'
+import type { GitHubIssue } from './GitHubIssuePicker'
+import { isActiveProject, type Project } from '../projects/api'
+import { useProjects } from '../projects/projectState'
+import { projectUrl } from '../projects/projectUrl'
+import { navigateTo } from '../../lib/navigation'
+import { useTaskDraft } from './taskDraft'
 
 const columns = [
   {
@@ -52,7 +59,52 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
   day: 'numeric',
 })
 
-export default function Board() {
+function githubIssueUrl(repository: string, number: number) {
+  const path = repository.split('/').map(encodeURIComponent).join('/')
+  return `https://github.com/${path}/issues/${number}`
+}
+
+export default function Board({
+  scope,
+  view,
+}: {
+  scope: string
+  view: 'board' | 'activity'
+}) {
+  const {
+    projects,
+    clones,
+    loading: projectsLoading,
+    error: projectsError,
+  } = useProjects()
+  const scopedProject = projects.find(
+    (item) => item.id === scope && isActiveProject(item),
+  )
+  const knownScope =
+    !scope ||
+    scope === 'none' ||
+    /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(scope)
+  const invalidScope =
+    !knownScope ||
+    Boolean(
+      scope &&
+      scope !== 'none' &&
+      !scopedProject &&
+      !projectsLoading &&
+      !projectsError,
+    )
+  const { draft, update, reset, inherit, prefill } = useTaskDraft()
+  const { title, description } = draft
+  const project =
+    projects.find((item) => item.id === draft.project?.id) ?? draft.project
+  const setProject = (value: Project | null) => update('project', value)
+  const routingMode =
+    draft.routingMode ?? project?.default_routing_mode ?? 'frontier'
+  const frontier = draft.frontier ?? project?.default_frontier_agent ?? 'codex'
+  const workType = draft.workType ?? project?.default_work_type ?? 'maintenance'
+  const overridden = Boolean(
+    draft.routingMode || draft.frontier || draft.workType,
+  )
   const publishSummary = useContext(OperationsSummaryContext)
   const [overview, setOverview] = useState<OperationsOverview | null>(null)
   const [tasks, setTasks] = useState<Task[]>([])
@@ -61,23 +113,18 @@ export default function Board() {
   )
   const [routing, setRouting] = useState<Routing | null>(null)
   const [repositories, setRepositories] = useState<Repository[]>([])
-  const [routingMode, setRoutingMode] = useState<Approach>('frontier')
-  const [frontier, setFrontier] = useState<FrontierAgent>('codex')
   const selectionTrigger = useRef<HTMLElement | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedFallback, setSelectedFallback] = useState<Task | null>(null)
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
-  const [view, setView] = useState<'board' | 'activity'>('board')
   const [syncError, setSyncError] = useState('')
   const mutation = useRef(0)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [reload, setReload] = useState(0)
-  const [title, setTitle] = useState('')
-  const [description, setDescription] = useState('')
-  const [project, setProject] = useState<Project | null>(null)
+  const [githubPickerOpen, setGitHubPickerOpen] = useState(false)
+  const [issueDraft, setIssueDraft] = useState<GitHubIssue | null>(null)
   const [projectBusy, setProjectBusy] = useState(false)
-  const [workType, setWorkType] = useState('maintenance')
   const [workflowReady, setWorkflowReady] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -89,11 +136,19 @@ export default function Board() {
   const [announcement, setAnnouncement] = useState('')
   const titleInput = useRef<HTMLInputElement>(null)
   const newTaskButton = useRef<HTMLButtonElement>(null)
+  const githubPickerButton = useRef<HTMLButtonElement>(null)
   const composer = useRef<HTMLDialogElement>(null)
   const selectedTask =
     tasks.find((task) => task.id === selectedId) ??
     (selectedFallback?.id === selectedId ? selectedFallback : undefined)
   const formBusy = saving || projectBusy
+  const currentScope = overview?.filters.project === scope
+  const taskCreationDisabled =
+    loading ||
+    !currentScope ||
+    invalidScope ||
+    Boolean(loadError) ||
+    overview?.read_only
 
   const updateTask = useCallback(
     (task: Task) => {
@@ -164,7 +219,7 @@ export default function Board() {
       const version = mutation.current
       try {
         const [updated, configuration, registered] = await Promise.all([
-          getOperations(controller.signal),
+          getOperations(controller.signal, '', knownScope ? scope : ''),
           initial ? getRouting(controller.signal) : Promise.resolve(null),
           initial ? listRepositories(controller.signal) : Promise.resolve(null),
         ])
@@ -209,12 +264,31 @@ export default function Board() {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [reload, publishSummary])
+  }, [reload, publishSummary, scope, knownScope])
 
   function openComposer() {
     setSaveError('')
+    if (draft.fresh) {
+      if (scope) prefill(scopedProject ?? null)
+      else if (project && !isActiveProject(project)) prefill(null)
+    }
     composer.current?.showModal()
     titleInput.current?.focus()
+  }
+
+  function importIssue(issue: GitHubIssue) {
+    setGitHubPickerOpen(false)
+    setIssueDraft(issue)
+    openComposer()
+  }
+
+  function closeComposer() {
+    if (issueDraft) {
+      setIssueDraft(null)
+      githubPickerButton.current?.focus()
+    } else {
+      newTaskButton.current?.focus()
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -224,22 +298,23 @@ export default function Board() {
     setSaveError('')
     setAnnouncement('')
     try {
-      const task = await createTask(
-        title,
-        description,
-        '',
-        routingMode,
-        frontier,
-        project?.id ?? null,
-        workType,
-      )
+      const task = await createTask({
+        title: issueDraft?.title ?? title,
+        description: issueDraft?.body ?? description,
+        projectId: project?.id ?? null,
+        routingMode: draft.routingMode ?? undefined,
+        frontier:
+          routingMode === 'local_only'
+            ? undefined
+            : (draft.frontier ?? undefined),
+        workType: draft.workType ?? undefined,
+        githubIssue: issueDraft ?? undefined,
+      })
       mutation.current++
-      setTasks((current) => [task, ...current])
+      if (!scope || (task.project?.id ?? 'none') === scope)
+        setTasks((current) => [task, ...current])
       setReload((value) => value + 1)
-      setTitle('')
-      setDescription('')
-      setRoutingMode('frontier')
-      setFrontier('codex')
+      if (!issueDraft) reset(project)
       setAnnouncement(`Added ${task.title} to the backlog.`)
       composer.current?.close()
     } catch (error) {
@@ -280,7 +355,10 @@ export default function Board() {
   return (
     <>
       <header className="operations-heading">
-        <h1>Operations</h1>
+        <h1>
+          {scopedProject?.name ??
+            (scope === 'none' ? 'No project' : 'Operations')}
+        </h1>
         <div
           className="operations-view-switch"
           role="tablist"
@@ -294,31 +372,62 @@ export default function Board() {
               type="button"
               role="tab"
               aria-selected={view === mode}
-              onClick={() => setView(mode)}
+              onClick={() => navigateTo(projectUrl(scope, mode))}
               key={mode}
             >
               {mode === 'board' ? 'Board' : 'Activity'}
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          className="button button-primary new-task-button"
-          aria-busy={loading}
-          ref={newTaskButton}
-          onClick={openComposer}
-          disabled={loading || Boolean(loadError) || overview?.read_only}
-        >
-          <span aria-hidden="true">+</span> New Task
-        </button>
+        <div className="operations-task-actions">
+          <button
+            type="button"
+            className="button button-secondary"
+            ref={githubPickerButton}
+            onClick={() => setGitHubPickerOpen(true)}
+            disabled={taskCreationDisabled}
+          >
+            Pull from GitHub
+          </button>
+          <button
+            type="button"
+            className="button button-primary new-task-button"
+            aria-busy={loading}
+            ref={newTaskButton}
+            onClick={openComposer}
+            disabled={taskCreationDisabled}
+          >
+            <span aria-hidden="true">+</span> New Task
+          </button>
+        </div>
       </header>
+      {scopedProject && (
+        <CloneStatus
+          clone={clones.find((clone) => clone.project_id === scope)}
+          disabled={overview?.read_only}
+        />
+      )}
+      {invalidScope && (
+        <p className="feedback feedback-warning" role="status">
+          This project is unavailable.{' '}
+          <a
+            href="/"
+            onClick={(event) => {
+              event.preventDefault()
+              navigateTo('/')
+            }}
+          >
+            Show all projects
+          </a>
+        </p>
+      )}
       {overview?.read_only && (
         <p className="feedback feedback-warning" role="status">
           Read-only demo: 40 fictional tasks. Agent execution and changes are
           disabled; queued and running records are simulated.
         </p>
       )}
-      {overview && (
+      {overview && currentScope && (
         <p className="operations-counts" role="status">
           {overview.agents.reduce((total, agent) => total + agent.running, 0)}{' '}
           running ·{' '}
@@ -338,7 +447,11 @@ export default function Board() {
         </p>
       )}
       <div
-        hidden={view !== 'board'}
+        hidden={
+          view !== 'board' ||
+          (overview !== null && !currentScope) ||
+          invalidScope
+        }
         id="operations-board-panel"
         role="tabpanel"
         aria-labelledby="operations-board-tab"
@@ -446,6 +559,21 @@ export default function Board() {
                                     {task.title}
                                   </button>
                                 </h3>
+                                {task.github_repository &&
+                                  task.github_issue_number && (
+                                    <a
+                                      className="task-issue-link"
+                                      href={githubIssueUrl(
+                                        task.github_repository,
+                                        task.github_issue_number,
+                                      )}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      title={task.github_repository}
+                                    >
+                                      GitHub #{task.github_issue_number}
+                                    </a>
+                                  )}
                                 {task.project ? (
                                   <p
                                     className="task-project"
@@ -454,7 +582,7 @@ export default function Board() {
                                     <span aria-hidden="true">▱</span>{' '}
                                     <span className="task-project-name">
                                       {task.project.name}
-                                      {task.project.archived && (
+                                      {task.project.removed && (
                                         <span className="removed-project-label">
                                           {' '}
                                           Removed project
@@ -498,6 +626,7 @@ export default function Board() {
                               >
                                 <CardWorkflow
                                   task={task}
+                                  expanded={expandedTasks.has(task.id)}
                                   repositories={repositories}
                                   routing={routing}
                                   onTask={updateTask}
@@ -561,7 +690,7 @@ export default function Board() {
           </div>
         </div>
       </div>
-      {view === 'activity' && (
+      {view === 'activity' && !invalidScope && (
         <div
           id="operations-activity-panel"
           role="tabpanel"
@@ -569,7 +698,7 @@ export default function Board() {
         >
           <OperationsActivity
             query=""
-            project=""
+            project={scope}
             refreshToken={overview?.observed_at}
             onSelect={(taskId, runId) => {
               const task = tasks.find((entry) => entry.id === taskId)
@@ -579,6 +708,15 @@ export default function Board() {
         </div>
       )}
 
+      {githubPickerOpen && (
+        <GitHubIssuePicker
+          onDismiss={() => {
+            setGitHubPickerOpen(false)
+            requestAnimationFrame(() => githubPickerButton.current?.focus())
+          }}
+          onSelect={importIssue}
+        />
+      )}
       <dialog
         ref={composer}
         className="surface surface-overlay task-dialog"
@@ -587,7 +725,7 @@ export default function Board() {
         onCancel={(event) => {
           if (formBusy) event.preventDefault()
         }}
-        onClose={() => newTaskButton.current?.focus()}
+        onClose={closeComposer}
       >
         <div className="dialog-heading">
           <div>
@@ -605,7 +743,17 @@ export default function Board() {
           </button>
         </div>
         <p id="new-task-description" className="composer-description">
-          Give the work a name and a little context.
+          {issueDraft ? (
+            <a
+              href={githubIssueUrl(issueDraft.repository, issueDraft.number)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {issueDraft.repository}#{issueDraft.number}
+            </a>
+          ) : (
+            'Give the work a name and a little context.'
+          )}
         </p>
         <form
           className="task-form"
@@ -619,24 +767,47 @@ export default function Board() {
             id="task-title"
             className="field"
             ref={titleInput}
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            value={issueDraft?.title ?? title}
+            onChange={(event) => {
+              if (issueDraft)
+                setIssueDraft({ ...issueDraft, title: event.target.value })
+              else update('title', event.target.value)
+            }}
             placeholder="What needs to happen?"
             maxLength={200}
             required
             disabled={formBusy}
           />
+          {project && (
+            <div className="project-default-hint">
+              <p className="workflow-hint">
+                {overridden
+                  ? 'Changed fields override project defaults.'
+                  : `Using task defaults for ${project.name}.`}
+              </p>
+              {overridden && (
+                <button
+                  type="button"
+                  className="button button-link"
+                  disabled={formBusy}
+                  onClick={inherit}
+                >
+                  Use project defaults
+                </button>
+              )}
+            </div>
+          )}
           <RoutingFields
             mode={routingMode}
             frontier={frontier}
             routing={routing}
             disabled={formBusy}
-            onMode={setRoutingMode}
-            onFrontier={setFrontier}
+            onMode={(value) => update('routingMode', value)}
+            onFrontier={(value) => update('frontier', value)}
           />
           <WorkflowChoice
             value={workType}
-            onChange={setWorkType}
+            onChange={(value) => update('workType', value)}
             disabled={formBusy}
             onReady={setWorkflowReady}
           />
@@ -646,8 +817,12 @@ export default function Board() {
           <textarea
             id="task-description"
             className="field"
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
+            value={issueDraft?.body ?? description}
+            onChange={(event) => {
+              if (issueDraft)
+                setIssueDraft({ ...issueDraft, body: event.target.value })
+              else update('description', event.target.value)
+            }}
             placeholder="Describe the goal, context, or a useful starting point."
             rows={5}
             maxLength={10000}
