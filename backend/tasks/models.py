@@ -25,6 +25,8 @@ class Task(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True, max_length=10000)
+    github_repository = models.CharField(max_length=140, blank=True)
+    github_issue_number = models.PositiveBigIntegerField(null=True, blank=True)
     work_type = models.ForeignKey(
         "workflows.WorkType", null=True, blank=True, on_delete=models.PROTECT
     )

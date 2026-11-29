@@ -1,5 +1,6 @@
 import io
 import json
+from email.message import Message
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs
 
@@ -28,9 +29,11 @@ class FakeOpener:
         response = self.responses.pop(0)
         if isinstance(response, Exception):
             raise response
-        return io.BytesIO(
+        body = io.BytesIO(
             response if isinstance(response, bytes) else json.dumps(response).encode()
         )
+        body.headers = Message()
+        return body
 
 
 def token_response(**changes):
@@ -100,6 +103,29 @@ def test_refresh_rotates_tokens_without_an_app_secret():
         "grant_type": ["refresh_token"],
         "refresh_token": ["ghr_original"],
     }
+
+
+def test_issue_page_uses_github_api_and_reads_next_link_without_following_it():
+    opener = FakeOpener([{"number": 31}])
+    original_open = opener.open
+
+    def open_with_link(request, timeout):
+        response = original_open(request, timeout)
+        response.headers["Link"] = (
+            '<https://api.github.com/repos/team/app/issues?page=2>; rel="next"'
+        )
+        return response
+
+    opener.open = open_with_link
+    client = GitHubOAuthClient("Iv1.publisher", opener=opener)
+    assert client.api_page("repos/team/app/issues", "ghu_fake-access", page=1, per_page=20) == (
+        [{"number": 31}],
+        True,
+    )
+    assert len(opener.requests) == 1
+    assert opener.requests[0].full_url == (
+        "https://api.github.com/repos/team/app/issues?page=1&per_page=20"
+    )
 
 
 @pytest.mark.parametrize(

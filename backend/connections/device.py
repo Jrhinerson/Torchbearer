@@ -308,7 +308,6 @@ class GitHubService:
             self._connection_current(snapshot)
             self.invalid_credentials.add(snapshot.credential_id)
             self.store.delete(snapshot.credential_id)
-            return self.status()
 
     def _save_rotated(self, snapshot, tokens):
         with self.lock:
@@ -330,6 +329,29 @@ class GitHubService:
                 raise
 
     def verify(self):
+        def verify_account(client, token, snapshot):
+            account = client.user(token)
+            with self.lock:
+                self._connection_current(snapshot)
+                if account["account_id"] != snapshot.account_id:
+                    self._invalidate(snapshot)
+                else:
+                    GitHubConnection.objects.filter(pk=1).update(
+                        login=account["login"], name=account["name"]
+                    )
+                return self.status()
+
+        return self._with_connection(verify_account, self.status)
+
+    def read(self, operation):
+        def reconnect():
+            raise StaleAuthorization("Connect or reconnect GitHub in Settings to browse issues.")
+
+        return self._with_connection(
+            lambda client, token, _snapshot: operation(client, token), reconnect
+        )
+
+    def _with_connection(self, operation, disconnected):
         # Refresh tokens are single-use: concurrent tabs must not rotate the same token twice.
         # Keep cancellation/disconnect free to take the separate service lock during HTTPS.
         with self.verification_lock:
@@ -341,16 +363,17 @@ class GitHubService:
                     or snapshot.client_id != settings.TORCHBEARER_GITHUB_CLIENT_ID
                     or snapshot.credential_id in self.invalid_credentials
                 ):
-                    return self.status()
+                    return disconnected()
                 if reason := self._availability():
                     raise GitHubError(reason)
             try:
                 try:
                     credentials = self.store.read(snapshot.credential_id)
                 except InvalidCredentials:
-                    return self._invalidate(snapshot)
+                    credentials = None
                 if not self._credentials_match(snapshot, credentials):
-                    return self._invalidate(snapshot)
+                    self._invalidate(snapshot)
+                    return disconnected()
                 client = self.client_factory(snapshot.client_id)
                 tokens = credentials.tokens
 
@@ -374,23 +397,19 @@ class GitHubService:
                     tokens = refresh()
                     refreshed = True
                 try:
-                    account = client.user(tokens.access_token)
+                    result = operation(client, tokens.access_token, snapshot)
                 except GitHubRequestError as error:
                     if error.code != "unauthorized" or refreshed:
                         raise
                     tokens = refresh()
-                    account = client.user(tokens.access_token)
-                if account["account_id"] != snapshot.account_id:
-                    return self._invalidate(snapshot)
+                    result = operation(client, tokens.access_token, snapshot)
                 with self.lock:
                     self._connection_current(snapshot)
-                    GitHubConnection.objects.filter(pk=1).update(
-                        login=account["login"], name=account["name"]
-                    )
-                    return self.status()
+                    return result
             except GitHubRequestError as error:
                 if error.code in {"unauthorized", "reauthorization_required"}:
-                    return self._invalidate(snapshot)
+                    self._invalidate(snapshot)
+                    return disconnected()
                 raise GitHubError(str(error)) from None
             except CredentialError as error:
                 raise GitHubError(str(error)) from None

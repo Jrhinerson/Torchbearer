@@ -7,7 +7,7 @@ Torchbearer owns its GitHub App authorization. End users need a browser and a Gi
 1. In the publishing account or organization's GitHub settings, open **Developer settings → GitHub Apps → New GitHub App**.
 2. Choose an available name identifying Torchbearer, supply the project's homepage/repository URL, and enable **Device Flow**. Leave **Request user authorization (OAuth) during installation** off; Torchbearer starts its own device authorization.
 3. Disable **Active** under webhooks for this local integration. A web authorization callback and hosted authentication service are not used by device flow.
-4. Keep permissions minimal. Connecting and displaying the current GitHub account does not need repository write permissions; add permissions only when implementing repository features. For public distribution, allow installation on **Any account**.
+4. Set **Repository permissions → Issues** to **Read-only** for the issue picker. GitHub adds **Metadata: Read-only** for repository discovery. For public distribution, allow installation on **Any account**.
 5. Leave user access token expiration enabled. Copy the app's **Client ID**, not its numeric App ID. No client secret or app private key is needed for device authorization or refreshing device-issued user tokens.
 6. Set `GITHUB_CLIENT_ID` in `backend/config/github_app.py` to this public value before building/distributing a release. It is safe to commit this identifier. Users of that build do not need to configure it themselves.
 
@@ -24,7 +24,11 @@ On macOS/Linux:
 TORCHBEARER_GITHUB_CLIENT_ID=YOUR_PUBLIC_GITHUB_APP_CLIENT_ID python scripts/dev.py
 ```
 
-The current source does not contain a registered publisher Client ID. Without one, Settings explains that GitHub sign-in is unavailable for this build. Do not substitute GitHub CLI's application identity or ask end users for secrets.
+If a build has no public Client ID, Settings explains that GitHub sign-in is unavailable. Do not substitute GitHub CLI's application identity or ask end users for secrets.
+
+## Give the issue picker repository access
+
+Install the GitHub App on the account or organization that owns the repositories and grant it access to the repositories you want in the picker. The signed-in user must also have access. For an existing installation, its owner must approve any newly requested Issues permission on GitHub.
 
 ## Secure local storage
 

@@ -108,6 +108,52 @@ def connect_account(client, service):
     return authorization_id
 
 
+def test_issue_browse_requires_connection_and_checks_repository_path(client, service):
+    url = reverse("github-browse")
+    assert client.post(url, {}, format="json").status_code == 403
+    assert write(client, "post", "github-browse").status_code == 409
+    connect_account(client, service)
+    assert write(client, "post", "github-browse", {"repository": "owner/.."}).status_code == 400
+
+
+def test_issue_browse_uses_saved_account_and_filters_pull_requests(client, service, monkeypatch):
+    connect_account(client, service)
+
+    def api_page(path, token, **query):
+        assert token == "ghu_fake-access"
+        if path == "user/installations":
+            assert query == {"page": 1, "per_page": 30}
+            return {"installations": [{"id": 7, "account": {"login": "team"}}]}, False
+        if path == "user/installations/7/repositories":
+            assert query == {"page": 1, "per_page": 30}
+            return {"repositories": [{"full_name": "team/app"}]}, False
+        assert path == "repos/team/app/issues"
+        assert query == {"page": 2, "per_page": 20, "state": "closed", "sort": "updated"}
+        return [
+            {"number": 31, "title": "Fix it", "body": "Steps", "private_field": "omit"},
+            {"number": 32, "title": "PR", "pull_request": {}},
+        ], True
+
+    monkeypatch.setattr(service.test_remote, "api_page", api_page, raising=False)
+    assert write(client, "post", "github-browse").json() == {
+        "items": [{"id": 7, "login": "team"}],
+        "has_next": False,
+    }
+    assert write(client, "post", "github-browse", {"installation_id": 7}).json() == {
+        "items": [{"name": "team/app"}],
+        "has_next": False,
+    }
+    response = write(
+        client, "post", "github-browse", {"repository": "team/app", "page": 2, "state": "closed"}
+    )
+    assert response.status_code == 200
+    assert response["Cache-Control"] == "no-store"
+    assert response.json() == {
+        "items": [{"repository": "team/app", "number": 31, "title": "Fix it", "body": "Steps"}],
+        "has_next": True,
+    }
+
+
 def test_native_authorization_persists_only_verified_identity_without_cli(
     client, service, monkeypatch
 ):
