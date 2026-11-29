@@ -62,6 +62,11 @@ AUTHORED_GRAPHS = {
         ("accept",),
         ("defensive regression", "documented remaining risk"),
     ),
+    "compatibility-upgrade": (
+        "assess",
+        ("accept",),
+        ("supported environments", "regression and build"),
+    ),
 }
 
 
