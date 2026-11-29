@@ -32,6 +32,11 @@ AUTHORED_GRAPHS = {
         ("accept",),
         ("detects the reported failure", "original reproduction"),
     ),
+    "behavior-preserving-refactor": (
+        "baseline",
+        ("accept",),
+        ("characterization tests", "public interfaces"),
+    ),
 }
 
 
