@@ -87,6 +87,24 @@ export function removeProject(id: string, revision: number) {
   })
 }
 
+export interface GitHubRepository {
+  name: string
+  private: boolean
+  clone_url: string
+  ssh_url: string
+}
+
+export function findGitHubRepositories(
+  repository: string,
+  cursor: string,
+  signal?: AbortSignal,
+) {
+  return projectRequest<{
+    repositories: GitHubRepository[]
+    next: string | null
+  }>('github/', 'POST', { repository, cursor }, signal)
+}
+
 export function getProjectsRoot(signal?: AbortSignal) {
   return requestJson<{ root: string }>('projects/new/', { signal })
 }

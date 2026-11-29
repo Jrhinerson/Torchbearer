@@ -1,3 +1,4 @@
+from connections.repositories import discover_repositories
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
 from rest_framework import generics, serializers, status
@@ -97,6 +98,21 @@ class NewProjectView(APIView):
         return Response(
             {"project": ProjectSerializer(project).data, "warning": warning}, status=201
         )
+
+
+@method_decorator(csrf_protect, name="dispatch")
+class GitHubRepositoryView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        class Input(serializers.Serializer):
+            repository = serializers.CharField(max_length=2048, allow_blank=True, default="")
+            cursor = serializers.CharField(max_length=512, allow_blank=True, default="")
+
+        data = Input(data=request.data)
+        data.is_valid(raise_exception=True)
+        return Response(discover_repositories(**data.validated_data))
 
 
 class ProjectReadinessView(generics.GenericAPIView):

@@ -5,6 +5,7 @@ import {
   getProjectsRoot,
   type Project,
 } from './api'
+import GitHubRepositoryPicker from './GitHubRepositoryPicker'
 import FolderBrowser from './FolderBrowser'
 import { useProjects } from './projectState'
 
@@ -34,10 +35,13 @@ export default function AddProjectPanel({
   onAdded: (project: Project) => void
 }) {
   const { upsert, setNotice } = useProjects()
-  const [source, setSource] = useState<'local' | 'clone' | 'new'>('local')
+  const [source, setSource] = useState<'local' | 'clone' | 'new' | 'github'>(
+    'local',
+  )
   const [path, setPath] = useState('')
   const [root, setRoot] = useState('')
   const [url, setUrl] = useState('')
+  const [githubRepo, setGitHubRepo] = useState('')
   const [name, setName] = useState('')
   const [browsing, setBrowsing] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -45,6 +49,7 @@ export default function AddProjectPanel({
   const urlInput = useRef<HTMLInputElement>(null)
   const changeFolderButton = useRef<HTMLButtonElement>(null)
   const blocked = disabled || busy
+  const isClone = source === 'clone' || source === 'github'
 
   useEffect(() => {
     if (!browsing && source === 'local') changeFolderButton.current?.focus()
@@ -65,6 +70,8 @@ export default function AddProjectPanel({
   function changeSource(next: typeof source) {
     setSource(next)
     setPath('')
+    setUrl('')
+    setGitHubRepo('')
     setBrowsing(next === 'local')
     setError('')
   }
@@ -86,10 +93,10 @@ export default function AddProjectPanel({
         return
       }
       const project = await addProject({
-        source,
+        source: isClone ? 'clone' : 'local',
         path: path.trim(),
         ...(name.trim() && { name: name.trim() }),
-        ...(source === 'clone' && { url: url.trim() }),
+        ...(isClone && { url: url.trim() }),
       })
       upsert(project)
       onAdded(project)
@@ -145,7 +152,38 @@ export default function AddProjectPanel({
           >
             New project
           </button>
+          <button
+            type="button"
+            className="button button-secondary"
+            aria-pressed={source === 'github'}
+            disabled={blocked}
+            onClick={() => changeSource('github')}
+          >
+            GitHub
+          </button>
         </div>
+        {source === 'github' &&
+          (githubRepo ? (
+            <div className="selected-project-folder">
+              <strong>{githubRepo}</strong>
+              <button
+                type="button"
+                className="button button-link"
+                disabled={blocked}
+                onClick={() => changeSource('github')}
+              >
+                Choose another
+              </button>
+            </div>
+          ) : (
+            <GitHubRepositoryPicker
+              disabled={Boolean(blocked)}
+              onSelect={(repo) => {
+                setGitHubRepo(repo.name)
+                setUrl(repo.clone_url)
+              }}
+            />
+          ))}
         {source === 'clone' && (
           <>
             <label className="field-label" htmlFor="project-url">
@@ -163,7 +201,7 @@ export default function AddProjectPanel({
             />
           </>
         )}
-        {source === 'clone' && (
+        {isClone && (source === 'clone' || githubRepo) && (
           <>
             <label className="field-label" htmlFor="project-path">
               Clone destination
@@ -253,7 +291,7 @@ export default function AddProjectPanel({
                   .at(-1)
                   ?.replace(/\.git$/, '') || 'repository'
               setPath(
-                source !== 'clone'
+                !isClone
                   ? folder
                   : `${folder.replace(/[\\/]$/, '')}${folder.includes('\\') ? '\\' : '/'}${repoName}`,
               )
@@ -293,17 +331,17 @@ export default function AddProjectPanel({
               blocked ||
               (source === 'new' ? !name.trim() : !path.trim()) ||
               browsing ||
-              (source === 'clone' && !url.trim())
+              (isClone && !url.trim())
             }
             onClick={handleAdd}
           >
             {busy
-              ? source === 'clone'
+              ? isClone
                 ? 'Cloning repository…'
                 : 'Adding project…'
               : source === 'new'
                 ? 'Create project'
-                : source === 'clone'
+                : isClone
                   ? 'Clone and select project'
                   : 'Add and select project'}
           </button>

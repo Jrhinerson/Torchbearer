@@ -26,6 +26,15 @@ TORCHBEARER_GITHUB_CLIENT_ID=YOUR_PUBLIC_GITHUB_APP_CLIENT_ID python scripts/dev
 
 The current source does not contain a registered publisher Client ID. Without one, Settings explains that GitHub sign-in is unavailable for this build. Do not substitute GitHub CLI's application identity or ask end users for secrets.
 
+## Repository access for Add Project
+
+The GitHub source lists repositories accessible to the signed-in GitHub App user
+and looks up GitHub repositories by name or URL. GitHub requires the app’s
+[Metadata (read) repository permission](https://docs.github.com/en/rest/repos/repos#list-repositories-for-the-authenticated-user).
+Install the app on the accounts or organizations and repositories it should be
+able to discover, and ensure the signed-in user also has access. Private clones
+still use Git credentials configured on the machine running Torchbearer.
+
 ## Secure local storage
 
 Install backend dependencies with `python scripts/setup.py`. The bundled `keyring` dependency uses Windows Credential Manager, macOS Keychain, or Linux Secret Service. Linux desktop sessions need an installed, unlocked Secret Service provider such as GNOME Keyring or a compatible KDE service. Headless Linux sessions without that service cannot persist a connection.
