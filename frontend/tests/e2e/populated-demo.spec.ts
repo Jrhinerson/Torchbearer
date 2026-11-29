@@ -32,6 +32,9 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
     path: testInfo.outputPath('populated-operations-desktop.png'),
     fullPage: true,
   })
+  await workspace
+    .getByRole('button', { name: 'Close task review', exact: true })
+    .click()
   await page
     .getByRole('button', { name: 'Open Choose queue backend', exact: true })
     .click()
@@ -62,6 +65,21 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
       })
     ).status(),
   ).toBe(403)
+  for (const endpoint of [
+    'projects/',
+    'projects/new/',
+    'projects/github/',
+    'projects/clones/',
+  ]) {
+    const response = await page.request.post(`/api/v1/${endpoint}`, {
+      headers: { 'X-CSRFToken': csrf },
+      data: {},
+    })
+    expect(response.status()).toBe(403)
+  }
+  await discovery
+    .getByRole('button', { name: 'Close task review', exact: true })
+    .click()
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.getByRole('tab', { name: 'Activity', exact: true }).click()
   await expect(

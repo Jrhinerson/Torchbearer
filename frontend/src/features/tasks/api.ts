@@ -254,23 +254,30 @@ export async function writeJson<T>(
   })
 }
 
-export function createTask(
-  title: string,
-  description: string,
-  repository = '',
-  routing_mode: Approach = 'frontier',
-  frontier_agent: FrontierAgent | null = 'codex',
-  projectId: string | null = null,
-  workType?: string,
-) {
+export function createTask({
+  title,
+  description,
+  routingMode,
+  frontier,
+  projectId,
+  workType,
+}: {
+  title: string
+  description: string
+  routingMode?: Approach
+  frontier?: FrontierAgent
+  projectId: string | null
+  workType?: string
+}) {
   return writeJson<Task>('tasks/', 'POST', {
     title: title.trim(),
     description: description.trim(),
-    routing_mode,
-    frontier_agent: routing_mode === 'local_only' ? null : frontier_agent,
+    routing_mode: routingMode,
+    frontier_agent: frontier,
     project_id: projectId,
-    ...(repository ? { repository } : {}),
-    ...(workType ? { work_type: workType } : {}),
+    ...(workType
+      ? { work_type: workType }
+      : { inherit_project_work_type: true }),
   })
 }
 

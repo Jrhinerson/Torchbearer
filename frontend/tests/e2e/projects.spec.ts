@@ -374,7 +374,7 @@ test('renames and removes a saved project while preserving its task', async ({
   ).toHaveCount(0)
 })
 
-test('keeps the draft when folder validation or duplicate registration fails', async ({
+test('keeps the draft when adding an already saved folder', async ({
   page,
   projectFolder,
 }) => {
@@ -398,14 +398,9 @@ test('keeps the draft when folder validation or duplicate registration fails', a
   await expect(browser.locator('.folder-current')).toContainText(projectFolder)
   await browser.getByRole('button', { name: 'Use this folder' }).click()
   await dialog.getByRole('button', { name: 'Add and select project' }).click()
-  await expect(dialog.getByRole('alert')).toContainText(
-    'already a saved project',
-  )
-  await expect(dialog.locator('.selected-project-folder')).toContainText(
-    projectFolder,
-  )
   await expect(projectTrigger(dialog)).toContainText(name)
-  await dialog.getByRole('button', { name: 'Back to projects' }).click()
+  await expect(dialog.getByLabel('Title', { exact: false })).toHaveValue(title)
+  await projectTrigger(dialog).click()
   await dialog.getByRole('button', { name: 'No project', exact: false }).click()
   await dialog.getByRole('button', { name: 'Add to backlog' }).click()
   await expect(
@@ -416,7 +411,9 @@ test('keeps the draft when folder validation or duplicate registration fails', a
 test('recovers from project loading failure and still allows unassigned tasks', async ({
   page,
 }) => {
-  await page.route('**/api/v1/projects/', (route) => route.abort('failed'))
+  await page.route('**/api/v1/projects/?state=all', (route) =>
+    route.abort('failed'),
+  )
   const title = `Unassigned during outage ${Date.now()}`
   const dialog = await openTask(page, title)
   await expect(dialog.getByRole('alert')).toContainText(
@@ -427,7 +424,7 @@ test('recovers from project loading failure and still allows unassigned tasks', 
     page.getByRole('article', { name: title, exact: true }),
   ).toBeVisible()
   await page.getByRole('button', { name: 'New Task', exact: true }).click()
-  await page.unroute('**/api/v1/projects/')
+  await page.unroute('**/api/v1/projects/?state=all')
   await dialog.getByRole('button', { name: 'Retry projects' }).click()
   await expect(dialog.getByRole('alert')).toHaveCount(0)
   await projectTrigger(dialog).click()
@@ -485,7 +482,7 @@ test('preserves selection and allows retry after rename and removal fail', async
   await expect(projectTrigger(dialog)).toContainText('Select a project')
 })
 
-test('shows clone failures and pending state, then selects the cloned project', async ({
+test('validates the URL and returns to an editable draft while cloning', async ({
   page,
   projectFolder,
 }) => {
@@ -517,22 +514,38 @@ test('shows clone failures and pending state, then selects the cloned project', 
     name: 'Cloned project',
     path: path.join(projectFolder, 'clone'),
     archived: false,
+    removed: false,
+    archived_at: null,
+    pinned_at: null,
+    revision: 0,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   }
-  await page.route('**/api/v1/projects/', async (route) => {
-    if (route.request().method() !== 'POST') return route.continue()
+  const operation = {
+    id: 'clone-operation',
+    project_id: project.id,
+    state: 'running',
+    stage: 'receiving',
+    progress: 30,
+    cancel_requested: false,
+    stalled: false,
+    worker_interrupted: false,
+    error: '',
+    attempt: 1,
+  }
+  await page.route('**/api/v1/projects/clones/', async (route) => {
+    if (route.request().method() !== 'POST')
+      return route.fulfill({ json: [operation] })
     expect(route.request().postDataJSON()).toMatchObject({
-      source: 'clone',
       url: 'https://example.com/owner/project.git',
       path: project.path,
     })
     await cloneFinished
-    await route.fulfill({ status: 201, json: project })
+    await route.fulfill({ status: 202, json: { project, operation } })
   })
   await dialog.getByRole('button', { name: 'Clone and select project' }).click()
   await expect(
-    dialog.getByRole('button', { name: 'Cloning repository…' }),
+    dialog.getByRole('button', { name: 'Queueing clone…' }),
   ).toBeDisabled()
   await expect(
     dialog.getByRole('button', { name: 'Add to backlog' }),
@@ -544,10 +557,73 @@ test('shows clone failures and pending state, then selects the cloned project', 
   await expect(dialog).toBeVisible()
   finishClone()
   await expect(projectTrigger(dialog)).toContainText('Cloned project')
+  await expect(
+    dialog.getByRole('progressbar', { name: 'Clone progress' }),
+  ).toHaveAttribute('value', '30')
   await expect(dialog.getByLabel('Title', { exact: false })).toHaveValue(title)
   await expect(
     dialog.getByRole('button', { name: 'Add to backlog' }),
   ).toBeEnabled()
+})
+
+test('adds from the sidebar and scopes the board with saved defaults', async ({
+  page,
+  projectFolder,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  const projects = page.getByRole('navigation', {
+    name: 'Projects',
+    exact: true,
+  })
+  await projects
+    .getByRole('button', { name: 'Add Project', exact: true })
+    .click()
+  const explorer = page.getByRole('dialog', { name: 'Choose a local folder' })
+  await explorer
+    .getByRole('button', { name: 'Enter a path', exact: true })
+    .click()
+  await explorer
+    .getByLabel('Browse folders on this machine')
+    .fill(projectFolder)
+  await explorer.getByLabel('Browse folders on this machine').press('Enter')
+  await expect(explorer.locator('.folder-current')).toContainText(projectFolder)
+  await explorer.getByRole('button', { name: 'Use this folder' }).click()
+  const add = page.getByRole('dialog', { name: 'Add project', exact: true })
+  await add.getByLabel('Project name').fill('Scoped project')
+  await add.getByRole('button', { name: 'Add and select project' }).click()
+  await expect(page).toHaveURL(/project=/)
+  await expect(
+    page.getByRole('heading', { name: 'Scoped project', exact: true }),
+  ).toBeVisible()
+  await projects.getByLabel('Actions for Scoped project').click()
+  await projects
+    .getByRole('button', { name: 'Project settings', exact: true })
+    .click()
+  await expect(page).toHaveURL(/settings\?project=/)
+  await page.getByLabel('Default approach').selectOption('local_only')
+  await page.getByLabel('Default work type').selectOption('bug')
+  await page.getByRole('button', { name: 'Save project defaults' }).click()
+  await expect(page.getByText('Project settings saved.')).toBeVisible()
+  await page.getByRole('button', { name: 'Open project', exact: true }).click()
+  await page.getByRole('button', { name: 'New Task', exact: true }).click()
+  const task = page.getByRole('dialog', { name: 'New task', exact: true })
+  await expect(task.getByLabel('Approach')).toHaveValue('local_only')
+  await expect(task.getByLabel('Work type')).toHaveValue('bug')
+  await expect(projectTrigger(task)).toContainText('Scoped project')
+  await task.getByLabel('Title').fill('Project-scoped task')
+  await task.getByRole('button', { name: 'Add to backlog' }).click()
+  await expect(
+    page.getByRole('article', { name: 'Project-scoped task', exact: true }),
+  ).toBeVisible()
+  await projects.getByRole('link', { name: 'No project', exact: true }).click()
+  await expect(
+    page.getByRole('article', { name: 'Project-scoped task', exact: true }),
+  ).toHaveCount(0)
+  await page.goBack()
+  await expect(
+    page.getByRole('article', { name: 'Project-scoped task', exact: true }),
+  ).toBeVisible()
 })
 
 test('keeps the folder and clone flows within a narrow viewport', async ({

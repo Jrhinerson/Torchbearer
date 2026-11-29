@@ -4,6 +4,7 @@
 @import './styles/components.css';
 @import '../features/workflows/workflows.css';
 @import '../features/tasks/operations.css';
+@import '../features/projects/projects.css';
 
 .app-shell {
   display: flex;

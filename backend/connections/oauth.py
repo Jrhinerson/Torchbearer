@@ -100,7 +100,7 @@ class GitHubOAuthClient:
         self.opener = opener or build_opener(NoRedirects())
         self.clock = clock
 
-    def _json(self, url, *, form=None, token=None):
+    def _json(self, url, *, form=None, token=None, listing=False, repository=False):
         headers = {"Accept": "application/json", "User-Agent": "Torchbearer"}
         if token:
             headers.update(
@@ -121,6 +121,21 @@ class GitHubOAuthClient:
                 raise GitHubRequestError(
                     "GitHub authorization is no longer valid. Connect again.", code="unauthorized"
                 ) from None
+            if repository and (
+                error.code == 404
+                or (
+                    error.code == 403
+                    and not (
+                        error.headers.get("Retry-After")
+                        or error.headers.get("X-RateLimit-Remaining") == "0"
+                    )
+                )
+            ):
+                error.close()
+                raise GitHubRequestError(
+                    "GitHub could not grant access to this repository. Check the app installation.",
+                    code="repository_access",
+                ) from None
             if form is not None and error.code in {400, 401, 403}:
                 response = error
             else:
@@ -137,17 +152,23 @@ class GitHubOAuthClient:
             raise GitHubRequestError() from None
         try:
             with response:
-                raw = response.read(MAX_RESPONSE_BYTES + 1)
-            if len(raw) > MAX_RESPONSE_BYTES:
+                limit = MAX_RESPONSE_BYTES * 8 if listing else MAX_RESPONSE_BYTES
+                raw = response.read(limit + 1)
+            if len(raw) > limit:
                 raise ValueError
             data = json.loads(raw)
-            if not isinstance(data, dict):
+            if not isinstance(data, list if listing else dict):
                 raise ValueError
             return data
         except ValueError, OSError:
             raise GitHubRequestError(
                 "GitHub returned an invalid response. Please try again."
             ) from None
+
+    def repository_json(self, path, token, *, listing=False):
+        return self._json(
+            f"https://api.github.com{path}", token=token, listing=listing, repository=True
+        )
 
     def request_device_code(self):
         data = self._json(DEVICE_URL, form={"client_id": self.client_id, "scope": "offline_access"})

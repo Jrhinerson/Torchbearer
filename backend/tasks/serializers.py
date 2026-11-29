@@ -1,5 +1,6 @@
 from django.db import transaction
-from projects.models import Project
+from projects.identity import path_key
+from projects.models import Project, ProjectOperation
 from projects.serializers import ProjectSerializer
 from rest_framework import serializers
 from workflows.models import WorkType
@@ -73,6 +74,7 @@ class RepositorySerializer(serializers.ModelSerializer):
 
 class TaskSerializer(serializers.ModelSerializer):
     workflow_snapshot = serializers.SerializerMethodField()
+    inherit_project_work_type = serializers.BooleanField(write_only=True, required=False)
 
     def get_workflow_snapshot(self, obj):
         return workflow_snapshot(obj)
@@ -80,7 +82,7 @@ class TaskSerializer(serializers.ModelSerializer):
     project = ProjectSerializer(read_only=True)
     project_id = serializers.PrimaryKeyRelatedField(
         source="project",
-        queryset=Project.objects.filter(archived=False),
+        queryset=Project.objects.active(),
         required=False,
         allow_null=True,
         write_only=True,
@@ -128,6 +130,7 @@ class TaskSerializer(serializers.ModelSerializer):
             "description",
             "work_type",
             "workflow_snapshot",
+            "inherit_project_work_type",
             "project",
             "project_id",
             "repository",
@@ -166,6 +169,18 @@ class TaskSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         from copy import deepcopy
 
+        project = validated_data.get("project")
+        if project:
+            project = Project.objects.active().filter(pk=project.pk).first()
+            if not project:
+                raise serializers.ValidationError({"project_id": ["Choose an active project."]})
+        if (
+            validated_data.pop("inherit_project_work_type", False)
+            and "work_type" not in validated_data
+        ):
+            validated_data["work_type"] = (
+                project.default_work_type if project else None
+            ) or WorkType.objects.get(pk="maintenance")
         work_type = validated_data.get("work_type")
         validated_data["workflow_snapshot"] = deepcopy(LEGACY_SNAPSHOT)
         task = super().create(validated_data)
@@ -175,16 +190,26 @@ class TaskSerializer(serializers.ModelSerializer):
         return task
 
     def validate(self, data):
-        mode = data.get("routing_mode", Approach.FRONTIER)
-        frontier = data.get("frontier_agent", None if mode == Approach.LOCAL else Agent.CODEX)
+        project = data.get("project")
+        mode = data.get(
+            "routing_mode", (project.default_routing_mode if project else None) or Approach.FRONTIER
+        )
+        frontier = data.get(
+            "frontier_agent",
+            None
+            if mode == Approach.LOCAL
+            else ((project.default_frontier_agent if project else None) or Agent.CODEX),
+        )
         try:
             validate_routing(mode, frontier)
         except ValueError as error:
             raise serializers.ValidationError({"routing_mode": str(error)}) from error
         data.update(routing_mode=mode, frontier_agent=frontier)
-        project = data.get("project")
         if project and "repository" not in data:
             try:
+                operation = getattr(project, "clone_operation", None)
+                if operation and operation.state != ProjectOperation.State.SUCCEEDED:
+                    raise ValueError("The clone has not succeeded.")
                 path = repository_path(project.path)
             except ValueError:
                 # Ordinary folders are valid projects; execution still needs a Git repository.
@@ -195,13 +220,13 @@ class TaskSerializer(serializers.ModelSerializer):
                 )[0]
         elif "repository" in data:
             repository = data["repository"]
-            if project and (not repository or repository.path != project.path):
+            if project and (not repository or path_key(repository.path) != project.path_key):
                 raise serializers.ValidationError(
                     {"repository": ["The repository must match the selected project's folder."]}
                 )
             if "project" not in data:
                 data["project"] = (
-                    Project.objects.filter(path=repository.path, archived=False).first()
+                    Project.objects.active().filter(path_key=path_key(repository.path)).first()
                     if repository
                     else None
                 )

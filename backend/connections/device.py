@@ -330,6 +330,12 @@ class GitHubService:
                 raise
 
     def verify(self):
+        return self._with_access(lambda client, token, _: client.user(token))
+
+    def repository_query(self, query):
+        return self._with_access(query, repository=True)
+
+    def _with_access(self, query, *, repository=False):
         # Refresh tokens are single-use: concurrent tabs must not rotate the same token twice.
         # Keep cancellation/disconnect free to take the separate service lock during HTTPS.
         with self.verification_lock:
@@ -341,6 +347,8 @@ class GitHubService:
                     or snapshot.client_id != settings.TORCHBEARER_GITHUB_CLIENT_ID
                     or snapshot.credential_id in self.invalid_credentials
                 ):
+                    if repository:
+                        raise GitHubError("Connect or reconnect GitHub in Settings first.")
                     return self.status()
                 if reason := self._availability():
                     raise GitHubError(reason)
@@ -348,9 +356,12 @@ class GitHubService:
                 try:
                     credentials = self.store.read(snapshot.credential_id)
                 except InvalidCredentials:
-                    return self._invalidate(snapshot)
+                    credentials = None
                 if not self._credentials_match(snapshot, credentials):
-                    return self._invalidate(snapshot)
+                    result = self._invalidate(snapshot)
+                    if repository:
+                        raise GitHubError("Reconnect GitHub in Settings to continue.")
+                    return result
                 client = self.client_factory(snapshot.client_id)
                 tokens = credentials.tokens
 
@@ -374,12 +385,17 @@ class GitHubService:
                     tokens = refresh()
                     refreshed = True
                 try:
-                    account = client.user(tokens.access_token)
+                    result = query(client, tokens.access_token, snapshot)
                 except GitHubRequestError as error:
                     if error.code != "unauthorized" or refreshed:
                         raise
                     tokens = refresh()
-                    account = client.user(tokens.access_token)
+                    result = query(client, tokens.access_token, snapshot)
+                if repository:
+                    with self.lock:
+                        self._connection_current(snapshot)
+                    return result
+                account = result
                 if account["account_id"] != snapshot.account_id:
                     return self._invalidate(snapshot)
                 with self.lock:
@@ -390,7 +406,13 @@ class GitHubService:
                     return self.status()
             except GitHubRequestError as error:
                 if error.code in {"unauthorized", "reauthorization_required"}:
-                    return self._invalidate(snapshot)
+                    result = self._invalidate(snapshot)
+                    if not repository:
+                        return result
+                if repository and error.code == "rate_limited":
+                    raise GitHubError(
+                        "GitHub rate limit reached. Wait a moment and try again."
+                    ) from None
                 raise GitHubError(str(error)) from None
             except CredentialError as error:
                 raise GitHubError(str(error)) from None

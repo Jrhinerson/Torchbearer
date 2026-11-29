@@ -123,7 +123,7 @@ def test_merge_migration_preserves_existing_repositories_tasks_and_project_names
     legacy_task = Task.objects.create(
         title="Existing started task", repository=repository, status="plan"
     )
-    project = Project.objects.create(name="Keep this name", path=repository.path, archived=True)
+    project = Project.objects.create(name="Keep this name", path=repository.path, removed=True)
     project_task = Task.objects.create(title="Existing project draft", project=project)
     migration = import_module("tasks.migrations.0006_merge_projects_and_workflow")
     with connection.schema_editor() as editor:
@@ -134,7 +134,7 @@ def test_merge_migration_preserves_existing_repositories_tasks_and_project_names
     assert legacy_task.project_id == project.id
     assert legacy_task.status == "plan" and legacy_task.repository_id == repository.id
     assert project_task.project_id == project.id and project_task.repository_id == repository.id
-    assert project.name == "Keep this name" and project.archived
+    assert project.name == "Keep this name" and project.removed
 
 
 @pytest.mark.django_db(transaction=True)
@@ -147,5 +147,5 @@ def test_merge_migration_adds_existing_repositories_to_saved_projects(tmp_path):
     project = Project.objects.get(path=repository.path)
     task.refresh_from_db()
     assert project.name == "r" * 200
-    assert not project.archived
+    assert not project.removed
     assert task.project_id == project.id

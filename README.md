@@ -37,15 +37,17 @@ ports with `--frontend-port` and `--backend-port`.
 Run its isolated browser acceptance check with `npm run test:e2e:demo` from `frontend/`.
 It captures the actual populated board and verifies phone layouts and read-only behavior.
 
-## Projects in New Task
+## Projects
 
-Choose **Project** to search saved projects by name or folder, then select one for the task. A Git project with an initial commit also supplies the repository used for agent execution. **No project** keeps a task unassigned. The selection stays with the draft when you dismiss the popup and stays selected for subsequent tasks until you change it. Existing registered repositories and their task selections are retained as saved projects when upgrading.
+Choose a saved project in the sidebar to scope Operations and Activity and prefill New Task. **All projects** shows the full board, and **No project** shows unassigned work. In New Task, the **Project** field lets you search and select a different project for that draft. A Git project with an initial commit also supplies the repository used for agent execution. **No project** keeps a task unassigned. The selection stays with the draft when you dismiss the popup and stays selected for subsequent tasks until you change it. Existing registered repositories and their task selections are retained as saved projects when upgrading.
 
 Use **Add Project** to open the local folder explorer. Navigate with Home, available common-folder and drive shortcuts, breadcrumbs, or **Parent folder**. Open a folder, then choose **Use this folder** and **Add and select project**. Git repositories and linked worktrees appear first with a **Git repository** marker; ordinary folders are also supported. **Filter folders** searches the current location, and **Enter a path** is an optional shortcut. **Change folder** reopens the selected location, while Cancel or Escape returns to the task draft.
 
-Alternatively, choose **Clone a Git URL**, enter an HTTPS or SSH clone URL and the full path to a new destination folder, then **Clone and select project**. **Browse parent** opens the same explorer to choose an existing parent and suggests a destination using the repository name. The machine running Django supplies the folders, Git installation and Git credentials. Cloning is noninteractive and times out after two minutes; an existing destination is never overwritten. Repository search and using the Settings connection for cloning are future work.
+Alternatively, choose **Clone a Git URL**, enter an HTTPS or SSH clone URL and the full path to a new destination folder, then **Clone and select project**. **Browse parent** opens the same explorer to choose an existing parent and suggests a destination using the repository name. The machine running Django supplies the folders, Git installation and Git credentials. Cloning runs in the background so you can draft and save tasks while files download. Check the project for progress, cancellation, or retry. Existing destinations are preserved. The **GitHub** source uses the Settings connection to find repositories the app can access. Git still uses the host’s Git credentials for the clone.
 
-Project names default to the folder name. Adding a project selects it while keeping the task title and description. **Manage projects** provides rename and removal controls. Renaming updates existing task labels; removal hides the project from the picker while keeping its files and task history. Adding the same folder again restores the saved project. A project association does not execute any work.
+Project names default to the folder name. Adding a project selects it while keeping the task title and description. **New project** creates a local Git repository under the data directory’s `projects/` folder or a parent you choose. You can save tasks before the first commit, and agent work becomes available once the repository has one.
+
+Open **Project settings** from the sidebar or **Manage projects** to rename, pin, archive, restore, remove, and set the project’s icon and task defaults. Changes to defaults apply when creating future tasks, and a draft can override them. Removing or archiving a project preserves its files, tasks, and worktrees. Re-adding the same folder restores its saved name and task associations. A project association does not execute any work.
 
 ## GitHub connection
 
@@ -57,7 +59,7 @@ Sign-in uses Torchbearer's registered GitHub App directly over HTTPS. GitHub CLI
 
 Account identity persists in SQLite; access and refresh tokens live only in Windows Credential Manager, macOS Keychain, or Linux Secret Service through the bundled `keyring` dependency. An unavailable/locked system store produces an actionable message; there is no plaintext fallback. Tokens and GitHub's private device code are never returned to the frontend. Moving the database to another machine requires a new sign-in. An unfinished login can survive navigating away or refreshing Settings while Django remains running; start a new sign-in after a backend restart.
 
-The connection currently records and validates the selected GitHub account. Project cloning and agent CLIs retain their existing authentication behavior.
+The connection records and validates the selected GitHub account and supplies repository discovery. Project cloning and agent CLIs use their existing Git and provider authentication.
 
 ## Configuration and data
 
