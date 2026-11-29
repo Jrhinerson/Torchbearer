@@ -42,6 +42,11 @@ AUTHORED_GRAPHS = {
         ("accept",),
         ("mockup or prototype", "keyboard access"),
     ),
+    "accessibility-remediation": (
+        "assess",
+        ("accept",),
+        ("automated accessibility", "assistive technology"),
+    ),
 }
 
 
