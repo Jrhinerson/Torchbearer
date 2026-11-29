@@ -41,7 +41,6 @@ def test_save_updates_one_definition_and_compatibility_projection(client):
     summary = client.get(reverse("workflow-list")).json()[0]
     assert summary["steps"][2] == data["graph"]["nodes"][2]["description"]
     assert list(WorkType.objects.values()) == assignments
-    assert WorkflowDefinition.objects.filter(graph__isnull=False).count() == 1
 
 
 def test_stale_and_duplicate_saves_cannot_overwrite_the_current_graph(client):
@@ -96,6 +95,9 @@ def test_invalid_update_contract_is_rejected(client, data):
 
 def test_only_authored_graphs_can_be_saved(client):
     assert save(client, payload(), key="missing").status_code == 404
+    WorkflowDefinition.objects.filter(pk="spec-driven").update(
+        graph=None, graph_revision=0, graph_updated_at=None
+    )
     assert save(client, payload(), key="spec-driven").status_code == 409
     assert WorkflowDefinition.objects.get(pk="spec-driven").graph is None
 

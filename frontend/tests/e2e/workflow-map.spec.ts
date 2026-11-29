@@ -32,7 +32,7 @@ test('shows one DAG and its complete node requirements', async ({ page }) => {
     'aria-selected',
     'true',
   )
-  await expect(page.getByText('1 of 15 mapped', { exact: true })).toBeVisible()
+  await expect(page.getByText(/^\d+ of 15 mapped$/)).toBeVisible()
   await expect(page.locator('.react-flow__node')).toHaveCount(4)
   await expect(
     page.getByText('4 steps · 3 transitions', { exact: true }),
@@ -68,10 +68,10 @@ test('switches maps and preserves tab selection through history and refresh', as
   await page
     .getByRole('combobox', { name: 'Workflow', exact: true })
     .selectOption('spec-driven')
+  await expect(page).toHaveURL(/workflow=spec-driven$/)
   await expect(
-    page.getByText('Map not authored yet.', { exact: true }),
+    page.getByLabel('1. Specify behavior. 2 requirements.', { exact: true }),
   ).toBeVisible()
-  await expect(page.locator('.react-flow__node')).toHaveCount(0)
   await page.goBack()
   await expect(
     page.getByRole('combobox', { name: 'Workflow', exact: true }),

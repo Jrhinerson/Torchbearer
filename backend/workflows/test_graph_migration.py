@@ -5,13 +5,27 @@ import pytest
 from django.apps import apps
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
+from django.urls import reverse
 
 from .graph import graph_projection, ordered_nodes, validate_graph
 from .models import WorkflowDefinition, WorkType
 
+# Each map is checked on a real upgrade from the pre-graph catalogue.
+AUTHORED_GRAPHS = {
+    "plan-execute": (
+        "scope",
+        ("accept",),
+        ("applicable documentation builds", "approve the brief plan"),
+    ),
+    "spec-driven": (
+        "specify",
+        ("accept",),
+        ("contract", "representative environment"),
+    ),
+}
 
-def test_first_graph_preserves_practices_and_only_maps_one_workflow(catalogue):
-    assert WorkflowDefinition.objects.filter(graph__isnull=False).count() == 1
+
+def test_first_graph_preserves_documentation_practices(catalogue):
     workflow = WorkflowDefinition.objects.get(pk="plan-execute")
     graph = validate_graph(workflow.graph)
     assert [node["id"] for node in ordered_nodes(graph)] == [
@@ -43,7 +57,7 @@ def test_reseeding_and_rollback_preserve_user_edits(catalogue):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_graph_upgrade_and_untouched_seed_rollback_preserve_assignments():
+def test_graph_upgrade_and_rollback_preserve_assignments(client):
     executor = MigrationExecutor(connection)
     latest = executor.loader.graph.leaf_nodes()
     before = [node for node in latest if node[0] not in {"workflows", "tasks", "projects"}]
@@ -64,12 +78,59 @@ def test_graph_upgrade_and_untouched_seed_rollback_preserve_assignments():
         snapshot = list(old_types.objects.values())
         MigrationExecutor(connection).migrate(latest)
         assert list(WorkType.objects.values()) == snapshot
-        assert WorkflowDefinition.objects.filter(graph__isnull=False).count() == 1
-        migration = import_module("workflows.migrations.0005_plan_execute_graph")
-        migration.unseed_graph(apps, connection.schema_editor())
-        assert not WorkflowDefinition.objects.filter(graph__isnull=False).exists()
-        migration.seed_graph(apps, connection.schema_editor())
-        assert WorkflowDefinition.objects.get(pk="plan-execute").graph_revision == 1
+
+        summaries = {item["key"]: item for item in client.get(reverse("workflow-list")).json()}
+        assert {
+            key for key, item in summaries.items() if item["has_graph"]
+        } == AUTHORED_GRAPHS.keys()
+        for key, (entry, terminals, evidence) in AUTHORED_GRAPHS.items():
+            response = client.get(reverse("workflow-graph", kwargs={"key": key}))
+            assert response.status_code == 200
+            detail = response.json()
+            assert detail["revision"] == 1 and detail["updated_at"]
+            graph = validate_graph(detail["graph"])
+            assert graph["entry_node_id"] == entry
+            outgoing = {edge["source"] for edge in graph["edges"]}
+            assert (
+                tuple(node["id"] for node in ordered_nodes(graph) if node["id"] not in outgoing)
+                == terminals
+            )
+            assert all(node["outputs"] for node in graph["nodes"])
+            projection = graph_projection(graph)
+            assert all(projection.values())
+            for field, values in projection.items():
+                assert summaries[key][field] == values
+            requirements = [
+                item["description"].lower()
+                for node in graph["nodes"]
+                for item in node["requirements"]
+            ]
+            for fragment in evidence:
+                assert any(fragment in description for description in requirements), (
+                    key,
+                    fragment,
+                )
+
+        edited = WorkflowDefinition.objects.get(pk="spec-driven")
+        edited.graph["nodes"][0]["title"] = "Edited specification"
+        edited.graph_revision = 2
+        edited.save(update_fields=["graph", "graph_revision"])
+
+        merged = [node for node in latest if node[0] != "workflows"]
+        merged.append(("workflows", "0006_merge_graph_and_profiles"))
+        MigrationExecutor(connection).migrate(merged)
+        assert set(
+            WorkflowDefinition.objects.filter(graph__isnull=False).values_list("key", flat=True)
+        ) == {"plan-execute", "spec-driven"}
+        assert list(WorkType.objects.values()) == snapshot
+
+        MigrationExecutor(connection).migrate(latest)
+        saved = WorkflowDefinition.objects.get(pk=edited.pk)
+        assert (saved.graph, saved.graph_revision, saved.graph_updated_at) == (
+            edited.graph,
+            edited.graph_revision,
+            edited.graph_updated_at,
+        )
         assert list(WorkType.objects.values()) == snapshot
     finally:
         MigrationExecutor(connection).migrate(latest)
