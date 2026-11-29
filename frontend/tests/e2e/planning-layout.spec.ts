@@ -296,7 +296,7 @@ for (const status of ['backlog', 'retro']) {
       if (width === 320) {
         expect(
           (await dialog.locator('.dialog-heading').boundingBox())!.height,
-        ).toBeLessThan(110)
+        ).toBeLessThan(160)
         expect(
           (await dialog
             .getByRole('tablist', { name: 'Task views' })

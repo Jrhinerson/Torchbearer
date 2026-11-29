@@ -171,21 +171,37 @@
   width: 16px;
   height: 16px;
 }
+.planning-dialog.task-workspace-dialog > .dialog-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: var(--space-2);
+}
 .workspace-tabs {
   display: flex;
-  flex-wrap: wrap;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border);
 }
 .workspace-tabs [aria-selected='true'] {
   color: var(--color-primary);
   background: var(--color-surface-active);
 }
 @media (max-width: 520px) {
+  .planning-dialog.task-workspace-dialog > .dialog-heading {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .workspace-title {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
   .workspace-tabs {
-    padding: var(--space-2);
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: end;
     gap: var(--space-1);
+  }
+  .task-workspace-dialog .close-dialog-button {
+    grid-column: 2;
+    grid-row: 1;
   }
   .workspace-tabs .button {
     padding-inline: var(--space-2);

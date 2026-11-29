@@ -501,7 +501,7 @@ export function WorkflowDialog({
       onClose={onClose}
     >
       <div className="dialog-heading">
-        <div>
+        <div className="workspace-title">
           <p className="planning-context">
             <span>{task.project?.name || 'Task'}</span>
             <span aria-hidden="true">/</span>
@@ -516,6 +516,22 @@ export function WorkflowDialog({
           >
             {task.workflow_snapshot?.name ?? 'Legacy engineering workflow'}
           </p>
+        </div>
+        <div className="workspace-tabs" role="tablist" aria-label="Task views">
+          {(['workspace', 'changes'] as const).map((view) => (
+            <button
+              className="button button-quiet"
+              type="button"
+              role="tab"
+              id={`task-${view}-tab`}
+              aria-controls={`task-${view}-panel`}
+              aria-selected={tab === view}
+              key={view}
+              onClick={() => setTab(view)}
+            >
+              {view === 'workspace' ? 'Workspace' : 'Changes'}
+            </button>
+          ))}
         </div>
         <button
           ref={closeButton}
@@ -548,22 +564,6 @@ export function WorkflowDialog({
         </p>
       )}
       {!history && !loadError && <p role="status">Loading runs…</p>}
-      <div className="workspace-tabs" role="tablist" aria-label="Task views">
-        {(['workspace', 'changes'] as const).map((view) => (
-          <button
-            className="button button-quiet"
-            type="button"
-            role="tab"
-            id={`task-${view}-tab`}
-            aria-controls={`task-${view}-panel`}
-            aria-selected={tab === view}
-            key={view}
-            onClick={() => setTab(view)}
-          >
-            {view === 'workspace' ? 'Workspace' : 'Changes'}
-          </button>
-        ))}
-      </div>
       <div className="selected-task-layout">
         <div className="selected-task-content">
           <div
