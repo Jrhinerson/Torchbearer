@@ -47,6 +47,11 @@ AUTHORED_GRAPHS = {
         ("accept",),
         ("automated accessibility", "assistive technology"),
     ),
+    "staged-migration": (
+        "assess",
+        ("retire",),
+        ("representative existing data", "destructive retirement"),
+    ),
 }
 
 
