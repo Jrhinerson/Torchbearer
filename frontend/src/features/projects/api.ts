@@ -27,8 +27,15 @@ export interface FolderListing {
   folders: (FolderLocation & { is_repository: boolean })[]
 }
 
-export function listProjects(signal?: AbortSignal) {
-  return requestJson<Project[]>('projects/', { signal })
+export function isActiveProject(project: Project) {
+  return !project.removed && !project.archived_at
+}
+
+export function listProjects(signal?: AbortSignal, state = 'active') {
+  return requestJson<Project[]>(
+    state === 'active' ? 'projects/' : `projects/?state=${state}`,
+    { signal },
+  )
 }
 
 async function projectRequest<T>(
@@ -57,14 +64,17 @@ export function addProject(data: {
   return projectRequest<Project>('', 'POST', data)
 }
 
-export function renameProject(id: string, name: string) {
+export function renameProject(id: string, name: string, revision: number) {
   return projectRequest<Project>(`${encodeURIComponent(id)}/`, 'PATCH', {
     name,
+    revision,
   })
 }
 
-export function removeProject(id: string) {
-  return projectRequest<void>(`${encodeURIComponent(id)}/`, 'DELETE')
+export function removeProject(id: string, revision: number) {
+  return projectRequest<void>(`${encodeURIComponent(id)}/`, 'DELETE', {
+    revision,
+  })
 }
 
 export function browseFolders(path?: string, signal?: AbortSignal) {

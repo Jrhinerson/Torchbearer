@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { locationChanged, navigateTo } from '../lib/navigation'
+import { ProjectProvider } from '../features/projects/projectState'
 import Board from '../features/tasks/Board'
 import WorkflowsPage from '../features/workflows/WorkflowsPage'
 import SettingsPage from '../features/settings/SettingsPage'
@@ -41,6 +42,14 @@ const pages = [
 ]
 
 export default function App() {
+  return (
+    <ProjectProvider>
+      <AppShell />
+    </ProjectProvider>
+  )
+}
+
+function AppShell() {
   const [summary, setSummary] = useState<OperationsOverview | null>(null)
   const [pathname, setPathname] = useState(() => window.location.pathname)
   const main = useRef<HTMLElement>(null)
