@@ -75,6 +75,11 @@ AUTHORED_GRAPHS = {
         ),
         ("rehearse the recovery", "approve rollout continuation"),
     ),
+    "risk-based-testing": (
+        "prioritize",
+        ("accept",),
+        ("meaningful failure", "reliability"),
+    ),
 }
 
 
