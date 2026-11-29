@@ -1,7 +1,9 @@
 from rest_framework import serializers
+from tasks.routing import FRONTIER_AGENTS, Approach
+from workflows.models import WorkType
 
 from .identity import path_key
-from .models import Project, ProjectOperation
+from .models import PROJECT_COLORS, PROJECT_ICONS, Project, ProjectOperation
 from .registry import register_project
 from .services import clone_repository, resolve_folder, validate_git_url
 
@@ -22,6 +24,11 @@ class ProjectSerializer(serializers.ModelSerializer):
             "revision",
             "created_at",
             "updated_at",
+            "default_routing_mode",
+            "default_frontier_agent",
+            "default_work_type",
+            "icon",
+            "color",
         ]
         read_only_fields = fields
 
@@ -32,6 +39,17 @@ class ProjectUpdateSerializer(serializers.Serializer):
     archive = serializers.BooleanField(required=False)
     removed = serializers.BooleanField(required=False)
     revision = serializers.IntegerField(min_value=0, required=False)
+    default_routing_mode = serializers.ChoiceField(
+        choices=Approach.choices, allow_null=True, required=False
+    )
+    default_frontier_agent = serializers.ChoiceField(
+        choices=FRONTIER_AGENTS, allow_null=True, required=False
+    )
+    default_work_type = serializers.PrimaryKeyRelatedField(
+        queryset=WorkType.objects.all(), allow_null=True, required=False
+    )
+    icon = serializers.ChoiceField(choices=PROJECT_ICONS, required=False)
+    color = serializers.ChoiceField(choices=PROJECT_COLORS, required=False)
 
 
 class AddProjectSerializer(serializers.Serializer):

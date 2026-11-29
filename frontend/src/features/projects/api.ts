@@ -1,3 +1,4 @@
+import type { Approach, FrontierAgent } from '../tasks/api'
 import { requestJson } from '../../lib/api'
 
 export interface Project {
@@ -9,6 +10,11 @@ export interface Project {
   archived_at: string | null
   pinned_at: string | null
   revision: number
+  default_routing_mode: Approach | null
+  default_frontier_agent: FrontierAgent | null
+  default_work_type: string | null
+  icon: 'folder' | 'code' | 'book' | 'tool'
+  color: 'gold' | 'blue' | 'green' | 'purple'
   created_at: string
   updated_at: string
 }
@@ -130,10 +136,20 @@ export function addProject(data: {
   return projectRequest<Project>('', 'POST', data)
 }
 
-export function updateProject(
-  project: Project,
-  changes: { pinned?: boolean; archive?: boolean; removed?: boolean },
-) {
+export type ProjectUpdate = Partial<
+  Pick<
+    Project,
+    | 'name'
+    | 'removed'
+    | 'default_routing_mode'
+    | 'default_frontier_agent'
+    | 'default_work_type'
+    | 'icon'
+    | 'color'
+  >
+> & { pinned?: boolean; archive?: boolean }
+
+export function updateProject(project: Project, changes: ProjectUpdate) {
   return projectRequest<Project>(`${project.id}/`, 'PATCH', {
     ...changes,
     revision: project.revision,

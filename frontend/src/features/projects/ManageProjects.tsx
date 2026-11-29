@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { navigateTo } from '../../lib/navigation'
+import ProjectIcon from './ProjectIcon'
 import {
   isActiveProject,
   removeProject,
@@ -27,7 +29,10 @@ export default function ManageProjects({
     : onBack
       ? all.filter(isActiveProject)
       : all
-  const [editing, setEditing] = useState<string | null>(null)
+  const [editing, setEditing] = useState<{
+    id: string
+    revision: number
+  } | null>(null)
   const [rename, setRename] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -81,7 +86,9 @@ export default function ManageProjects({
           {projects.map((project) => (
             <div className="managed-project" key={project.id}>
               <div className="project-summary">
-                <strong>{project.name}</strong>
+                <strong>
+                  <ProjectIcon project={project} /> {project.name}
+                </strong>
                 <span className="project-path">{project.path}</span>
                 {project.removed ? (
                   <small>Removed</small>
@@ -89,7 +96,7 @@ export default function ManageProjects({
                   <small>Archived</small>
                 ) : null}
               </div>
-              {editing === project.id ? (
+              {editing?.id === project.id ? (
                 <>
                   <label className="sr-only" htmlFor="rename-project">
                     New project name
@@ -113,7 +120,7 @@ export default function ManageProjects({
                           const updated = await renameProject(
                             project.id,
                             rename.trim(),
-                            project.revision,
+                            editing.revision,
                           )
                           apply(updated)
                           setEditing(null)
@@ -154,13 +161,59 @@ export default function ManageProjects({
                 </button>
               ) : (
                 <div className="project-row-actions">
+                  {!projectId && (
+                    <button
+                      type="button"
+                      className="button button-link"
+                      disabled={blocked}
+                      onClick={() =>
+                        navigateTo(`/settings?project=${project.id}`)
+                      }
+                    >
+                      Project settings
+                    </button>
+                  )}
+                  {projectId && (
+                    <button
+                      type="button"
+                      className="button button-link"
+                      disabled={blocked}
+                      onClick={() =>
+                        void run(async () =>
+                          apply(
+                            await updateProject(project, {
+                              pinned: !project.pinned_at,
+                            }),
+                          ),
+                        )
+                      }
+                    >
+                      {project.pinned_at ? 'Unpin' : 'Pin'}
+                    </button>
+                  )}
+                  {projectId && (
+                    <button
+                      type="button"
+                      className="button button-link"
+                      disabled={blocked}
+                      onClick={() =>
+                        void run(async () =>
+                          apply(
+                            await updateProject(project, { archive: true }),
+                          ),
+                        )
+                      }
+                    >
+                      Archive
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="button button-link"
                     aria-label={`Rename ${project.name}`}
                     disabled={blocked}
                     onClick={() => {
-                      setEditing(project.id)
+                      setEditing({ id: project.id, revision: project.revision })
                       setRename(project.name)
                       setError('')
                     }}

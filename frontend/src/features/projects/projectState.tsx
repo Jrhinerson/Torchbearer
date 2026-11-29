@@ -50,16 +50,11 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   const upsert = useCallback(
     (project: Project) => {
       mutation.current++
-      setProjects((current) => [
-        ...current.filter(
-          (item) => item.id !== project.id || item.revision > project.revision,
-        ),
-        ...(current.some(
-          (item) => item.id === project.id && item.revision > project.revision,
-        )
-          ? []
-          : [project]),
-      ])
+      setProjects((current) => {
+        const existing = current.find((item) => item.id === project.id)
+        if (existing && existing.revision > project.revision) return current
+        return [...current.filter((item) => item.id !== project.id), project]
+      })
       refresh()
     },
     [refresh],

@@ -10,6 +10,11 @@ import GitHubRepositoryPicker from './GitHubRepositoryPicker'
 import FolderBrowser from './FolderBrowser'
 import { useProjects } from './projectState'
 
+function childPath(parent: string, name: string) {
+  const separator = parent.includes('\\') ? '\\' : '/'
+  return `${parent.replace(/[\\/]+$/, '')}${separator}${name}`
+}
+
 function projectSlug(name: string) {
   const slug = name
     .normalize('NFKD')
@@ -51,6 +56,7 @@ export default function AddProjectPanel({
   const urlInput = useRef<HTMLInputElement>(null)
   const changeFolderButton = useRef<HTMLButtonElement>(null)
   const blocked = disabled || busy
+  const managedParent = path || root
   const isClone = source === 'clone' || source === 'github'
 
   useEffect(() => {
@@ -90,7 +96,9 @@ export default function AddProjectPanel({
           path || undefined,
         )
         upsert(result.project)
-        setNotice(result.warning)
+        setNotice(
+          result.warning ? `${result.project.name}: ${result.warning}` : '',
+        )
         onAdded(result.project)
         return
       }
@@ -248,8 +256,9 @@ export default function AddProjectPanel({
             <span className="project-summary">
               <strong>Project location</strong>
               <span className="folder-current-path">
-                {path || root || 'Managed projects folder'}
-                {name.trim() && ` / ${projectSlug(name)}`}
+                {managedParent && name.trim()
+                  ? childPath(managedParent, projectSlug(name))
+                  : managedParent || 'Managed projects folder'}
               </span>
             </span>
             <button
@@ -291,8 +300,17 @@ export default function AddProjectPanel({
         )}
         {browsing && (
           <FolderBrowser
-            onClone={
-              source === 'local' ? () => changeSource('clone') : undefined
+            alternatives={
+              source === 'local'
+                ? [
+                    {
+                      label: 'Clone a Git URL',
+                      select: () => changeSource('clone'),
+                    },
+                    { label: 'New project', select: () => changeSource('new') },
+                    { label: 'GitHub', select: () => changeSource('github') },
+                  ]
+                : undefined
             }
             initialPath={source === 'local' ? path || undefined : undefined}
             onCancel={() => {
@@ -306,11 +324,7 @@ export default function AddProjectPanel({
                   .filter(Boolean)
                   .at(-1)
                   ?.replace(/\.git$/, '') || 'repository'
-              setPath(
-                !isClone
-                  ? folder
-                  : `${folder.replace(/[\\/]$/, '')}${folder.includes('\\') ? '\\' : '/'}${repoName}`,
-              )
+              setPath(!isClone ? folder : childPath(folder, repoName))
               setBrowsing(false)
             }}
           />

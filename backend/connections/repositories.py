@@ -15,7 +15,11 @@ def repository_summary(data):
     if not isinstance(data, dict):
         return None
     name = data.get("full_name")
-    if not isinstance(name, str) or not re.fullmatch(REPO_NAME, name):
+    if (
+        not isinstance(name, str)
+        or not re.fullmatch(REPO_NAME, name)
+        or name.split("/")[1] in {".", ".."}
+    ):
         return None
     return {
         "name": name,

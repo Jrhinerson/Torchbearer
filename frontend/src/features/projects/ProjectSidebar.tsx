@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react'
 import { navigateTo } from '../../lib/navigation'
 import type { OperationsOverview } from '../tasks/api'
+import ProjectIcon from './ProjectIcon'
+import { projectUrl } from './projectUrl'
 import AddProjectPanel from './AddProjectPanel'
 import {
   cloneIsActive,
@@ -9,13 +11,6 @@ import {
   type Project,
 } from './api'
 import { useProjects } from './projectState'
-
-export function projectUrl(project = '', view = 'board') {
-  const params = new URLSearchParams()
-  if (project) params.set('project', project)
-  if (view === 'activity') params.set('view', view)
-  return params.size ? `/?${params}` : '/'
-}
 
 export default function ProjectSidebar({
   scope,
@@ -144,6 +139,7 @@ export default function ProjectSidebar({
         )
         return (
           <div key={project.id} className="project-sidebar-row">
+            <ProjectIcon project={project} />
             {link(project.name, project.id, project.path)}
             {clone && cloneIsActive(clone) && (
               <span

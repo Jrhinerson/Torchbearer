@@ -25,7 +25,7 @@ import CloneStatus from '../projects/CloneStatus'
 import ProjectPicker from '../projects/ProjectPicker'
 import { isActiveProject, type Project } from '../projects/api'
 import { useProjects } from '../projects/projectState'
-import { projectUrl } from '../projects/ProjectSidebar'
+import { projectUrl } from '../projects/projectUrl'
 import { navigateTo } from '../../lib/navigation'
 import { useTaskDraft } from './taskDraft'
 
@@ -86,11 +86,18 @@ export default function Board({
       !projectsLoading &&
       !projectsError,
     )
-  const { draft, update, reset } = useTaskDraft()
-  const { title, description, routingMode, frontier, workType } = draft
+  const { draft, update, reset, inherit, prefill } = useTaskDraft()
+  const { title, description } = draft
   const project =
     projects.find((item) => item.id === draft.project?.id) ?? draft.project
   const setProject = (value: Project | null) => update('project', value)
+  const routingMode =
+    draft.routingMode ?? project?.default_routing_mode ?? 'frontier'
+  const frontier = draft.frontier ?? project?.default_frontier_agent ?? 'codex'
+  const workType = draft.workType ?? project?.default_work_type ?? 'maintenance'
+  const overridden = Boolean(
+    draft.routingMode || draft.frontier || draft.workType,
+  )
   const publishSummary = useContext(OperationsSummaryContext)
   const [overview, setOverview] = useState<OperationsOverview | null>(null)
   const [tasks, setTasks] = useState<Task[]>([])
@@ -246,9 +253,8 @@ export default function Board({
   function openComposer() {
     setSaveError('')
     if (draft.fresh) {
-      if (scope) setProject(scopedProject ?? null)
-      else if (project && !isActiveProject(project)) setProject(null)
-      update('fresh', false)
+      if (scope) prefill(scopedProject ?? null)
+      else if (project && !isActiveProject(project)) prefill(null)
     }
     composer.current?.showModal()
     titleInput.current?.focus()
@@ -261,15 +267,17 @@ export default function Board({
     setSaveError('')
     setAnnouncement('')
     try {
-      const task = await createTask(
+      const task = await createTask({
         title,
         description,
-        '',
-        routingMode,
-        frontier,
-        project?.id ?? null,
-        workType,
-      )
+        projectId: project?.id ?? null,
+        routingMode: draft.routingMode ?? undefined,
+        frontier:
+          routingMode === 'local_only'
+            ? undefined
+            : (draft.frontier ?? undefined),
+        workType: draft.workType ?? undefined,
+      })
       mutation.current++
       if (!scope || (task.project?.id ?? 'none') === scope)
         setTasks((current) => [task, ...current])
@@ -691,6 +699,25 @@ export default function Board({
             required
             disabled={formBusy}
           />
+          {project && (
+            <div className="project-default-hint">
+              <p className="workflow-hint">
+                {overridden
+                  ? 'Changed fields override project defaults.'
+                  : `Using task defaults for ${project.name}.`}
+              </p>
+              {overridden && (
+                <button
+                  type="button"
+                  className="button button-link"
+                  disabled={formBusy}
+                  onClick={inherit}
+                >
+                  Use project defaults
+                </button>
+              )}
+            </div>
+          )}
           <RoutingFields
             mode={routingMode}
             frontier={frontier}

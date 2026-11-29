@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { isActiveProject } from './api'
 import type { Project } from './api'
 import { useProjects } from './projectState'
+import ProjectIcon from './ProjectIcon'
 import CloneStatus from './CloneStatus'
 import AddProjectPanel from './AddProjectPanel'
 import ManageProjects from './ManageProjects'
@@ -98,9 +99,13 @@ export default function ProjectPicker({
         disabled={blocked}
         onClick={() => changeView(view === 'closed' ? 'choose' : 'closed')}
       >
-        <span className="project-icon" aria-hidden="true">
-          ▱
-        </span>
+        {selected ? (
+          <ProjectIcon project={selected} />
+        ) : (
+          <span className="project-icon" aria-hidden="true">
+            ▱
+          </span>
+        )}
         <span className="project-summary">
           <span id="task-project-value">
             {selected?.name ?? 'Select a project'}

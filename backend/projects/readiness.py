@@ -1,5 +1,6 @@
 import os
 import shutil
+import stat
 from pathlib import Path
 
 from tasks.git import git
@@ -26,10 +27,12 @@ def project_readiness(project):
             return "clone_failed"
     folder = Path(project.path)
     try:
-        if not folder.is_dir():
+        if not stat.S_ISDIR(folder.stat().st_mode):
             return "missing"
         with os.scandir(folder):
             pass
+    except FileNotFoundError:
+        return "missing"
     except OSError:
         return "inaccessible"
     if not ((folder / ".git").is_file() or (folder / ".git").is_dir()):

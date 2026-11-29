@@ -566,6 +566,66 @@ test('validates the URL and returns to an editable draft while cloning', async (
   ).toBeEnabled()
 })
 
+test('adds from the sidebar and scopes the board with saved defaults', async ({
+  page,
+  projectFolder,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  const projects = page.getByRole('navigation', {
+    name: 'Projects',
+    exact: true,
+  })
+  await projects
+    .getByRole('button', { name: 'Add Project', exact: true })
+    .click()
+  const explorer = page.getByRole('dialog', { name: 'Choose a local folder' })
+  await explorer
+    .getByRole('button', { name: 'Enter a path', exact: true })
+    .click()
+  await explorer
+    .getByLabel('Browse folders on this machine')
+    .fill(projectFolder)
+  await explorer.getByLabel('Browse folders on this machine').press('Enter')
+  await expect(explorer.locator('.folder-current')).toContainText(projectFolder)
+  await explorer.getByRole('button', { name: 'Use this folder' }).click()
+  const add = page.getByRole('dialog', { name: 'Add project', exact: true })
+  await add.getByLabel('Project name').fill('Scoped project')
+  await add.getByRole('button', { name: 'Add and select project' }).click()
+  await expect(page).toHaveURL(/project=/)
+  await expect(
+    page.getByRole('heading', { name: 'Scoped project', exact: true }),
+  ).toBeVisible()
+  await projects.getByLabel('Actions for Scoped project').click()
+  await projects
+    .getByRole('button', { name: 'Project settings', exact: true })
+    .click()
+  await expect(page).toHaveURL(/settings\?project=/)
+  await page.getByLabel('Default approach').selectOption('local_only')
+  await page.getByLabel('Default work type').selectOption('bug')
+  await page.getByRole('button', { name: 'Save project defaults' }).click()
+  await expect(page.getByText('Project settings saved.')).toBeVisible()
+  await page.getByRole('button', { name: 'Open project', exact: true }).click()
+  await page.getByRole('button', { name: 'New Task', exact: true }).click()
+  const task = page.getByRole('dialog', { name: 'New task', exact: true })
+  await expect(task.getByLabel('Approach')).toHaveValue('local_only')
+  await expect(task.getByLabel('Work type')).toHaveValue('bug')
+  await expect(projectTrigger(task)).toContainText('Scoped project')
+  await task.getByLabel('Title').fill('Project-scoped task')
+  await task.getByRole('button', { name: 'Add to backlog' }).click()
+  await expect(
+    page.getByRole('article', { name: 'Project-scoped task', exact: true }),
+  ).toBeVisible()
+  await projects.getByRole('link', { name: 'No project', exact: true }).click()
+  await expect(
+    page.getByRole('article', { name: 'Project-scoped task', exact: true }),
+  ).toHaveCount(0)
+  await page.goBack()
+  await expect(
+    page.getByRole('article', { name: 'Project-scoped task', exact: true }),
+  ).toBeVisible()
+})
+
 test('keeps the folder and clone flows within a narrow viewport', async ({
   page,
   projectFolder,

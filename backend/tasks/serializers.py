@@ -74,6 +74,7 @@ class RepositorySerializer(serializers.ModelSerializer):
 
 class TaskSerializer(serializers.ModelSerializer):
     workflow_snapshot = serializers.SerializerMethodField()
+    inherit_project_work_type = serializers.BooleanField(write_only=True, required=False)
 
     def get_workflow_snapshot(self, obj):
         return workflow_snapshot(obj)
@@ -129,6 +130,7 @@ class TaskSerializer(serializers.ModelSerializer):
             "description",
             "work_type",
             "workflow_snapshot",
+            "inherit_project_work_type",
             "project",
             "project_id",
             "repository",
@@ -167,9 +169,18 @@ class TaskSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         from copy import deepcopy
 
-        if project := validated_data.get("project"):
-            if not Project.objects.active().filter(pk=project.pk).exists():
+        project = validated_data.get("project")
+        if project:
+            project = Project.objects.active().filter(pk=project.pk).first()
+            if not project:
                 raise serializers.ValidationError({"project_id": ["Choose an active project."]})
+        if (
+            validated_data.pop("inherit_project_work_type", False)
+            and "work_type" not in validated_data
+        ):
+            validated_data["work_type"] = (
+                project.default_work_type if project else None
+            ) or WorkType.objects.get(pk="maintenance")
         work_type = validated_data.get("work_type")
         validated_data["workflow_snapshot"] = deepcopy(LEGACY_SNAPSHOT)
         task = super().create(validated_data)
@@ -179,14 +190,21 @@ class TaskSerializer(serializers.ModelSerializer):
         return task
 
     def validate(self, data):
-        mode = data.get("routing_mode", Approach.FRONTIER)
-        frontier = data.get("frontier_agent", None if mode == Approach.LOCAL else Agent.CODEX)
+        project = data.get("project")
+        mode = data.get(
+            "routing_mode", (project.default_routing_mode if project else None) or Approach.FRONTIER
+        )
+        frontier = data.get(
+            "frontier_agent",
+            None
+            if mode == Approach.LOCAL
+            else ((project.default_frontier_agent if project else None) or Agent.CODEX),
+        )
         try:
             validate_routing(mode, frontier)
         except ValueError as error:
             raise serializers.ValidationError({"routing_mode": str(error)}) from error
         data.update(routing_mode=mode, frontier_agent=frontier)
-        project = data.get("project")
         if project and "repository" not in data:
             try:
                 operation = getattr(project, "clone_operation", None)

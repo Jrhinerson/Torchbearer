@@ -59,6 +59,19 @@ def test_worker_installs_real_checkout_and_never_replaces_destination(
     )
     target = tmp_path / "target"
     result = queue_clone(client, target).json()
+    task = write(
+        client,
+        "post",
+        reverse("task-list"),
+        {
+            "title": "Draft during clone",
+            "project_id": result["project"]["id"],
+        },
+    ).json()
+    assert task["repository"] is None
+    action_url = reverse("task-action", kwargs={"pk": task["id"]})
+    action = {"action": "start", "revision": task["revision"]}
+    assert write(client, "post", action_url, action).status_code == 409
     monkeypatch.setattr(
         clone_worker,
         "clone_command",
@@ -72,6 +85,10 @@ def test_worker_installs_real_checkout_and_never_replaces_destination(
     assert operation.state == "succeeded", operation.error
     assert not operation.staging_identity
     assert git(target, "log", "-1", "--format=%s") == "Start"
+    monkeypatch.setattr("tasks.workflow.resolve_command", lambda _: ["fake-agent"])
+    started = write(client, "post", action_url, action)
+    assert started.status_code == 200, started.json()
+    assert started.json()["repository"]
     assert not list(tmp_path.glob(".torchbearer-clone-*"))
     existing = tmp_path / "existing"
     existing.mkdir()

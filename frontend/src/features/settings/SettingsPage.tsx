@@ -14,6 +14,7 @@ import type { GitHubConnection } from './api'
 type Action = 'connect' | 'cancel' | 'disconnect' | 'verify'
 
 import ManageProjects from '../projects/ManageProjects'
+import ProjectSettings from '../projects/ProjectSettings'
 
 export default function SettingsPage({
   projectId = '',
@@ -165,11 +166,7 @@ export default function SettingsPage({
   return (
     <section className="settings-page" aria-labelledby="settings-heading">
       <h1 id="settings-heading">Settings</h1>
-      {projectId && (
-        <section className="connections-section" aria-label="Project settings">
-          <ManageProjects projectId={projectId} />
-        </section>
-      )}
+      {projectId && <ProjectSettings projectId={projectId} />}
       <section
         className="connections-section"
         aria-labelledby="connections-heading"

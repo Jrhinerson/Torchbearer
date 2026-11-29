@@ -2,7 +2,8 @@ from pathlib import Path
 
 from django.db import transaction
 from django.utils import timezone
-from rest_framework.exceptions import APIException
+from rest_framework.exceptions import APIException, ValidationError
+from tasks.routing import Approach
 
 from .identity import path_key
 from .models import Project, ProjectOperation
@@ -50,6 +51,10 @@ def change_project(project_id, *, revision=None, **changes):
             )
     if changes.get("removed") or changes.get("removed") is False:
         changes["archived_at"] = None
+    mode = changes.get("default_routing_mode", project.default_routing_mode)
+    frontier = changes.get("default_frontier_agent", project.default_frontier_agent)
+    if mode == Approach.LOCAL and frontier:
+        raise ValidationError({"default_frontier_agent": "Local Only uses Pi for all stages."})
     for field, value in changes.items():
         setattr(project, field, value)
     if changes:

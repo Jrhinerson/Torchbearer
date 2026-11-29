@@ -13,7 +13,9 @@ from django.db.migrations.executor import MigrationExecutor
 def test_merge_preserves_saved_graphs_profiles_and_snapshots(branch):
     executor = MigrationExecutor(connection)
     latest = executor.loader.graph.leaf_nodes()
-    before = [node for node in latest if node[0] not in {"workflows", "tasks"}]
+    unrelated = [node for node in latest if node[0] not in {"workflows", "tasks", "projects"}]
+    unrelated.append(("projects", "0003_project_clone_operations"))
+    before = list(unrelated)
     before.extend(
         [
             (
@@ -33,7 +35,7 @@ def test_merge_preserves_saved_graphs_profiles_and_snapshots(branch):
     try:
         # Targeting one branch alone doesn't unapply its sibling. Rebuild from
         # their common ancestor so the schema really matches the old app state.
-        common = [node for node in latest if node[0] not in {"workflows", "tasks"}]
+        common = list(unrelated)
         common.extend(
             [("tasks", "0011_support_actions"), ("workflows", "0003_consolidate_workflows")]
         )

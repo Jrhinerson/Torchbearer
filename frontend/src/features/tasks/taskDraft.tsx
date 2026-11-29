@@ -6,9 +6,9 @@ interface TaskDraft {
   title: string
   description: string
   project: Project | null
-  routingMode: Approach
-  frontier: FrontierAgent
-  workType: string
+  routingMode: Approach | null
+  frontier: FrontierAgent | null
+  workType: string | null
   fresh: boolean
 }
 
@@ -16,21 +16,30 @@ const initial: TaskDraft = {
   title: '',
   description: '',
   project: null,
-  routingMode: 'frontier',
-  frontier: 'codex',
-  workType: 'maintenance',
+  routingMode: null,
+  frontier: null,
+  workType: null,
   fresh: true,
 }
 
 function useDraftState() {
   const [draft, setDraft] = useState(initial)
   function update<K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) {
-    setDraft((previous) => ({ ...previous, [key]: value }))
+    setDraft((previous) => ({ ...previous, [key]: value, fresh: false }))
   }
   return {
     draft,
     update,
+    prefill: (project: Project | null) =>
+      setDraft((current) => ({ ...current, project })),
     reset: (project: Project | null) => setDraft({ ...initial, project }),
+    inherit: () =>
+      setDraft((current) => ({
+        ...current,
+        routingMode: null,
+        frontier: null,
+        workType: null,
+      })),
   }
 }
 

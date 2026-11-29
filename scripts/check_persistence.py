@@ -99,6 +99,22 @@ def main():
             with opener.open(project_request, timeout=3) as response:
                 assert response.status == 201
                 project = json.load(response)
+            project_detail = f"{url}/api/v1/projects/{project['id']}/"
+            defaults = urllib.request.Request(
+                project_detail,
+                data=json.dumps(
+                    {
+                        "pinned": True,
+                        "color": "green",
+                        "default_work_type": "bug",
+                        "revision": project["revision"],
+                    }
+                ).encode(),
+                headers={"Content-Type": "application/json", "X-CSRFToken": token},
+                method="PATCH",
+            )
+            with opener.open(defaults, timeout=3) as response:
+                project = json.load(response)
             request = urllib.request.Request(
                 f"{url}/api/v1/tasks/",
                 data=json.dumps(
@@ -107,7 +123,7 @@ def main():
                         "routing_mode": "hybrid",
                         "frontier_agent": "claude",
                         "project_id": project["id"],
-                        "work_type": "bug",
+                        "inherit_project_work_type": True,
                     }
                 ).encode(),
                 headers={"Content-Type": "application/json", "X-CSRFToken": token},
@@ -233,6 +249,9 @@ def main():
                 "retro": "claude",
             }
             assert tasks[0]["project"]["id"] == project["id"]
+            with opener.open(project_detail, timeout=3) as response:
+                assert json.load(response) == project
+            assert tasks[0]["work_type"] == "bug"
             with opener.open(f"{url}/api/v1/projects/", timeout=3) as response:
                 assert json.load(response)[0]["id"] == project["id"]
             with opener.open(f"{url}/api/v1/work-types/bug/", timeout=3) as response:

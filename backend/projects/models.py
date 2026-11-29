@@ -2,6 +2,7 @@ import uuid
 
 from django.db import models
 from django.utils import timezone
+from tasks.routing import FRONTIER_AGENTS, Approach
 
 from .identity import path_key
 
@@ -9,6 +10,10 @@ from .identity import path_key
 class ProjectQuerySet(models.QuerySet):
     def active(self):
         return self.filter(removed=False, archived_at__isnull=True)
+
+
+PROJECT_ICONS = ("folder", "code", "book", "tool")
+PROJECT_COLORS = ("gold", "blue", "green", "purple")
 
 
 class Project(models.Model):
@@ -21,11 +26,50 @@ class Project(models.Model):
     revision = models.PositiveIntegerField(default=0)
     path_key = models.CharField(max_length=4096, unique=True, editable=False)
     objects = ProjectQuerySet.as_manager()
+    default_routing_mode = models.CharField(
+        max_length=20, choices=Approach.choices, null=True, blank=True
+    )
+    default_frontier_agent = models.CharField(
+        max_length=20,
+        choices=[(agent, agent.label) for agent in FRONTIER_AGENTS],
+        null=True,
+        blank=True,
+    )
+    default_work_type = models.ForeignKey(
+        "workflows.WorkType", null=True, blank=True, on_delete=models.SET_NULL
+    )
+    icon = models.CharField(
+        max_length=12, choices=[(item, item) for item in PROJECT_ICONS], default="folder"
+    )
+    color = models.CharField(
+        max_length=12, choices=[(item, item) for item in PROJECT_COLORS], default="gold"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["name", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(default_routing_mode__isnull=True)
+                    | models.Q(default_routing_mode__in=Approach.values)
+                )
+                & (
+                    models.Q(default_frontier_agent__isnull=True)
+                    | models.Q(default_frontier_agent__in=FRONTIER_AGENTS)
+                )
+                & (
+                    ~models.Q(default_routing_mode=Approach.LOCAL)
+                    | models.Q(default_frontier_agent__isnull=True)
+                ),
+                name="valid_project_routing_defaults",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(icon__in=PROJECT_ICONS, color__in=PROJECT_COLORS),
+                name="valid_project_appearance",
+            ),
+        ]
 
     def save(self, *args, **kwargs):
         if not self.path_key:

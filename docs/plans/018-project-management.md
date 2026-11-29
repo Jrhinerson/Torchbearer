@@ -1,6 +1,6 @@
 # Project management modeled on T3 Code
 
-Status: Proposed implementation. Source analysis completed against the supplied
+Status: Implemented locally. Source analysis used the supplied
 T3 Code download at `C:/Users/jorda/Downloads/t3code-main/t3code-main` and
 Torchbearer baseline `7ef5fb0`.
 
@@ -341,5 +341,5 @@ introduces each behavior. Before completing implementation:
    screens. Update user documentation to distinguish API sign-in from Git credentials.
 5. Commit locally only. No push, remote repository creation, or pull request.
 
-This planning change adds no application behavior or schema. Implementation
-verification above is required when the proposed commits are executed.
+GitHub access is tested with controlled API responses. A live private-repository
+check requires a configured publisher app and an authorized account.
