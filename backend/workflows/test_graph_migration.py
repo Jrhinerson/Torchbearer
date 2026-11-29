@@ -57,6 +57,11 @@ AUTHORED_GRAPHS = {
         ("accept",),
         ("comparable conditions", "correctness"),
     ),
+    "security-focused": (
+        "assess",
+        ("accept",),
+        ("defensive regression", "documented remaining risk"),
+    ),
 }
 
 
