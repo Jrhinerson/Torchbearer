@@ -505,9 +505,13 @@ export function WorkflowDialog({
             <span>{taskStageLabel(task, task.status)}</span>
           </p>
           <h2 id="workflow-heading">{task.title}</h2>
-          <p className="workflow-hint">
-            {task.workflow_snapshot?.name ?? 'Legacy engineering workflow'} ·
-            Workflow fixed when agent work started
+          <p
+            className="workflow-hint workflow-header-hint"
+            title={
+              task.workflow_snapshot?.name ?? 'Legacy engineering workflow'
+            }
+          >
+            {task.workflow_snapshot?.name ?? 'Legacy engineering workflow'}
           </p>
         </div>
         <button
@@ -558,9 +562,20 @@ export function WorkflowDialog({
           <button
             className="button button-secondary workspace-focus"
             type="button"
+            aria-label={focused ? 'Return to board' : 'Focus workspace'}
+            title={focused ? 'Return to board' : 'Focus workspace'}
             onClick={() => setFocused(!focused)}
           >
-            {focused ? 'Return to board' : 'Focus workspace'}
+            <svg aria-hidden="true" viewBox="0 0 20 20">
+              {focused ? (
+                <path d="M3 8h5V3m9 5h-5V3M3 12h5v5m9-5h-5v5" />
+              ) : (
+                <path d="M8 3H3v5m9-5h5v5M3 12v5h5m4 0h5v-5" />
+              )}
+            </svg>
+            <span className="workspace-focus-label">
+              {focused ? 'Return to board' : 'Focus workspace'}
+            </span>
           </button>
         </div>
       )}

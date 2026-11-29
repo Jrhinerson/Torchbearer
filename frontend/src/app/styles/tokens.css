@@ -57,6 +57,7 @@
   --color-info: #acd2ff;
   --color-info-surface: #263c4d;
   --color-selection: #37664d;
+  --color-chat-message: #30543e;
   --color-backdrop: #0a140fcc;
   --shadow-card: 0 1px 2px #00000014;
   --shadow-dialog: 0 24px 80px #00000055;
@@ -91,6 +92,7 @@
   --color-info: #275d8a;
   --color-info-surface: #eaf3ff;
   --color-selection: #ccdfd1;
+  --color-chat-message: #dce8df;
   --color-backdrop: #14291e80;
   --shadow-card: 0 1px 2px #23352b0a;
   --shadow-dialog: 0 24px 80px #23352b33;
