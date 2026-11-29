@@ -67,6 +67,14 @@ AUTHORED_GRAPHS = {
         ("accept",),
         ("supported environments", "regression and build"),
     ),
+    "controlled-operational-change": (
+        "assess",
+        (
+            "accept",
+            "recover",
+        ),
+        ("rehearse the recovery", "approve rollout continuation"),
+    ),
 }
 
 
