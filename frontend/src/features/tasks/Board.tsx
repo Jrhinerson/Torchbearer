@@ -447,7 +447,11 @@ export default function Board({
         </p>
       )}
       <div
-        hidden={view !== 'board' || !currentScope || invalidScope}
+        hidden={
+          view !== 'board' ||
+          (overview !== null && !currentScope) ||
+          invalidScope
+        }
         id="operations-board-panel"
         role="tabpanel"
         aria-labelledby="operations-board-tab"
