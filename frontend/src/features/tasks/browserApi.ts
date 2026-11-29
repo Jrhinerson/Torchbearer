@@ -15,6 +15,7 @@ export type BrowserFrame = {
 
 export type BrowserPoint = { x: number; y: number }
 export type BrowserRect = BrowserPoint & { width: number; height: number }
+export type BrowserSize = Pick<BrowserFrame, 'width' | 'height'>
 export type BrowserPick =
   | ({ kind: 'element' } & BrowserPoint)
   | ({ kind: 'region'; right: number; bottom: number } & BrowserPoint)
@@ -63,6 +64,7 @@ export function annotationFeedback({
 }
 
 export type BrowserAction =
+  | ({ action: 'resize' } & BrowserSize)
   | { action: 'navigate'; url: string }
   | { action: 'back' | 'forward' | 'reload' }
   | ({ action: 'click' | 'move' } & BrowserPoint)

@@ -16,6 +16,7 @@ import type {
   BrowserPick,
   BrowserPoint,
   BrowserRect,
+  BrowserSize,
   BrowserTarget,
 } from './browserApi'
 import './browserPanel.css'
@@ -115,6 +116,11 @@ export function BrowserPanel({
   const [frame, setFrame] = useState<BrowserFrame | null>(null)
   const [session, setSession] = useState<string | null>(null)
   const [opening, setOpening] = useState(false)
+  const [resolution, setResolution] = useState<BrowserSize | null>(null)
+  const [sizeDraft, setSizeDraft] = useState<{
+    width?: string
+    height?: string
+  }>({})
   const [error, setError] = useState('')
   const [mode, setMode] = useState<BrowserPick['kind'] | null>(null)
   const [target, setTarget] = useState<BrowserTarget | null>(null)
@@ -129,6 +135,8 @@ export function BrowserPanel({
   const addressField = useRef<HTMLInputElement>(null)
   const viewportHelp = useId()
   const viewport = useRef<HTMLImageElement>(null)
+  const canvas = useRef<HTMLDivElement>(null)
+  const lastResize = useRef<{ session: string; size: BrowserSize } | null>(null)
   const commentField = useRef<HTMLTextAreaElement>(null)
   const pickRequest = useRef(0)
   const drag = useRef<{ start: BrowserPoint; frame: BrowserFrame } | null>(null)
@@ -218,6 +226,62 @@ export function BrowserPanel({
   useEffect(() => {
     if (visible && target) commentField.current?.focus()
   }, [target, visible])
+
+  useEffect(() => {
+    const element = canvas.current
+    if (!visible || !session || !element || freezeFrame || opening) return
+    let timer: ReturnType<typeof setTimeout>
+    let stopped = false
+
+    function schedule(size: BrowserSize) {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        inputQueue.current = inputQueue.current.then(async () => {
+          if (stopped || handle.current?.id !== session) return
+          const previous = lastResize.current
+          if (
+            previous?.session === session &&
+            previous.size.width === size.width &&
+            previous.size.height === size.height
+          )
+            return
+          try {
+            await browserAction(taskId, session, { action: 'resize', ...size })
+            lastResize.current = { session, size }
+          } catch (cause) {
+            if (handle.current?.id === session && !stopped)
+              setError(
+                cause instanceof Error
+                  ? cause.message
+                  : 'Could not resize the browser.',
+              )
+          }
+        })
+      }, 100)
+    }
+
+    if (resolution) {
+      schedule(resolution)
+      return () => {
+        stopped = true
+        clearTimeout(timer)
+      }
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      if (width > 0 && height > 0)
+        schedule({
+          width: Math.max(160, Math.min(3840, Math.floor(width))),
+          height: Math.max(160, Math.min(2160, Math.floor(height))),
+        })
+    })
+    observer.observe(element)
+    return () => {
+      stopped = true
+      observer.disconnect()
+      clearTimeout(timer)
+    }
+  }, [freezeFrame, opening, resolution, session, taskId, visible])
 
   function clearHover() {
     clearTimeout(hoverTimer.current)
@@ -575,6 +639,70 @@ export function BrowserPanel({
             <span className="browser-page-title" title={frame.title}>
               {frame.title || frame.url}
             </span>
+            <form
+              className="browser-resolution"
+              aria-label="Browser viewport size"
+              onSubmit={(event) => {
+                event.preventDefault()
+                cancelPick()
+                setResolution({
+                  width: Number(
+                    sizeDraft.width ?? resolution?.width ?? frame.width,
+                  ),
+                  height: Number(
+                    sizeDraft.height ?? resolution?.height ?? frame.height,
+                  ),
+                })
+                setSizeDraft({})
+              }}
+            >
+              <input
+                aria-label="Viewport width in pixels"
+                className="field"
+                type="number"
+                required
+                min={160}
+                max={3840}
+                value={sizeDraft.width ?? resolution?.width ?? frame.width}
+                onChange={(event) =>
+                  setSizeDraft({
+                    ...sizeDraft,
+                    width: event.currentTarget.value,
+                  })
+                }
+              />
+              <span aria-hidden="true">×</span>
+              <input
+                aria-label="Viewport height in pixels"
+                className="field"
+                type="number"
+                required
+                min={160}
+                max={2160}
+                value={sizeDraft.height ?? resolution?.height ?? frame.height}
+                onChange={(event) =>
+                  setSizeDraft({
+                    ...sizeDraft,
+                    height: event.currentTarget.value,
+                  })
+                }
+              />
+              <button className="button button-quiet" type="submit">
+                Set size
+              </button>
+              <button
+                className="button button-quiet"
+                type="button"
+                aria-pressed={!resolution}
+                onClick={() => {
+                  cancelPick()
+                  setSizeDraft({})
+                  setResolution(null)
+                }}
+              >
+                Fit pane
+              </button>
+            </form>
             {mode && (
               <div className="browser-pick-instructions">
                 <span role="status">
@@ -600,8 +728,16 @@ export function BrowserPanel({
             )}
           </div>
           <div className="browser-stage">
-            <div className="browser-canvas">
-              <div className="browser-screen">
+            <div className="browser-canvas" ref={canvas}>
+              <div
+                className="browser-screen"
+                style={
+                  {
+                    '--browser-aspect': frame.width / frame.height,
+                    '--browser-width': `${frame.width}px`,
+                  } as CSSProperties
+                }
+              >
                 <span id={viewportHelp} className="sr-only">
                   In element selection mode, use the arrow keys to position the
                   marker and Enter to select. Escape returns to the browser

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import {
   agentLabel,
   cancelRun,
@@ -26,6 +27,7 @@ import { TaskFlow } from './TaskFlow'
 import { DecisionInspector } from './DecisionInspector'
 import { TaskWorkflowEditor } from './WorkflowChoice'
 import { TaskBrowserPane } from './TaskBrowserPane'
+import { BrowserDivider } from './BrowserDivider'
 import type { BrowserAnnotation } from './browserApi'
 
 const taskTabs = [
@@ -325,6 +327,7 @@ export function WorkflowDialog({
   const [reload, setReload] = useState(0)
   const [tab, setTab] = useState<(typeof taskTabs)[number]['id']>('workspace')
   const [browserOpen, setBrowserOpen] = useState(false)
+  const [browserSplit, setBrowserSplit] = useState(45)
   const [browserPopup, setBrowserPopup] = useState<Window | null>(null)
   const browserDocked = browserOpen && tab === 'workspace' && !browserPopup
   const changeBrowserPopup = useCallback((popup: Window | null) => {
@@ -600,6 +603,17 @@ export function WorkflowDialog({
               }
             }}
           >
+            <svg
+              className="browser-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              aria-hidden="true"
+            >
+              <rect x="3" y="5" width="18" height="14" rx="2" />
+              <path d="M14 5v14" />
+            </svg>
             Browser
           </button>
         </div>
@@ -636,6 +650,7 @@ export function WorkflowDialog({
       {!history && !loadError && <p role="status">Loading runs…</p>}
       <div
         className={`selected-task-layout${browserDocked ? ' browser-docked' : ''}`}
+        style={{ '--browser-split': `${browserSplit}%` } as CSSProperties}
       >
         <div className="selected-task-content">
           <div
@@ -760,6 +775,9 @@ export function WorkflowDialog({
             )}
           </div>
         </div>
+        {browserDocked && (
+          <BrowserDivider split={browserSplit} onResize={setBrowserSplit} />
+        )}
         <TaskBrowserPane
           taskId={task.id}
           docked={browserDocked}

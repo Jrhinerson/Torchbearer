@@ -14,6 +14,7 @@ from playwright.sync_api import Browser, CDPSession, Error, Page, Playwright, sy
 from .browser_proxy import PreviewProxy, preview_scope
 
 WIDTH, HEIGHT = 1100, 700
+MIN_VIEWPORT, MAX_WIDTH, MAX_HEIGHT = 160, 3840, 2160
 IDLE_SECONDS = 10 * 60
 MAX_SESSIONS = 4
 BROWSER_TIMEOUT = 5000
@@ -125,6 +126,7 @@ class Session:
     def frame(self):
         version = self.version
         url = self.page.url
+        size = self.page.viewport_size
         title, scroll = self.page.evaluate(
             "[document.title.slice(0, 120), [Math.round(scrollX), Math.round(scrollY)]]"
         )
@@ -139,8 +141,7 @@ class Session:
             "can_go_back": index > 0 and entries[index - 1]["url"] != "about:blank",
             "can_go_forward": index < len(entries) - 1,
             "version": version,
-            "width": WIDTH,
-            "height": HEIGHT,
+            **size,
             "scroll": scroll,
         }
 
@@ -148,6 +149,7 @@ class Session:
         version = data["version"]
         if version != self.version:
             raise PreviewError("The browser view changed. Select the target again.", 409)
+        self.check_point(data)
         target = self.page.evaluate(PICK_TARGET, data)
         if target is None:
             raise PreviewError("No page element was found at that point.")
@@ -161,13 +163,27 @@ class Session:
             raise PreviewError("Return to a page within this browser session to annotate it.")
         return target
 
+    def check_point(self, data):
+        size = self.page.viewport_size
+        if (
+            data.get("right", data["x"] + 1) > size["width"]
+            or data.get("bottom", data["y"] + 1) > size["height"]
+        ):
+            raise PreviewError("The selected point is outside the browser viewport.", 409)
+
     def perform(self, action, data):
         page = self.page
+        if "x" in data:
+            self.check_point(data)
+        if action == "resize" and page.viewport_size == data:
+            return
         if action == "move":
             page.mouse.move(data["x"], data["y"])
             return
         self.advance()
         match action:
+            case "resize":
+                page.set_viewport_size(data)
             case "navigate":
                 self.navigate(data["url"])
             case "back":

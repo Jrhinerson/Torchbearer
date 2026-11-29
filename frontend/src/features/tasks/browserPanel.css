@@ -9,7 +9,18 @@
 
 .selected-task-layout.browser-docked {
   display: grid;
-  grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+  grid-template-columns: minmax(0, var(--browser-split)) 0.5rem minmax(0, 1fr);
+}
+
+.browser-divider {
+  cursor: col-resize;
+  touch-action: none;
+  background: var(--color-border);
+}
+
+.browser-divider:hover,
+.browser-divider:focus-visible {
+  background: var(--color-focus);
 }
 
 .task-browser-dock[hidden],
@@ -21,7 +32,6 @@
   display: flex;
   min-width: 0;
   min-height: 0;
-  border-inline-start: 1px solid var(--color-border);
 }
 
 .task-browser-dock > div,
@@ -64,6 +74,9 @@
 }
 
 @media (max-width: 56rem) {
+  .browser-divider {
+    display: none;
+  }
   .task-browser-dock {
     flex: 0 0 min(32rem, 72dvh);
     border-inline-start: 0;
@@ -107,7 +120,8 @@
   height: 1.125rem;
 }
 
-.browser-annotation-toolbar .button[aria-pressed='true'] {
+.browser-annotation-toolbar .button[aria-pressed='true'],
+.browser-resolution .button[aria-pressed='true'] {
   color: var(--color-primary);
   border-color: var(--color-primary);
   background: var(--color-surface-raised);
@@ -150,10 +164,24 @@
 }
 
 .browser-context,
-.browser-pick-instructions {
+.browser-pick-instructions,
+.browser-resolution {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+.browser-resolution input {
+  width: 4.75rem;
+}
+
+.browser-resolution {
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.browser-resolution .button {
+  white-space: nowrap;
 }
 
 .browser-context {
@@ -194,7 +222,11 @@
 
 .browser-screen {
   position: relative;
-  width: min(100cqw, calc(100cqh * 11 / 7));
+  width: min(
+    100cqw,
+    calc(100cqh * var(--browser-aspect)),
+    var(--browser-width)
+  );
   box-shadow: var(--shadow-card);
 }
 

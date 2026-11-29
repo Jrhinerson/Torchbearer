@@ -25,6 +25,8 @@ Setup creates `.venv/`, installs the pinned Python requirements, Chromium, and t
 
 Open **Browser** in the task header to show the pane beside the conversation. Drag its header grip or choose **Pop out** to move it to a separate window. Choose **Dock browser** or close that window to bring it back with the current page.
 
+Drag the divider to change how much space the chat and browser each use. **Fit pane** makes the website respond to the pane size. Enter a width and height in pixels and choose **Set size** to test a fixed resolution while keeping the pane resizable.
+
 Enter a public HTTP or HTTPS address, or the HTTP localhost address of your running app. Bare public domains default to HTTPS. Public browsing keeps history across sites. Each local session stays scoped to the selected dev server. Use **Reload** after edits if your local app uses WebSocket-based hot reload.
 
 Choose **Pick element** to highlight elements as you hover, or **Select region** to drag a rectangle. Add your note beside the preview and choose **Attach to draft**. Workspace shows the note with its site and target so you can review or remove it before sending your message. Closing the popup ends the browser session. On Linux, install Chromium's system dependencies with `.venv/bin/python -m playwright install-deps chromium` if setup reports missing libraries.

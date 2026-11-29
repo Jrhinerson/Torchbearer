@@ -99,6 +99,28 @@ test('browses and annotates a dev server from the task popup', async ({
     const sessionUrl = `/api/v1/tasks/${created.id}/browser/${session}/`
     const viewport = browser.getByRole('img', { name: 'Browser viewport' })
     await expect(viewport).toBeVisible()
+    await expect(viewport).not.toHaveAttribute('width', '1100')
+    const initialWidth = Number(await viewport.getAttribute('width'))
+    const divider = dialog.getByRole('separator', {
+      name: 'Resize chat and browser panes',
+    })
+    const edge = (await divider.boundingBox())!
+    await page.mouse.move(edge.x + edge.width / 2, edge.y + 50)
+    await page.mouse.down()
+    await page.mouse.move(edge.x - 100, edge.y + 50, { steps: 5 })
+    await page.mouse.up()
+    await expect
+      .poll(async () => Number(await viewport.getAttribute('width')))
+      .toBeGreaterThan(initialWidth)
+    await browser
+      .getByRole('spinbutton', { name: 'Viewport width in pixels' })
+      .fill('1100')
+    await browser
+      .getByRole('spinbutton', { name: 'Viewport height in pixels' })
+      .fill('700')
+    await browser.getByRole('button', { name: 'Set size' }).click()
+    await expect(viewport).toHaveAttribute('width', '1100')
+    await expect(viewport).toHaveAttribute('height', '700')
     await expect(
       browser.getByText('Preview fixture', { exact: true }),
     ).toBeVisible()
@@ -183,6 +205,9 @@ test('browses and annotates a dev server from the task popup', async ({
     await page.mouse.move(gripBox.x - 70, gripBox.y + 50, { steps: 5 })
     await page.mouse.up()
     const popup = await openedPopup
+    await expect(
+      popup.getByRole('img', { name: 'Browser viewport' }),
+    ).toHaveAttribute('width', '1100')
     await expect(
       popup.getByRole('textbox', { name: 'Browser address' }),
     ).toHaveValue(fixture.origin + '/landed')
