@@ -602,36 +602,18 @@ export default function Board({
                               </p>
                               <TaskAgent task={task} routing={routing} />
                             </div>
-                            <h3>
-                              <button
-                                type="button"
-                                className="task-title-button"
-                                data-task-id={task.id}
-                                aria-label={`Open ${task.title}`}
-                                onClick={() => selectTask(task)}
-                              >
-                                {task.title}
-                              </button>
-                            </h3>
-                            <div className="task-card-context">
-                              <div>
-                                <p className="task-workflow-label">
-                                  {task.operations?.workflow_name ??
-                                    'Engineering workflow'}
-                                </p>
-                                <p
-                                  className="task-operation-state"
-                                  data-group={task.operations?.group}
+                            <div className="task-card-title-row">
+                              <h3>
+                                <button
+                                  type="button"
+                                  className="task-title-button"
+                                  data-task-id={task.id}
+                                  aria-label={`Open ${task.title}`}
+                                  onClick={() => selectTask(task)}
                                 >
-                                  {task.operations?.stage_label && (
-                                    <span>
-                                      {task.operations.stage_label} ·{' '}
-                                    </span>
-                                  )}
-                                  {task.operations?.reason ??
-                                    taskCardStatus(task).label}
-                                </p>
-                              </div>
+                                  {task.title}
+                                </button>
+                              </h3>
                               <button
                                 type="button"
                                 className="button button-quiet button-icon task-collapse-button"
@@ -651,9 +633,24 @@ export default function Board({
                             </div>
                             <TaskRoute task={task} />
                             <div
+                              className="task-card-details"
                               id={`task-details-${task.id}`}
                               hidden={!expandedTasks.has(task.id)}
                             >
+                              <p className="task-workflow-label">
+                                {task.operations?.workflow_name ??
+                                  'Engineering workflow'}
+                              </p>
+                              <p
+                                className="task-operation-state"
+                                data-group={task.operations?.group}
+                              >
+                                {task.operations?.stage_label && (
+                                  <span>{task.operations.stage_label} · </span>
+                                )}
+                                {task.operations?.reason ??
+                                  taskCardStatus(task).label}
+                              </p>
                               {task.description && (
                                 <p className="task-description">
                                   {task.description}

@@ -88,7 +88,7 @@ test('supports Cancel, Escape, and close while retaining a draft', async ({
 })
 
 for (const width of [1280, 390]) {
-  test(`collapses cards independently to title and project at ${width}px`, async ({
+  test(`shows workflow and status only on expanded cards at ${width}px`, async ({
     page,
   }, testInfo) => {
     await page.setViewportSize({ width, height: 844 })
@@ -110,10 +110,19 @@ for (const width of [1280, 390]) {
       .click()
     await composer.getByRole('button', { name: 'Add to backlog' }).click()
     const card = page.getByRole('article', { name: title, exact: true })
+    const workflow = card.locator('.task-workflow-label')
+    const status = card.locator('.task-operation-state')
+    const route = card.getByRole('list', { name: 'Expected task route' })
+    await expect(route).toBeVisible()
+    await expect(workflow).not.toBeVisible()
+    await expect(status).not.toBeVisible()
     await expect(card.getByText(description, { exact: true })).not.toBeVisible()
     await card
       .getByRole('button', { name: `Expand ${title}`, exact: true })
       .press('Enter')
+    await expect(workflow).toBeVisible()
+    await expect(status).toHaveText('Backlog · Ready')
+    await expect(status).toBeVisible()
     await expect(card.getByText(description, { exact: true })).toBeVisible()
 
     const otherTitle = `Independent card ${width} ${Date.now()}`
@@ -151,6 +160,9 @@ for (const width of [1280, 390]) {
     await expect(card.locator('.task-project')).toHaveText(
       'Browser fixture repository',
     )
+    await expect(route).toBeVisible()
+    await expect(workflow).not.toBeVisible()
+    await expect(status).not.toBeVisible()
     await expect(card.getByText(description, { exact: true })).not.toBeVisible()
     await expect(card.locator('.card-workflow')).not.toBeVisible()
     await expect(card.locator('.task-footer')).not.toBeVisible()
