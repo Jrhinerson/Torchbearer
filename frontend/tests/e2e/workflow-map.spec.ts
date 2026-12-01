@@ -32,7 +32,7 @@ test('shows one DAG and its complete node requirements', async ({ page }) => {
     'aria-selected',
     'true',
   )
-  await expect(page.getByText('1 of 15 mapped', { exact: true })).toBeVisible()
+  await expect(page.getByText('15 of 15 mapped', { exact: true })).toBeVisible()
   await expect(page.locator('.react-flow__node')).toHaveCount(4)
   await expect(
     page.getByText('4 steps · 3 transitions', { exact: true }),
@@ -68,10 +68,10 @@ test('switches maps and preserves tab selection through history and refresh', as
   await page
     .getByRole('combobox', { name: 'Workflow', exact: true })
     .selectOption('spec-driven')
+  await expect(page).toHaveURL(/workflow=spec-driven$/)
   await expect(
-    page.getByText('Map not authored yet.', { exact: true }),
+    page.getByLabel('1. Specify behavior. 2 requirements.', { exact: true }),
   ).toBeVisible()
-  await expect(page.locator('.react-flow__node')).toHaveCount(0)
   await page.goBack()
   await expect(
     page.getByRole('combobox', { name: 'Workflow', exact: true }),
@@ -100,6 +100,58 @@ test('recovers from graph load errors', async ({ page }) => {
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.locator('.react-flow__node')).toHaveCount(4)
 })
+
+const branchedMaps = [
+  {
+    key: 'staged-migration',
+    nodes: 5,
+    step: '2. Plan and rehearse migration. 2 requirements.',
+    inspector: '02 Plan and rehearse migration',
+    alternatives: [/Coexistence needed/],
+    follow: /Direct switch approved/,
+    target: '04 Switch consumers and verify',
+    output: 'Switchover, integrity, and compatibility evidence',
+  },
+  {
+    key: 'controlled-operational-change',
+    nodes: 5,
+    step: '3. Roll out and observe health. 3 requirements.',
+    inspector: '03 Roll out and observe health',
+    alternatives: [/Rollout healthy and complete/],
+    follow: /Recovery criteria met/,
+    target: '05 Recover and verify stability',
+    output: 'Verified recovery, status record, and follow-up actions',
+  },
+  {
+    key: 'timeboxed-discovery',
+    nodes: 6,
+    step: '3. Review the proposed decision. 2 requirements.',
+    inspector: '03 Review the proposed decision',
+    alternatives: [/Proceed approved/, /Stop approved/],
+    follow: /Clarification needed/,
+    target: '05 Specify what needs clarification',
+    output: 'Clarify decision and bounded follow-up',
+  },
+]
+
+for (const branch of branchedMaps) {
+  test(`shows inspectable transitions for ${branch.key}`, async ({ page }) => {
+    await page.goto(`/workflows?tab=map&workflow=${branch.key}`)
+    await expect(page.locator('.react-flow__node')).toHaveCount(branch.nodes)
+    await page.getByLabel(branch.step, { exact: true }).click()
+    const decision = page.getByRole('complementary', { name: branch.inspector })
+    await expect(decision.getByText('Human approval')).toBeVisible()
+    for (const alternative of branch.alternatives) {
+      await expect(
+        decision.getByRole('button', { name: alternative }),
+      ).toBeVisible()
+    }
+    await decision.getByRole('button', { name: branch.follow }).click()
+    await expect(
+      page.getByRole('complementary', { name: branch.target }),
+    ).toContainText(branch.output)
+  })
+}
 
 test('edits requirements, applicability, outputs and transitions and persists after refresh', async ({
   page,
