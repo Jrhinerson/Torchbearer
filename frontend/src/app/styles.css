@@ -555,6 +555,9 @@ main {
   padding-block-start: var(--space-4);
 }
 @container (min-width: 48rem) {
+  .task-composer-title {
+    max-inline-size: 50%;
+  }
   .task-composer-body {
     grid-template-columns: minmax(0, 2fr) minmax(19rem, 1fr);
   }

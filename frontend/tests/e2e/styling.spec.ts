@@ -334,6 +334,8 @@ test('places the title above a wider description and a details column', async ({
   const titleBounds = (await title.boundingBox())!
   const descriptionBounds = (await description.boundingBox())!
   const detailsBounds = (await details.boundingBox())!
+  const formBounds = (await dialog.getByRole('form').boundingBox())!
+  expect(titleBounds.width).toBeLessThanOrEqual(formBounds.width / 2)
   expect(titleBounds.y + titleBounds.height).toBeLessThan(detailsBounds.y)
   expect(titleBounds.y + titleBounds.height).toBeLessThan(descriptionBounds.y)
   expect(descriptionBounds.x + descriptionBounds.width).toBeLessThan(
@@ -361,6 +363,8 @@ test('stacks the dialog and keeps long content and error actions reachable at 32
   const details = dialog.getByRole('region', { name: 'Task details' })
   const descriptionBounds = (await description.boundingBox())!
   const detailsBounds = (await details.boundingBox())!
+  const titleBounds = (await title.boundingBox())!
+  expect(titleBounds.width).toBe(descriptionBounds.width)
   expect(descriptionBounds.y + descriptionBounds.height).toBeLessThan(
     detailsBounds.y,
   )
