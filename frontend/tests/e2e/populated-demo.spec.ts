@@ -17,7 +17,7 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
       exact: true,
     })
     .click()
-  const workspace = page.getByRole('dialog', {
+  const workspace = page.getByRole('region', {
     name: 'Fix duplicate webhook deliveries',
     exact: true,
   })
@@ -37,12 +37,12 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
     workspace.getByRole('complementary', { name: 'Browser' }),
   ).toContainText('The Browser is unavailable in the read-only demo.')
   await workspace
-    .getByRole('button', { name: 'Close task review', exact: true })
+    .getByRole('button', { name: 'Back to Board', exact: true })
     .click()
   await page
     .getByRole('button', { name: 'Open Choose queue backend', exact: true })
     .click()
-  const discovery = page.getByRole('dialog', {
+  const discovery = page.getByRole('region', {
     name: 'Choose queue backend',
     exact: true,
   })
@@ -82,7 +82,7 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
     expect(response.status()).toBe(403)
   }
   await discovery
-    .getByRole('button', { name: 'Close task review', exact: true })
+    .getByRole('button', { name: 'Back to Board', exact: true })
     .click()
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.getByRole('tab', { name: 'Activity', exact: true }).click()

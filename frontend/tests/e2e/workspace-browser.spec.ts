@@ -22,7 +22,7 @@ async function viewportPoint(viewport: Locator, x: number, y: number) {
   }
 }
 
-test('browses and annotates a dev server from the task popup', async ({
+test('browses and annotates a dev server from the workspace page', async ({
   page,
 }) => {
   let otherRequests = 0
@@ -74,16 +74,16 @@ test('browses and annotates a dev server from the task popup', async ({
     expect(start.ok()).toBeTruthy()
 
     await page.getByRole('button', { name: `Open ${title}` }).click()
-    const dialog = page.getByRole('dialog', { name: title, exact: true })
-    const composer = dialog.getByLabel('Message your planning agent')
+    const workspace = page.getByRole('region', { name: title, exact: true })
+    const composer = workspace.getByLabel('Message your planning agent')
     await composer.fill('Keep this draft')
-    const browserToggle = dialog.getByRole('button', {
+    const browserToggle = workspace.getByRole('button', {
       name: 'Browser',
       exact: true,
     })
     await browserToggle.click()
     await expect(composer).toBeVisible()
-    const browser = dialog.getByRole('complementary', { name: 'Browser' })
+    const browser = workspace.getByRole('complementary', { name: 'Browser' })
     const address = browser.getByRole('textbox', { name: 'Browser address' })
     const go = browser.getByRole('button', { name: 'Go' })
     await address.fill(fixture.origin)
@@ -101,7 +101,7 @@ test('browses and annotates a dev server from the task popup', async ({
     await expect(viewport).toBeVisible()
     await expect(viewport).not.toHaveAttribute('width', '1100')
     const initialWidth = Number(await viewport.getAttribute('width'))
-    const divider = dialog.getByRole('separator', {
+    const divider = workspace.getByRole('separator', {
       name: 'Resize chat and browser panes',
     })
     const edge = (await divider.boundingBox())!
@@ -230,10 +230,10 @@ test('browses and annotates a dev server from the task popup', async ({
     await expect(address).toHaveValue(fixture.origin + '/landed')
     await expect(composer).toHaveValue('Keep this draft')
     await expect(
-      dialog.getByRole('list', { name: 'Browser annotations' }),
+      workspace.getByRole('list', { name: 'Browser annotations' }),
     ).toContainText('Make the save action more prominent.')
     await expect(
-      dialog.getByRole('list', { name: 'Planning conversation' }),
+      workspace.getByRole('list', { name: 'Planning conversation' }),
     ).not.toContainText('Make the save action more prominent.')
 
     await expect(address).toHaveValue(fixture.origin + '/landed')
@@ -255,12 +255,12 @@ test('browses and annotates a dev server from the task popup', async ({
 
     await composer.fill('x'.repeat(3980))
     await expect(
-      dialog.getByText('Shorten the draft or remove annotations', {
+      workspace.getByText('Shorten the draft or remove annotations', {
         exact: false,
       }),
     ).toBeVisible()
     await expect(
-      dialog.getByRole('button', { name: 'Send message' }),
+      workspace.getByRole('button', { name: 'Send message' }),
     ).toBeDisabled()
     await composer.fill('Keep this draft')
     const sending = page.waitForResponse(
@@ -268,7 +268,7 @@ test('browses and annotates a dev server from the task popup', async ({
         response.url().endsWith(actions) &&
         response.request().method() === 'POST',
     )
-    await dialog.getByRole('button', { name: 'Send message' }).click()
+    await workspace.getByRole('button', { name: 'Send message' }).click()
     const sent = await sending
     expect(sent.ok(), await sent.text()).toBeTruthy()
     const { feedback } = sent.request().postDataJSON()
@@ -276,7 +276,7 @@ test('browses and annotates a dev server from the task popup', async ({
     expect(feedback).toContain('Region:')
     expect(feedback).toContain('Review spacing here.')
     await expect(
-      dialog.getByRole('list', { name: 'Browser annotations' }),
+      workspace.getByRole('list', { name: 'Browser annotations' }),
     ).toHaveCount(0)
     await expect
       .poll(async () => {
@@ -293,11 +293,13 @@ test('browses and annotates a dev server from the task popup', async ({
         response.url().endsWith(sessionUrl) &&
         response.request().method() === 'DELETE',
     )
-    await dialog.getByRole('button', { name: 'Close task review' }).click()
+    await workspace.getByRole('button', { name: 'Back to Board' }).click()
     expect((await closed).status()).toBe(204)
     expect((await page.request.get(sessionUrl)).status()).toBe(404)
     await page.getByRole('button', { name: `Open ${title}` }).click()
-    await dialog.getByRole('button', { name: 'Browser', exact: true }).click()
+    await workspace
+      .getByRole('button', { name: 'Browser', exact: true })
+      .click()
     await expect(address).toHaveValue('')
     await expect(viewport).toHaveCount(0)
   } finally {

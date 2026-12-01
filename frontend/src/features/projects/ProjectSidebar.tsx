@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { navigateTo } from '../../lib/navigation'
 import type { OperationsOverview } from '../tasks/api'
 import ProjectIcon from './ProjectIcon'
@@ -29,7 +29,8 @@ export default function ProjectSidebar({
     notice,
     setNotice,
   } = useProjects()
-  const [query, setQuery] = useState('')
+  const [expanded, setExpanded] = useState(false)
+  const projectListId = useId()
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -38,11 +39,6 @@ export default function ProjectSidebar({
   const readOnly = Boolean(summary?.read_only)
   const visible = projects
     .filter(isActiveProject)
-    .filter((project) =>
-      `${project.name} ${project.path}`
-        .toLocaleLowerCase()
-        .includes(query.trim().toLocaleLowerCase()),
-    )
     .sort(
       (a, b) =>
         Number(Boolean(b.pinned_at)) - Number(Boolean(a.pinned_at)) ||
@@ -99,7 +95,16 @@ export default function ProjectSidebar({
   return (
     <nav className="project-sidebar" aria-label="Projects">
       <div className="project-sidebar-heading">
-        <strong>Projects</strong>
+        <button
+          type="button"
+          className="button button-quiet project-sidebar-toggle"
+          aria-expanded={expanded}
+          aria-controls={projectListId}
+          onClick={() => setExpanded((open) => !open)}
+        >
+          <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>
+          Projects
+        </button>
         <button
           ref={addButton}
           type="button"
@@ -114,111 +119,108 @@ export default function ProjectSidebar({
           +
         </button>
       </div>
-      {link('All projects', '')}
-      {link('No project', 'none')}
-      {projects.some(isActiveProject) && (
-        <input
-          className="field"
-          type="search"
-          aria-label="Search sidebar projects"
-          placeholder="Search projects"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      )}
-      {visible.map((project) => {
-        const tasks = summary?.tasks.filter(
-          (task) => task.project?.id === project.id,
-        )
-        const attention = tasks?.some(
-          (task) => task.operations?.group === 'needs_you',
-        )
-        const clone = clones.find((item) => item.project_id === project.id)
-        const active = tasks?.some(
-          (task) => task.operations?.group === 'active',
-        )
-        return (
-          <div key={project.id} className="project-sidebar-row">
-            <ProjectIcon project={project} />
-            {link(project.name, project.id, project.path)}
-            {clone && cloneIsActive(clone) && (
-              <span
-                className="project-state-dot"
-                role="img"
-                aria-label="Cloning"
-              />
-            )}
-            {clone && ['failed', 'interrupted'].includes(clone.state) && (
-              <span
-                className="project-state-dot"
-                role="img"
-                aria-label="Clone needs attention"
-              />
-            )}
-            {(attention || active) && (
-              <span
-                className="project-state-dot"
-                role="img"
-                aria-label={attention ? 'Needs you' : 'Active'}
-              />
-            )}
-            {!readOnly && (
-              <details className="project-menu">
-                <summary aria-label={`Actions for ${project.name}`}>⋯</summary>
-                <div className="surface project-menu-items">
-                  <button
-                    type="button"
-                    className="button button-link"
-                    onClick={(event) => {
-                      event.currentTarget
-                        .closest('details')
-                        ?.removeAttribute('open')
-                      void change(project, { pinned: !project.pinned_at })
-                    }}
-                  >
-                    {project.pinned_at ? 'Unpin' : 'Pin'}
-                  </button>
-                  <button
-                    type="button"
-                    className="button button-link"
-                    onClick={(event) => {
-                      event.currentTarget
-                        .closest('details')
-                        ?.removeAttribute('open')
-                      void change(project, { archive: true })
-                    }}
-                  >
-                    Archive
-                  </button>
-                  <button
-                    type="button"
-                    className="button button-link"
-                    onClick={(event) => {
-                      event.currentTarget
-                        .closest('details')
-                        ?.removeAttribute('open')
-                      navigateTo(`/settings?project=${project.id}`)
-                    }}
-                  >
-                    Project settings
-                  </button>
-                </div>
-              </details>
-            )}
-          </div>
-        )
-      })}
-      {loading && <p className="project-hint">Loading projects…</p>}
-      {error && (
-        <button
-          type="button"
-          className="button button-link"
-          title={error}
-          onClick={refresh}
-        >
-          Reload projects
-        </button>
-      )}
+      <div
+        id={projectListId}
+        className="project-sidebar-links"
+        hidden={!expanded}
+      >
+        {link('All projects', '')}
+        {visible.map((project) => {
+          const tasks = summary?.tasks.filter(
+            (task) => task.project?.id === project.id,
+          )
+          const attention = tasks?.some(
+            (task) => task.operations?.group === 'needs_you',
+          )
+          const clone = clones.find((item) => item.project_id === project.id)
+          const active = tasks?.some(
+            (task) => task.operations?.group === 'active',
+          )
+          return (
+            <div key={project.id} className="project-sidebar-row">
+              <ProjectIcon project={project} />
+              {link(project.name, project.id, project.path)}
+              {clone && cloneIsActive(clone) && (
+                <span
+                  className="project-state-dot"
+                  role="img"
+                  aria-label="Cloning"
+                />
+              )}
+              {clone && ['failed', 'interrupted'].includes(clone.state) && (
+                <span
+                  className="project-state-dot"
+                  role="img"
+                  aria-label="Clone needs attention"
+                />
+              )}
+              {(attention || active) && (
+                <span
+                  className="project-state-dot"
+                  role="img"
+                  aria-label={attention ? 'Needs you' : 'Active'}
+                />
+              )}
+              {!readOnly && (
+                <details className="project-menu">
+                  <summary aria-label={`Actions for ${project.name}`}>
+                    ⋯
+                  </summary>
+                  <div className="surface project-menu-items">
+                    <button
+                      type="button"
+                      className="button button-link"
+                      onClick={(event) => {
+                        event.currentTarget
+                          .closest('details')
+                          ?.removeAttribute('open')
+                        void change(project, { pinned: !project.pinned_at })
+                      }}
+                    >
+                      {project.pinned_at ? 'Unpin' : 'Pin'}
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-link"
+                      onClick={(event) => {
+                        event.currentTarget
+                          .closest('details')
+                          ?.removeAttribute('open')
+                        void change(project, { archive: true })
+                      }}
+                    >
+                      Archive
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-link"
+                      onClick={(event) => {
+                        event.currentTarget
+                          .closest('details')
+                          ?.removeAttribute('open')
+                        navigateTo(`/settings?project=${project.id}`)
+                      }}
+                    >
+                      Project settings
+                    </button>
+                  </div>
+                </details>
+              )}
+            </div>
+          )
+        })}
+        {loading && <p className="project-hint">Loading projects…</p>}
+        {error && (
+          <button
+            type="button"
+            className="button button-link"
+            title={error}
+            onClick={refresh}
+          >
+            Reload projects
+          </button>
+        )}
+      </div>
       {actionError && (
         <p className="project-hint" role="alert">
           {actionError}
