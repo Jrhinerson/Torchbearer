@@ -64,7 +64,8 @@
 }
 
 .task-issue-link {
-  font-size: var(--text-meta);
+  color: inherit;
+  white-space: nowrap;
 }
 
 .task-mini-route li > span:last-child {
@@ -84,7 +85,7 @@
 .task-workflow-label {
   color: var(--color-text-muted);
   font-size: var(--text-meta);
-  margin: var(--space-2) 0 var(--space-1);
+  margin: 0 0 var(--space-0-5);
 }
 .task-operation-state {
   margin: 0;

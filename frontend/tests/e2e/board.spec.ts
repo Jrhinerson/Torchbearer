@@ -149,7 +149,7 @@ for (const width of [1280, 390]) {
       card.getByRole('button', { name: `Open ${title}`, exact: true }),
     ).toBeVisible()
     await expect(card.locator('.task-project')).toHaveText(
-      '▱ Browser fixture repository',
+      'Browser fixture repository',
     )
     await expect(card.getByText(description, { exact: true })).not.toBeVisible()
     await expect(card.locator('.card-workflow')).not.toBeVisible()
