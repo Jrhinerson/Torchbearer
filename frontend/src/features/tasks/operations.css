@@ -387,8 +387,26 @@
   color: var(--color-text);
   font-size: var(--text-compact);
 }
+.flow-node-details {
+  display: flex;
+  align-items: end;
+  gap: var(--space-1);
+  width: 100%;
+  margin-top: auto;
+  overflow-wrap: anywhere;
+}
 .flow-node-state {
   color: var(--color-text-muted);
+}
+.flow-node-owner {
+  flex-shrink: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+  text-align: end;
+}
+.flow-node-owner .task-agent-logo {
+  width: 1rem;
+  height: 1rem;
 }
 .flow-node[data-state='waiting'] {
   border-color: var(--color-warning);
@@ -446,7 +464,7 @@
     display: grid;
     grid-template-columns: 1fr auto;
   }
-  .flow-node-state {
+  .flow-node-details {
     grid-column: 1 / -1;
   }
 }
@@ -649,7 +667,7 @@
     justify-content: center;
     padding: var(--space-1);
   }
-  .workspace-flow .flow-node > button > span:not(.flow-node-title) {
+  .workspace-flow .flow-node-state {
     display: none;
   }
 }

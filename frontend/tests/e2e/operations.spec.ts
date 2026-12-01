@@ -38,6 +38,20 @@ test('uses a selected discovery workflow through decision acceptance', async ({
   await expect(approve('Approve plan & start investigation')).toBeEnabled({
     timeout: 20000,
   })
+  const plan = workspace.getByRole('button', { name: /^Frame question:/ })
+  const investigation = workspace.getByRole('button', {
+    name: /^Investigate sources:/,
+  })
+  const approval = workspace.getByRole('button', {
+    name: /^Approve investigation plan:/,
+  })
+  await expect(plan).toHaveAccessibleDescription('Responsible: Codex')
+  await expect(plan.locator('[data-agent="codex"]')).toBeVisible()
+  await expect(investigation).toHaveAccessibleDescription('Responsible: Pi')
+  const investigationEmblem = investigation.locator('[data-agent="pi"]')
+  await expect(investigationEmblem).toBeVisible()
+  await expect(approval).toHaveAccessibleDescription('Responsible: You')
+  await expect(approval.locator('.flow-node-owner')).toHaveText('You')
   await approve('Approve plan & start investigation').click()
   await expect(approve('Approve findings & start decision review')).toBeEnabled(
     { timeout: 20000 },
@@ -51,6 +65,11 @@ test('uses a selected discovery workflow through decision acceptance', async ({
     fullPage: true,
   })
   await page.setViewportSize({ width: 320, height: 800 })
+  const flow = workspace.locator('.workspace-flow')
+  await expect(flow).toHaveJSProperty('open', false)
+  await flow.getByText('Workflow', { exact: true }).click()
+  await expect(investigationEmblem).toBeVisible()
+  await flow.getByText('Workflow', { exact: true }).click()
   await workspace.getByText('Evidence & actions', { exact: true }).click()
   await expect(
     workspace.getByRole('region', { name: 'Decision artifact' }),
