@@ -150,5 +150,8 @@ def test_graph_detail_and_list_projections(client, catalogue, example_graph):
     assert summary["execution_profile"]["steps"][0]["id"] == "scope"
     assert "graph" not in summary
     assert client.get(reverse("workflow-graph", kwargs={"key": "missing"})).status_code == 404
+    WorkflowDefinition.objects.filter(pk="spec-driven").update(
+        graph=None, graph_revision=0, graph_updated_at=None
+    )
     unmapped = client.get(reverse("workflow-graph", kwargs={"key": "spec-driven"})).json()
     assert unmapped["graph"] is None and unmapped["revision"] == 0
