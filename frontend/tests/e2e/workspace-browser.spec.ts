@@ -47,7 +47,7 @@ test('browses and annotates a dev server from the task popup', async ({
         button { position:absolute; top:90px; left:24px; width:150px; height:40px; }
       </style>
       <form action="/typed"><input name="query" aria-label="Query"></form>
-      <button id="save-button" onclick="location.href = '/clicked'">Save changes</button>
+      <button id="save-button" onpointerenter="document.title = 'Save action preview'" onclick="location.href = '/clicked'">Save changes</button>
     `)
   })
 
@@ -77,9 +77,14 @@ test('browses and annotates a dev server from the task popup', async ({
     const dialog = page.getByRole('dialog', { name: title, exact: true })
     const composer = dialog.getByLabel('Message your planning agent')
     await composer.fill('Keep this draft')
-    await dialog.getByRole('tab', { name: 'Browser' }).click()
-    const browser = dialog.getByRole('tabpanel', { name: 'Browser' })
-    const address = browser.getByRole('textbox', { name: 'Dev server address' })
+    const browserToggle = dialog.getByRole('button', {
+      name: 'Browser',
+      exact: true,
+    })
+    await browserToggle.click()
+    await expect(composer).toBeVisible()
+    const browser = dialog.getByRole('complementary', { name: 'Browser' })
+    const address = browser.getByRole('textbox', { name: 'Browser address' })
     const go = browser.getByRole('button', { name: 'Go' })
     await address.fill(fixture.origin)
     const opening = page.waitForResponse(
@@ -94,6 +99,43 @@ test('browses and annotates a dev server from the task popup', async ({
     const sessionUrl = `/api/v1/tasks/${created.id}/browser/${session}/`
     const viewport = browser.getByRole('img', { name: 'Browser viewport' })
     await expect(viewport).toBeVisible()
+    await expect(viewport).not.toHaveAttribute('width', '1100')
+    const initialWidth = Number(await viewport.getAttribute('width'))
+    const divider = dialog.getByRole('separator', {
+      name: 'Resize chat and browser panes',
+    })
+    const edge = (await divider.boundingBox())!
+    await page.mouse.move(edge.x + edge.width / 2, edge.y + 50)
+    await page.mouse.down()
+    await page.mouse.move(edge.x - 100, edge.y + 50, { steps: 5 })
+    await page.mouse.up()
+    await expect
+      .poll(async () => Number(await viewport.getAttribute('width')))
+      .toBeGreaterThan(initialWidth)
+    await browser
+      .getByRole('spinbutton', { name: 'Viewport width in pixels' })
+      .fill('1100')
+    await browser
+      .getByRole('spinbutton', { name: 'Viewport height in pixels' })
+      .fill('700')
+    await browser.getByRole('button', { name: 'Set size' }).click()
+    await expect(viewport).toHaveAttribute('width', '1100')
+    await expect(viewport).toHaveAttribute('height', '700')
+    await browser.getByRole('button', { name: 'Close browser pane' }).click()
+    await expect(browser).toBeHidden()
+    await expect(browserToggle).toBeFocused()
+    await browserToggle.click()
+    await expect(address).toHaveValue(fixture.origin + '/')
+    await expect(
+      browser.getByText('Preview fixture', { exact: true }),
+    ).toBeVisible()
+    await expect(
+      browser.getByRole('button', { name: 'Back', exact: true }),
+    ).toBeDisabled()
+    await viewport.hover({ position: await viewportPoint(viewport, 80, 110) })
+    await expect(
+      browser.getByText('Save action preview', { exact: true }),
+    ).toBeVisible()
 
     await viewport.click({ position: await viewportPoint(viewport, 75, 34) })
     await page.keyboard.type('Torch')
@@ -109,6 +151,9 @@ test('browses and annotates a dev server from the task popup', async ({
     await address.fill(fixture.origin + '/redirect')
     await go.click()
     await expect(address).toHaveValue(other.origin + '/outside')
+    await expect(browser.getByRole('alert')).toContainText(
+      'outside the current browser session',
+    )
     expect(otherRequests).toBe(0)
     await browser.getByRole('button', { name: 'Back', exact: true }).click()
     await expect(address).toHaveValue(fixture.origin + '/landed')
@@ -142,15 +187,47 @@ test('browses and annotates a dev server from the task popup', async ({
     ).toBe(404)
 
     await browser.getByRole('button', { name: 'Pick element' }).click()
-    await viewport.click({ position: await viewportPoint(viewport, 80, 110) })
+    const elementPoint = await viewportPoint(viewport, 80, 110)
+    await viewport.hover({ position: elementPoint })
+    await expect(browser.locator('.browser-highlight-label')).toHaveText(
+      '#save-button',
+    )
+    await expect(
+      browser.getByText('Preview fixture', { exact: true }),
+    ).toBeVisible()
+    await viewport.click({ position: elementPoint })
     const comment = browser.getByRole('textbox', { name: 'Annotation comment' })
     await expect(comment).toBeFocused()
     await expect(
       browser.getByText('#save-button', { exact: true }),
     ).toBeVisible()
     await comment.fill('Make the save action more prominent.')
-    await browser.getByRole('button', { name: 'Attach to draft' }).click()
+    const grip = browser.getByRole('button', { name: 'Detach browser' })
+    const gripBox = (await grip.boundingBox())!
+    const openedPopup = page.waitForEvent('popup')
+    await page.mouse.move(gripBox.x + 12, gripBox.y + 12)
+    await page.mouse.down()
+    await page.mouse.move(gripBox.x - 70, gripBox.y + 50, { steps: 5 })
+    await page.mouse.up()
+    const popup = await openedPopup
+    await expect(
+      popup.getByRole('img', { name: 'Browser viewport' }),
+    ).toHaveAttribute('width', '1100')
+    await expect(
+      popup.getByRole('textbox', { name: 'Browser address' }),
+    ).toHaveValue(fixture.origin + '/landed')
+    await expect(composer).toBeVisible()
+    await expect(
+      popup.getByRole('textbox', { name: 'Annotation comment' }),
+    ).toHaveValue('Make the save action more prominent.')
+    await popup.getByRole('button', { name: 'Attach to draft' }).click()
     await expect(composer).toBeFocused()
+    await popup.getByRole('button', { name: 'Dock browser' }).click()
+    await expect(address).toHaveValue(fixture.origin + '/landed')
+    const reopenedPopup = page.waitForEvent('popup')
+    await browser.getByRole('button', { name: 'Pop out' }).click()
+    await (await reopenedPopup).close()
+    await expect(address).toHaveValue(fixture.origin + '/landed')
     await expect(composer).toHaveValue('Keep this draft')
     await expect(
       dialog.getByRole('list', { name: 'Browser annotations' }),
@@ -159,9 +236,10 @@ test('browses and annotates a dev server from the task popup', async ({
       dialog.getByRole('list', { name: 'Planning conversation' }),
     ).not.toContainText('Make the save action more prominent.')
 
-    await dialog.getByRole('tab', { name: 'Browser' }).click()
     await expect(address).toHaveValue(fixture.origin + '/landed')
+    await page.setViewportSize({ width: 390, height: 844 })
     await browser.getByRole('button', { name: 'Select region' }).click()
+    await viewport.scrollIntoViewIfNeeded()
     const bounds = (await viewport.boundingBox())!
     const startPoint = await viewportPoint(viewport, 220, 145)
     const endPoint = await viewportPoint(viewport, 350, 245)
@@ -173,6 +251,7 @@ test('browses and annotates a dev server from the task popup', async ({
     await page.mouse.up()
     await comment.fill('Review spacing here.')
     await browser.getByRole('button', { name: 'Attach to draft' }).click()
+    await page.setViewportSize({ width: 1280, height: 720 })
 
     await composer.fill('x'.repeat(3980))
     await expect(
@@ -218,7 +297,7 @@ test('browses and annotates a dev server from the task popup', async ({
     expect((await closed).status()).toBe(204)
     expect((await page.request.get(sessionUrl)).status()).toBe(404)
     await page.getByRole('button', { name: `Open ${title}` }).click()
-    await dialog.getByRole('tab', { name: 'Browser' }).click()
+    await dialog.getByRole('button', { name: 'Browser', exact: true }).click()
     await expect(address).toHaveValue('')
     await expect(viewport).toHaveCount(0)
   } finally {

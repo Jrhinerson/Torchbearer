@@ -9,17 +9,18 @@ from threading import Lock, Thread
 from time import monotonic
 from uuid import uuid4
 
-from playwright.sync_api import Browser, Error, Page, Playwright, sync_playwright
+from playwright.sync_api import Browser, CDPSession, Error, Page, Playwright, sync_playwright
 
-from .browser_proxy import PreviewProxy, preview_origin
+from .browser_proxy import PreviewProxy, preview_scope
 
 WIDTH, HEIGHT = 1100, 700
+MIN_VIEWPORT, MAX_WIDTH, MAX_HEIGHT = 160, 3840, 2160
 IDLE_SECONDS = 10 * 60
 MAX_SESSIONS = 4
 BROWSER_TIMEOUT = 5000
 
 PICK_TARGET = """({kind, x, y, right, bottom}) => {
-    const page = { url: location.href, title: document.title.slice(0, 120) };
+    const page = { kind, url: location.href, title: document.title.slice(0, 120) };
     const scroll = [Math.round(scrollX), Math.round(scrollY)];
     if (kind === 'region') {
         return { ...page, scroll, rect: {x, y, width: right - x, height: bottom - y} };
@@ -27,7 +28,8 @@ PICK_TARGET = """({kind, x, y, right, bottom}) => {
     const element = document.elementFromPoint(x, y);
     if (!element) return null;
     const segments = [];
-    for (let node = element; node && segments.length < 8; node = node.parentElement) {
+    let selector = null;
+    for (let node = element; node; node = node.parentElement) {
         const anchors = [
             node.id && '#' + CSS.escape(node.id),
             node.hasAttribute('data-testid') &&
@@ -37,6 +39,8 @@ PICK_TARGET = """({kind, x, y, right, bottom}) => {
             anchor && document.querySelectorAll(anchor).length === 1);
         if (unique) {
             segments.unshift(unique);
+            const anchored = segments.join(' > ');
+            if (anchored.length <= 300) selector = anchored;
             break;
         }
         const siblings = [...(node.parentElement?.children ?? [])]
@@ -44,17 +48,20 @@ PICK_TARGET = """({kind, x, y, right, bottom}) => {
         const tag = CSS.escape(node.localName);
         const position = siblings.indexOf(node) + 1;
         segments.unshift(siblings.length > 1 ? `${tag}:nth-of-type(${position})` : tag);
+        const candidate = segments.join(' > ');
+        if (candidate.length > 300) break;
+        if (!selector && document.querySelectorAll(candidate).length === 1) selector = candidate;
     }
-    const selector = segments.join(' > ');
     const bounds = element.getBoundingClientRect();
     const left = Math.max(0, Math.floor(bounds.left));
     const top = Math.max(0, Math.floor(bounds.top));
-    const label = element.getAttribute('aria-label') || element.innerText || element.localName;
+    const label = element.getAttribute('aria-label') || element.getAttribute('alt') ||
+        element.innerText?.trim() || element.getAttribute('title') || element.localName;
     return {
         ...page,
         scroll,
         label: label.slice(0, 240).replace(/\\s+/g, ' ').trim(),
-        selector: selector.length <= 300 ? selector : element.localName,
+        ...(selector && selector.length <= 300 ? {selector} : {}),
         rect: {
             x: left,
             y: top,
@@ -83,10 +90,10 @@ def close_browser(browser, proxy):
 @dataclass
 class Session:
     task_id: str
-    origin: tuple[str, int]
     proxy: PreviewProxy
     browser: Browser
     page: Page
+    protocol: CDPSession
     touched: float
     version: int = 0
 
@@ -97,23 +104,44 @@ class Session:
         close_browser(self.browser, self.proxy)
 
     def navigate(self, url):
-        if preview_origin(url) != self.origin:
-            raise PreviewError("Open a new session to browse a different dev server.")
-        response = self.page.goto(url, wait_until="domcontentloaded")
-        if response and response.headers.get("x-torchbearer-preview-error") == "unreachable":
-            raise PreviewError("Could not reach the selected dev server. Check that it is running.")
+        if preview_scope(url) != self.proxy.scope:
+            raise PreviewError("Open a separate browser session for this address.")
+        try:
+            response = self.page.goto(url, wait_until="domcontentloaded")
+        except Error as error:
+            if "ERR_TUNNEL_CONNECTION_FAILED" in str(error):
+                raise PreviewError(
+                    "Could not reach a public HTTPS site at this address."
+                ) from error
+            raise
+        if response:
+            failure = response.headers.get("x-torchbearer-preview-error")
+            if failure == "blocked":
+                raise PreviewError(
+                    "This destination is outside the current browser session's scope."
+                )
+            if failure == "unreachable":
+                raise PreviewError("Could not reach this address. Check that the site is running.")
 
     def frame(self):
         version = self.version
         url = self.page.url
-        scroll = self.page.evaluate("[Math.round(scrollX), Math.round(scrollY)]")
+        size = self.page.viewport_size
+        title, scroll = self.page.evaluate(
+            "[document.title.slice(0, 120), [Math.round(scrollX), Math.round(scrollY)]]"
+        )
+        history = self.protocol.send("Page.getNavigationHistory")
+        index = history["currentIndex"]
+        entries = history["entries"]
         image = self.page.screenshot(type="jpeg", quality=72, scale="css")
         return {
             "image": base64.b64encode(image).decode("ascii"),
             "url": url,
+            "title": title,
+            "can_go_back": index > 0 and entries[index - 1]["url"] != "about:blank",
+            "can_go_forward": index < len(entries) - 1,
             "version": version,
-            "width": WIDTH,
-            "height": HEIGHT,
+            **size,
             "scroll": scroll,
         }
 
@@ -121,23 +149,41 @@ class Session:
         version = data["version"]
         if version != self.version:
             raise PreviewError("The browser view changed. Select the target again.", 409)
+        self.check_point(data)
         target = self.page.evaluate(PICK_TARGET, data)
         if target is None:
             raise PreviewError("No page element was found at that point.")
         if version != self.version or target["scroll"] != [data["scroll_x"], data["scroll_y"]]:
             raise PreviewError("The browser view changed. Select the target again.", 409)
         try:
-            allowed = preview_origin(target["url"]) == self.origin
+            allowed = preview_scope(target["url"]) == self.proxy.scope
         except ValueError:
             allowed = False
         if not allowed:
-            raise PreviewError("Return to the selected dev server to annotate a page.")
+            raise PreviewError("Return to a page within this browser session to annotate it.")
         return target
+
+    def check_point(self, data):
+        size = self.page.viewport_size
+        if (
+            data.get("right", data["x"] + 1) > size["width"]
+            or data.get("bottom", data["y"] + 1) > size["height"]
+        ):
+            raise PreviewError("The selected point is outside the browser viewport.", 409)
 
     def perform(self, action, data):
         page = self.page
+        if "x" in data:
+            self.check_point(data)
+        if action == "resize" and page.viewport_size == data:
+            return
+        if action == "move":
+            page.mouse.move(data["x"], data["y"])
+            return
         self.advance()
         match action:
+            case "resize":
+                page.set_viewport_size(data)
             case "navigate":
                 self.navigate(data["url"])
             case "back":
@@ -218,12 +264,12 @@ class PreviewHost:
                 session.close()
 
     def open(self, task_id, url):
-        origin = preview_origin(url)
+        scope = preview_scope(url)
         if len(self.sessions) >= MAX_SESSIONS:
             raise PreviewError("Close another task browser before opening a new session.", 409)
         if self.playwright is None:
             self.playwright = sync_playwright().start()
-        proxy = PreviewProxy(origin)
+        proxy = PreviewProxy(scope)
         try:
             browser = self.playwright.chromium.launch(
                 timeout=10000,
@@ -251,7 +297,8 @@ class PreviewHost:
             page = context.new_page()
             context.on("page", lambda popup: popup.close())
             page.set_default_timeout(BROWSER_TIMEOUT)
-            session = Session(task_id, origin, proxy, browser, page, monotonic())
+            protocol = context.new_cdp_session(page)
+            session = Session(task_id, proxy, browser, page, protocol, monotonic())
             page.on("framenavigated", lambda frame: session.advance())
             session.navigate(url)
             frame = session.frame()
