@@ -12,8 +12,10 @@ from workflows.profiles import snapshot_for, workflow_snapshot
 
 from .adapters import RunnerFailure, validate_result
 from .cli import resolve_command
+from .git import branch_commit
 from .models import AgentRun, Decision, Repository, Task
 from .routing import NEXT_STAGE, Agent, Approach, agent_for, validate_routing
+from .workspaces import ensure_workspace
 from .workspaces import fingerprint as workspace_fingerprint
 
 ACTIVE = [AgentRun.State.QUEUED, AgentRun.State.RUNNING]
@@ -92,6 +94,8 @@ def update_settings(task_id, *, revision, **settings):
         settings.update(routing_mode=mode, frontier_agent=frontier)
     if "repository" in settings:
         repository = settings["repository"]
+        if task.repository_id != (repository.pk if repository else None):
+            settings["base_branch"] = ""
         settings["project"] = (
             Project.objects.active().filter(path_key=path_key(repository.path)).first()
             if repository
@@ -209,6 +213,11 @@ def act(task_id, *, action, revision, run_id=None, fingerprint="", feedback=""):
     task.save(update_fields=["status", "completed_at", "repository", "updated_at"])
     if agent:
         try:
+            if not task.workspace_path:
+                if task.workspace_mode == Task.WorkspaceMode.LOCAL:
+                    ensure_workspace(task)
+                elif task.base_branch:
+                    branch_commit(task.repository.path, task.base_branch)
             baseline = workspace_fingerprint(task) if task.workspace_path else ""
         except (OSError, ValueError) as error:
             raise Conflict(str(error)) from error

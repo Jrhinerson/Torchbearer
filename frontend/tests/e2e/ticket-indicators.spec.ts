@@ -63,6 +63,8 @@ function task(title: string, overrides: Partial<Task> = {}): Task {
     revision: 0,
     completed_at: null,
     latest_run: run(),
+    workspace_mode: 'worktree',
+    base_branch: '',
     workspace_path: '',
     branch: '',
     base_commit: '',

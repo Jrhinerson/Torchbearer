@@ -22,6 +22,10 @@ class Task(models.Model):
         CODE_REVIEW = "code_review", "Code Review"
         FINAL_APPROVAL = "final_approval", "Final Approval"
 
+    class WorkspaceMode(models.TextChoices):
+        WORKTREE = "worktree", "New worktree"
+        LOCAL = "local", "Local checkout"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True, max_length=10000)
@@ -52,8 +56,12 @@ class Task(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     revision = models.PositiveIntegerField(default=0)
     completed_at = models.DateTimeField(null=True, blank=True)
+    workspace_mode = models.CharField(
+        max_length=8, choices=WorkspaceMode.choices, default=WorkspaceMode.WORKTREE
+    )
+    base_branch = models.CharField(max_length=1024, blank=True)
     workspace_path = models.CharField(max_length=2000, blank=True)
-    branch = models.CharField(max_length=100, blank=True)
+    branch = models.CharField(max_length=1024, blank=True)
     base_commit = models.CharField(max_length=64, blank=True)
 
     class Meta:

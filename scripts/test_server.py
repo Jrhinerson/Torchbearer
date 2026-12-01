@@ -46,6 +46,7 @@ def main():
             "-m",
             "Initial",
         )
+        git(repository, "branch", "browser-base")
         registered = Repository.objects.create(
             name="Browser fixture repository", path=str(repository)
         )

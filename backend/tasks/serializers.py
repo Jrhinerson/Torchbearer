@@ -7,7 +7,7 @@ from rest_framework import serializers
 from workflows.models import WorkType
 from workflows.profiles import LEGACY_SNAPSHOT, snapshot_for, workflow_snapshot
 
-from .git import repository_path
+from .git import branch_commit, repository_path
 from .models import AgentRun, Decision, Repository, Task
 from .routing import (
     FRONTIER_AGENTS,
@@ -153,6 +153,8 @@ class TaskSerializer(serializers.ModelSerializer):
             "latest_run",
             "created_at",
             "updated_at",
+            "workspace_mode",
+            "base_branch",
             "workspace_path",
             "branch",
             "base_commit",
@@ -172,6 +174,7 @@ class TaskSerializer(serializers.ModelSerializer):
         extra_kwargs = {
             "frontier_agent": {"required": False},
             "work_type": {"required": False, "allow_null": False},
+            "base_branch": {"trim_whitespace": False},
         }
 
     @transaction.atomic
@@ -243,6 +246,21 @@ class TaskSerializer(serializers.ModelSerializer):
                     if repository
                     else None
                 )
+        base_branch = data.get("base_branch")
+        if base_branch:
+            repository = data.get("repository")
+            if data.get("workspace_mode") == Task.WorkspaceMode.LOCAL:
+                raise serializers.ValidationError(
+                    {"base_branch": "A base branch applies only to a new worktree."}
+                )
+            if not repository:
+                raise serializers.ValidationError(
+                    {"base_branch": "Choose a Git repository before selecting a base branch."}
+                )
+            try:
+                branch_commit(repository_path(repository.path), base_branch)
+            except ValueError as error:
+                raise serializers.ValidationError({"base_branch": str(error)}) from error
         return data
 
     def to_internal_value(self, data):

@@ -5,6 +5,7 @@ from rest_framework import generics, serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from tasks.git import current_branch, local_branches
 
 from .managed import create_managed_project, projects_root
 from .models import Project
@@ -123,3 +124,28 @@ class ProjectReadinessView(generics.GenericAPIView):
     def get(self, request, *args, **kwargs):
         state = project_readiness(self.get_object())
         return Response({"state": state, "message": MESSAGES.get(state, "")})
+
+
+class ProjectBranchesView(generics.GenericAPIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    queryset = Project.objects.active()
+
+    def get(self, request, *args, **kwargs):
+        project = self.get_object()
+        if project_readiness(project) != "ready":
+            return Response({"ready": False, "current_branch": None, "branches": []})
+        try:
+            branch = current_branch(project.path)
+            branches = local_branches(project.path)
+        except ValueError as error:
+            raise serializers.ValidationError(
+                "Could not read the project's Git branches."
+            ) from error
+        return Response(
+            {
+                "ready": True,
+                "current_branch": branch if branch != "HEAD" else None,
+                "branches": branches,
+            }
+        )

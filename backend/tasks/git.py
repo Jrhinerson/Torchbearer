@@ -27,6 +27,24 @@ def git(path, *args, timeout=30):
     return git_bytes(path, *args, timeout=timeout).decode("utf-8", errors="replace").strip()
 
 
+def current_branch(path):
+    # Git returns HEAD when the checkout is detached.
+    ref = git_bytes(path, "rev-parse", "--symbolic-full-name", "HEAD")
+    return ref.decode("utf-8", errors="replace").rstrip("\r\n").removeprefix("refs/heads/")
+
+
+def local_branches(path):
+    refs = git_bytes(path, "for-each-ref", "--format=%(refname:strip=2)", "refs/heads/")
+    return refs.decode("utf-8", errors="replace").rstrip("\r\n").split("\n") if refs else []
+
+
+def branch_commit(path, branch):
+    try:
+        return git(path, "show-ref", "--verify", "--hash", f"refs/heads/{branch}")
+    except ValueError as error:
+        raise ValueError(f'Local branch "{branch}" is unavailable in this repository.') from error
+
+
 def repository_path(value):
     try:
         path = Path(value).expanduser().resolve(strict=True)

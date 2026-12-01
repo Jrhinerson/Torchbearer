@@ -5,6 +5,7 @@ from .views import (
     FolderBrowseView,
     GitHubRepositoryView,
     NewProjectView,
+    ProjectBranchesView,
     ProjectDetailView,
     ProjectListCreateView,
     ProjectReadinessView,
@@ -18,5 +19,6 @@ urlpatterns = [
     path("new/", NewProjectView.as_view(), name="project-new"),
     path("folders/", FolderBrowseView.as_view(), name="project-folders"),
     path("<uuid:pk>/readiness/", ProjectReadinessView.as_view(), name="project-readiness"),
+    path("<uuid:pk>/branches/", ProjectBranchesView.as_view(), name="project-branches"),
     path("<uuid:pk>/", ProjectDetailView.as_view(), name="project-detail"),
 ]

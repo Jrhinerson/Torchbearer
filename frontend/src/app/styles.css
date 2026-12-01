@@ -515,6 +515,23 @@ main {
 .task-form > .field + .field-label {
   margin-top: var(--space-4);
 }
+.task-form > .project-field:first-child {
+  margin: 0 0 var(--space-4);
+}
+.task-workspace-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+.task-workspace-fields .field {
+  width: 100%;
+  min-width: 0;
+}
+.task-workspace-fields .workflow-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+}
 .required-mark {
   color: var(--color-warning);
 }

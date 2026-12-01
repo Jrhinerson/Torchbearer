@@ -69,6 +69,49 @@ async function browseFrom(page: Page, home: string) {
   })
 }
 
+test('saves the checkout and base branch chosen in New Task', async ({
+  page,
+}) => {
+  const dialog = await openTask(page, 'Worktree from a different branch')
+  await projectTrigger(dialog).click()
+  await dialog
+    .getByRole('button', { name: 'Select Browser fixture repository' })
+    .click()
+  const checkout = dialog.getByLabel('Checkout', { exact: true })
+  const baseBranch = dialog.getByLabel('Base branch', { exact: true })
+  await expect(checkout).toHaveValue('worktree')
+  await expect(
+    baseBranch.locator('option', { hasText: 'Current checkout (main)' }),
+  ).toHaveCount(1)
+  await baseBranch.selectOption('browser-base')
+  const save = () =>
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/v1/tasks/') &&
+        response.request().method() === 'POST',
+    )
+  const worktreeResponse = save()
+  await dialog.getByRole('button', { name: 'Add to backlog' }).click()
+  expect(await (await worktreeResponse).json()).toMatchObject({
+    workspace_mode: 'worktree',
+    base_branch: 'browser-base',
+  })
+  await expect(dialog).not.toBeVisible()
+
+  await page.getByRole('button', { name: 'New Task', exact: true }).click()
+  await dialog.getByLabel('Title').fill('Work on the local checkout')
+  await expect(checkout.locator('option[value="local"]')).toBeEnabled()
+  await checkout.selectOption('local')
+  await expect(baseBranch).toHaveCount(0)
+  const localResponse = save()
+  await dialog.getByRole('button', { name: 'Add to backlog' }).click()
+  expect(await (await localResponse).json()).toMatchObject({
+    workspace_mode: 'local',
+    base_branch: '',
+  })
+  await expect(dialog).not.toBeVisible()
+})
+
 for (const width of [1280, 390]) {
   test(`selects a repository through the explorer without a path at ${width}px`, async ({
     page,

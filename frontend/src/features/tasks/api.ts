@@ -6,6 +6,7 @@ export type SupportStage = 'refine' | 'retro'
 export type Agent = 'codex' | 'claude' | 'pi'
 export type Approach = 'frontier' | 'hybrid' | 'local_only'
 export type FrontierAgent = Exclude<Agent, 'pi'>
+export type WorkspaceMode = 'worktree' | 'local'
 export interface Repository {
   id: string
   name: string
@@ -130,6 +131,8 @@ export interface Task {
   revision: number
   completed_at: string | null
   latest_run: RunSummary | null
+  workspace_mode: WorkspaceMode
+  base_branch: string
   workspace_path: string
   branch: string
   base_commit: string
@@ -267,6 +270,8 @@ export function createTask({
   frontier,
   projectId,
   workType,
+  workspaceMode,
+  baseBranch,
   githubIssue,
 }: {
   title: string
@@ -275,6 +280,8 @@ export function createTask({
   frontier?: FrontierAgent
   projectId: string | null
   workType?: string
+  workspaceMode?: WorkspaceMode
+  baseBranch?: string
   githubIssue?: { repository: string; number: number }
 }) {
   return writeJson<Task>('tasks/', 'POST', {
@@ -283,6 +290,8 @@ export function createTask({
     routing_mode: routingMode,
     frontier_agent: frontier,
     project_id: projectId,
+    workspace_mode: workspaceMode,
+    base_branch: baseBranch,
     ...(workType
       ? { work_type: workType }
       : { inherit_project_work_type: true }),

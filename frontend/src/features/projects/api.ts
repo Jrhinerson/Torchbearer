@@ -81,6 +81,19 @@ export function getProjectReadiness(id: string, signal?: AbortSignal) {
   )
 }
 
+export interface ProjectBranches {
+  ready: boolean
+  current_branch: string | null
+  branches: string[]
+}
+
+export function getProjectBranches(id: string, signal: AbortSignal) {
+  return requestJson<ProjectBranches>(
+    `projects/${encodeURIComponent(id)}/branches/`,
+    { signal, cache: 'no-store' },
+  )
+}
+
 export interface ProjectClone {
   id: string
   project_id: string

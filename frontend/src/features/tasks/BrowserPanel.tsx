@@ -629,7 +629,8 @@ export function BrowserPanel({
         <div className="browser-empty">
           <BrowserIcon name="globe" />
           <p>
-            Enter a public website or the address of your running local app.
+            Enter a public website or the address of an app running in your task
+            checkout.
           </p>
         </div>
       )}
