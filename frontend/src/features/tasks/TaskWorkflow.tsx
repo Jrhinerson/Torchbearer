@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
+import { ApiError } from '../../lib/api'
+import { navigateTo } from '../../lib/navigation'
 import {
   agentLabel,
   cancelRun,
+  getRouting,
   getTaskFlowUpdate,
   getWorkspace,
   getWorkspaceFingerprint,
@@ -60,7 +63,7 @@ export function CardWorkflow({
   repositories: Repository[]
   routing: Routing | null
   onTask: (task: Task) => void
-  onReview: () => void
+  onReview: (task: Task) => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -127,7 +130,7 @@ export function CardWorkflow({
                 onClick={() =>
                   void change(async () => {
                     const updated = await performAction(task, 'refine')
-                    onReview()
+                    onReview(updated)
                     return updated
                   })
                 }
@@ -149,7 +152,7 @@ export function CardWorkflow({
               </p>
               <button
                 className="button button-secondary step-button"
-                onClick={onReview}
+                onClick={() => onReview(task)}
               >
                 View refinement
               </button>
@@ -194,7 +197,7 @@ export function CardWorkflow({
           <button
             type="button"
             className="button button-secondary step-button"
-            onClick={onReview}
+            onClick={() => onReview(task)}
           >
             {task.completed_at
               ? 'View history'
@@ -303,31 +306,27 @@ export function TaskSettingsDialog({
   )
 }
 
-export function WorkflowDialog({
-  task,
-  onTask,
-  onClose,
-  routing,
-  refreshToken,
+export function TaskWorkspacePage({
+  taskId,
+  boardUrl,
   selectedRunId,
-  onInspectRun,
 }: {
-  task: Task
-  onTask: (task: Task) => void
-  onClose: () => void
-  routing: Routing | null
-  refreshToken?: string
-  selectedRunId?: string | null
-  onInspectRun?: (id: string | null) => void
+  taskId: string
+  boardUrl: string
+  selectedRunId: string | null
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const closeButton = useRef<HTMLButtonElement>(null)
+  const viewTabs = useRef<HTMLDivElement>(null)
   const [history, setHistory] = useState<TaskFlowData | null>(null)
+  const [taskUpdate, setTaskUpdate] = useState<Task | null>(null)
+  const [routing, setRouting] = useState<Routing | null>(null)
   const flowEtag = useRef<string | undefined>(undefined)
   const workspaceCache = useRef<WorkspaceChanges | null>(null)
   const diffFingerprint = useRef<string | null>(null)
-  const [workspace, setWorkspace] = useState<WorkspaceChanges | null>(null)
-  const [workspaceError, setWorkspaceError] = useState('')
+  const [workspaceResult, setWorkspaceResult] = useState<{
+    revision: number
+    changes: WorkspaceChanges | null
+    error: string
+  } | null>(null)
   const [loadError, setLoadError] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -355,59 +354,21 @@ export function WorkflowDialog({
   const [browserAnnotations, setBrowserAnnotations] = useState<
     BrowserAnnotation[]
   >([])
-  const [localInspectedRunId, setLocalInspectedRunId] = useState<string | null>(
-    null,
-  )
-  const inspectedRunId =
-    selectedRunId === undefined ? localInspectedRunId : selectedRunId
-  const setInspectedRunId = onInspectRun ?? setLocalInspectedRunId
+  const [inspectedRunId, setInspectedRunId] = useState(selectedRunId)
   const acting = useRef(false)
-  const run = history?.runs.find((item) => item.id === task.latest_run?.id)
-  const active = isActive(task)
-  const reviewCurrent = Boolean(
-    run?.review_fingerprint &&
-    workspace?.fingerprint === run.review_fingerprint,
-  )
-  const canApprove = Boolean(
-    run &&
-    task.routing_mode &&
-    run.state === 'succeeded' &&
-    run.result.outcome === 'complete' &&
-    reviewCurrent &&
-    !active &&
-    !task.completed_at &&
-    !loadError &&
-    !history?.read_only &&
-    history?.revision === task.revision &&
-    history?.latest_run_id === task.latest_run?.id,
-  )
-  const next = task.status === 'backlog' ? 'plan' : task.next_stage
-  const missingAgent =
-    next &&
-    next !== 'final_approval' &&
-    (!task.stage_agents[next] ||
-      routing?.agents.find((agent) => agent.id === task.stage_agents[next])
-        ?.available === false)
-
-  useEffect(() => {
-    const previous =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null
-    return () => {
-      previous?.focus()
-    }
-  }, [])
-
-  useEffect(() => {
-    const overflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    dialog.current?.showModal()
-    closeButton.current?.focus()
-    return () => {
-      document.body.style.overflow = overflow
-    }
-  }, [])
+  const task =
+    taskUpdate && taskUpdate.revision > (history?.revision ?? -1)
+      ? { ...taskUpdate, operations: history?.operations }
+      : history?.task
+  const active = Boolean(task && isActive(task))
+  const workspacePath = task?.workspace_path
+  const revision = task?.revision
+  const currentWorkspace =
+    !active && workspacePath && workspaceResult?.revision === revision
+      ? workspaceResult
+      : null
+  const workspace = currentWorkspace?.changes
+  const workspaceError = currentWorkspace?.error ?? ''
 
   useEffect(() => {
     const media = window.matchMedia('(min-width: 1101px)')
@@ -423,70 +384,42 @@ export function WorkflowDialog({
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
     async function load() {
+      let missing = false
+      const routingRequest = getRouting(controller.signal).then(
+        (configuration) => {
+          if (!controller.signal.aborted) setRouting(configuration)
+        },
+        () => {},
+      )
       try {
         const update = await getTaskFlowUpdate(
-          task.id,
+          taskId,
           controller.signal,
           flowEtag.current,
         )
         if (controller.signal.aborted) return
         flowEtag.current = update.etag ?? undefined
-        if (update.data) {
-          setHistory(update.data)
-          if (update.data.revision > task.revision) onTask(update.data.task)
-        }
+        if (update.data) setHistory(update.data)
         setLoadError('')
-        if (task.workspace_path && !active) {
-          try {
-            const current = await getWorkspaceFingerprint(
-              task.id,
-              controller.signal,
-            )
-            if (controller.signal.aborted) return
-            let snapshot = workspaceCache.current
-            if (!snapshot || snapshot.fingerprint !== current.fingerprint) {
-              snapshot = {
-                preview_loaded: false,
-                fingerprint: current.fingerprint,
-                diff: '',
-                truncated: false,
-              }
-              diffFingerprint.current = null
-            }
-            if (
-              tab === 'changes' &&
-              diffFingerprint.current !== current.fingerprint
-            ) {
-              snapshot = await getWorkspace(task.id, controller.signal)
-              if (controller.signal.aborted) return
-              diffFingerprint.current = snapshot.fingerprint
-            }
-            if (!controller.signal.aborted) {
-              workspaceCache.current = snapshot
-              setWorkspace(snapshot)
-              setWorkspaceError('')
-            }
-          } catch (cause) {
-            if (!controller.signal.aborted) {
-              setWorkspace(null)
-              setWorkspaceError(
-                cause instanceof Error
-                  ? cause.message
-                  : 'Could not load code changes.',
-              )
-            }
-          }
-        } else {
-          setWorkspace(null)
-        }
       } catch (cause) {
-        if (!controller.signal.aborted)
-          setLoadError(
-            cause instanceof Error ? cause.message : 'Could not load runs.',
-          )
+        if (controller.signal.aborted) return
+        missing = cause instanceof ApiError && cause.status === 404
+        if (missing) {
+          flowEtag.current = undefined
+          setHistory(null)
+          setTaskUpdate(null)
+        }
+        setLoadError(
+          missing
+            ? 'Task not found.'
+            : cause instanceof Error
+              ? cause.message
+              : 'Could not load the task workspace.',
+        )
       } finally {
-        if (!controller.signal.aborted)
-          if (!refreshToken) timer = setTimeout(() => void load(), 2000)
+        await routingRequest
+        if (!controller.signal.aborted && !missing)
+          timer = setTimeout(() => void load(), 2000)
       }
     }
     void load()
@@ -494,21 +427,130 @@ export function WorkflowDialog({
       controller.abort()
       clearTimeout(timer)
     }
-  }, [
-    task.id,
-    task.revision,
-    onTask,
-    refreshToken,
-    task.latest_run?.id,
-    task.latest_run?.state,
-    task.workspace_path,
-    active,
-    reload,
-    tab,
-  ])
+  }, [taskId, reload])
+
+  useEffect(() => {
+    if (!workspacePath || revision === undefined || active) return
+    const snapshotRevision = revision
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function load() {
+      try {
+        const current = await getWorkspaceFingerprint(taskId, controller.signal)
+        if (controller.signal.aborted) return
+        let snapshot = workspaceCache.current
+        if (!snapshot || snapshot.fingerprint !== current.fingerprint) {
+          snapshot = {
+            preview_loaded: false,
+            fingerprint: current.fingerprint,
+            diff: '',
+            truncated: false,
+          }
+          diffFingerprint.current = null
+        }
+        if (
+          tab === 'changes' &&
+          diffFingerprint.current !== current.fingerprint
+        ) {
+          snapshot = await getWorkspace(taskId, controller.signal)
+          if (controller.signal.aborted) return
+          diffFingerprint.current = snapshot.fingerprint
+        }
+        workspaceCache.current = snapshot
+        setWorkspaceResult({
+          revision: snapshotRevision,
+          changes: snapshot,
+          error: '',
+        })
+      } catch (cause) {
+        if (!controller.signal.aborted) {
+          setWorkspaceResult({
+            revision: snapshotRevision,
+            changes: null,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : 'Could not load code changes.',
+          })
+        }
+      } finally {
+        if (!controller.signal.aborted)
+          timer = setTimeout(() => void load(), 2000)
+      }
+    }
+    void load()
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [taskId, workspacePath, revision, active, reload, tab])
+
+  function onTask(updated: Task) {
+    setTaskUpdate(updated)
+    setReload((value) => value + 1)
+  }
+
+  const backButton = (
+    <button
+      type="button"
+      className="button button-secondary workspace-back"
+      disabled={busy}
+      onClick={() => navigateTo(boardUrl)}
+    >
+      <span aria-hidden="true">←</span> Back to Board
+    </button>
+  )
+  const loadFeedback = loadError && (
+    <p role="alert" className="feedback feedback-error form-error">
+      {loadError}{' '}
+      <button
+        type="button"
+        className="button button-link"
+        onClick={() => setReload((value) => value + 1)}
+      >
+        {history ? 'Reload runs' : 'Retry'}
+      </button>
+    </p>
+  )
+  if (!task || !history)
+    return (
+      <section className="task-workspace" aria-labelledby="workflow-heading">
+        <header className="workspace-heading">
+          {backButton}
+          <h1 id="workflow-heading">Task workspace</h1>
+        </header>
+        {loadFeedback || <p role="status">Loading task workspace…</p>}
+      </section>
+    )
+
+  const run = history.runs.find((item) => item.id === task.latest_run?.id)
+  const reviewCurrent = Boolean(
+    run?.review_fingerprint &&
+    workspace?.fingerprint === run.review_fingerprint,
+  )
+  const canApprove = Boolean(
+    run &&
+    task.routing_mode &&
+    run.state === 'succeeded' &&
+    run.result.outcome === 'complete' &&
+    reviewCurrent &&
+    !active &&
+    !task.completed_at &&
+    !loadError &&
+    !history.read_only &&
+    history.revision === task.revision &&
+    history.latest_run_id === task.latest_run?.id,
+  )
+  const next = task.status === 'backlog' ? 'plan' : task.next_stage
+  const missingAgent =
+    next &&
+    next !== 'final_approval' &&
+    (!task.stage_agents[next] ||
+      routing?.agents.find((agent) => agent.id === task.stage_agents[next])
+        ?.available === false)
 
   async function act(action: TaskAction | 'cancel', message = '') {
-    if (acting.current) return false
+    if (!task || acting.current) return false
     acting.current = true
     setBusy(true)
     setError('')
@@ -518,7 +560,6 @@ export function WorkflowDialog({
           ? await cancelRun(task)
           : await performAction(task, action, run, message)
       onTask(updated)
-      setReload((value) => value + 1)
       return true
     } catch (cause) {
       setError(
@@ -533,23 +574,16 @@ export function WorkflowDialog({
   }
 
   return (
-    <dialog
-      ref={dialog}
-      className="surface surface-overlay task-dialog workflow-dialog planning-dialog task-workspace-dialog"
-      aria-labelledby="workflow-heading"
-      onCancel={(event) => {
-        if (busy) event.preventDefault()
-      }}
-      onClose={onClose}
-    >
-      <div className="dialog-heading">
+    <section className="task-workspace" aria-labelledby="workflow-heading">
+      <header className="workspace-heading">
+        {backButton}
         <div className="workspace-title">
           <p className="planning-context">
             <span>{task.project?.name || 'Task'}</span>
             <span aria-hidden="true">/</span>
             <span>{taskStageLabel(task, task.status)}</span>
           </p>
-          <h2 id="workflow-heading">{task.title}</h2>
+          <h1 id="workflow-heading">{task.title}</h1>
           <p
             className="workflow-hint workflow-header-hint"
             title={
@@ -562,6 +596,7 @@ export function WorkflowDialog({
         <div className="workspace-tabs">
           <div
             className="workspace-view-tabs"
+            ref={viewTabs}
             role="tablist"
             aria-label="Task views"
           >
@@ -588,7 +623,7 @@ export function WorkflowDialog({
                   event.preventDefault()
                   const next = taskTabs[target].id
                   setTab(next)
-                  dialog.current
+                  viewTabs.current
                     ?.querySelector<HTMLElement>(`#task-${next}-tab`)
                     ?.focus()
                 }}
@@ -626,17 +661,7 @@ export function WorkflowDialog({
             Browser
           </button>
         </div>
-        <button
-          ref={closeButton}
-          type="button"
-          className="button button-quiet button-icon close-dialog-button"
-          aria-label="Close task review"
-          disabled={busy}
-          onClick={() => dialog.current?.close()}
-        >
-          ×
-        </button>
-      </div>
+      </header>
       {!task.completed_at && !task.routing_mode && (
         <TaskRoutingEditor
           task={task}
@@ -645,18 +670,7 @@ export function WorkflowDialog({
           onTask={onTask}
         />
       )}
-      {loadError && (
-        <p role="alert" className="feedback feedback-error form-error">
-          {loadError}{' '}
-          <button
-            className="button button-link"
-            onClick={() => setReload((value) => value + 1)}
-          >
-            Reload runs
-          </button>
-        </p>
-      )}
-      {!history && !loadError && <p role="status">Loading runs…</p>}
+      {loadFeedback}
       <div
         className={`selected-task-layout${browserDocked ? ' browser-docked' : ''}`}
         style={{ '--browser-split': `${browserSplit}%` } as CSSProperties}
@@ -878,6 +892,6 @@ export function WorkflowDialog({
           </details>
         )}
       </div>
-    </dialog>
+    </section>
   )
 }

@@ -96,6 +96,18 @@ for (const label of ['Workflows', 'Settings']) {
   })
 }
 
+test('returns to the board from a direct link to a missing task', async ({
+  page,
+}) => {
+  await page.goto('/tasks/00000000-0000-0000-0000-000000000000/workspace')
+  await expect(page.getByRole('alert')).toContainText('Task not found.')
+  await page.getByRole('button', { name: 'Back to Board', exact: true }).click()
+  await expect(page).toHaveURL('/')
+  await expect(
+    page.getByRole('region', { name: 'Operations columns' }),
+  ).toBeVisible()
+})
+
 test('keeps navigation above the board and keyboard accessible at 320px', async ({
   page,
 }) => {
