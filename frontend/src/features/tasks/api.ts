@@ -116,6 +116,8 @@ export interface Task {
   id: string
   title: string
   description: string
+  github_repository: string
+  github_issue_number: number | null
   work_type: string | null
   workflow_snapshot: WorkflowSnapshot
   project: Project | null
@@ -245,12 +247,16 @@ export async function writeJson<T>(
   path: string,
   method: string,
   body?: unknown,
+  signal?: AbortSignal,
 ) {
-  const { csrfToken } = await requestJson<{ csrfToken: string }>('csrf/')
+  const { csrfToken } = await requestJson<{ csrfToken: string }>('csrf/', {
+    signal,
+  })
   return requestJson<T>(path, {
     method,
     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   })
 }
 
@@ -261,6 +267,7 @@ export function createTask({
   frontier,
   projectId,
   workType,
+  githubIssue,
 }: {
   title: string
   description: string
@@ -268,6 +275,7 @@ export function createTask({
   frontier?: FrontierAgent
   projectId: string | null
   workType?: string
+  githubIssue?: { repository: string; number: number }
 }) {
   return writeJson<Task>('tasks/', 'POST', {
     title: title.trim(),
@@ -278,6 +286,12 @@ export function createTask({
     ...(workType
       ? { work_type: workType }
       : { inherit_project_work_type: true }),
+    ...(githubIssue
+      ? {
+          github_repository: githubIssue.repository,
+          github_issue_number: githubIssue.number,
+        }
+      : {}),
   })
 }
 

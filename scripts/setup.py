@@ -13,6 +13,7 @@ def main():
         print("Creating the project Python environment...", flush=True)
         venv.EnvBuilder(with_pip=True).create(ROOT / ".venv")
     run([str(PYTHON), "-m", "pip", "install", "-r", "backend/requirements.txt"])
+    run([str(PYTHON), "-m", "playwright", "install", "chromium"])
     run([npm, "ci", "--prefix", "frontend"])
     run([str(PYTHON), "backend/manage.py", "migrate", "--noinput"])
     print("\nSetup complete. Start Torchbearer with: python scripts/dev.py", flush=True)

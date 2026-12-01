@@ -1,5 +1,6 @@
 from django.urls import path
 
+from .browser_views import BrowserOpenView, BrowserPickView, BrowserSessionView
 from .views import (
     CancelRunView,
     TaskActionView,
@@ -17,5 +18,8 @@ urlpatterns = [
     path("<uuid:pk>/runs/", TaskRunsView.as_view(), name="task-runs"),
     path("<uuid:pk>/flow/", TaskFlowView.as_view(), name="task-flow"),
     path("<uuid:pk>/workspace/", WorkspaceView.as_view(), name="task-workspace"),
+    path("<uuid:pk>/browser/", BrowserOpenView.as_view(), name="task-browser"),
+    path("<uuid:pk>/browser/<slug:session>/", BrowserSessionView.as_view(), name="browser-session"),
+    path("<uuid:pk>/browser/<slug:session>/pick/", BrowserPickView.as_view(), name="browser-pick"),
     path("<uuid:pk>/runs/<uuid:run_id>/cancel/", CancelRunView.as_view(), name="cancel-run"),
 ]

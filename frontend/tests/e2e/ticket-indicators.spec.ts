@@ -36,6 +36,8 @@ function task(title: string, overrides: Partial<Task> = {}): Task {
     id: title.replace(/\W/g, '-'),
     title,
     description: 'Details remain available when expanded.',
+    github_repository: '',
+    github_issue_number: null,
     work_type: null,
     workflow_snapshot: {
       schema_version: 1,

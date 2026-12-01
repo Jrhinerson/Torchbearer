@@ -4,6 +4,8 @@ import type { Routing, Run, RunHistory, Stage, SupportStage, Task } from './api'
 import { PlanningMessage } from './PlanningMessage'
 import { MessageActions } from './MessageActions'
 import { AgentLogo } from './TaskAgent'
+import { annotationFeedback } from './browserApi'
+import type { BrowserAnnotation } from './browserApi'
 import {
   stageLabels,
   taskStageLabel,
@@ -13,6 +15,7 @@ import {
 const conversationDrafts = new Map<string, string>()
 
 type MessageAction = 'plan_message' | 'revise' | 'send_back' | SupportStage
+const messageLimit = 4000
 
 export function WorkflowConversation({
   task,
@@ -31,10 +34,16 @@ export function WorkflowConversation({
   onRetrospective,
   showApproval = true,
   focusRequest = 0,
+  browserAnnotations,
+  onRemoveBrowserAnnotation,
+  onClearBrowserAnnotations,
 }: {
   task: Task
   showApproval?: boolean
   focusRequest?: number
+  browserAnnotations: BrowserAnnotation[]
+  onRemoveBrowserAnnotation: (id: string) => void
+  onClearBrowserAnnotations: () => void
   history: RunHistory
   run: Run | undefined
   routing: Routing | null
@@ -69,6 +78,10 @@ export function WorkflowConversation({
     else conversationDrafts.delete(task.id)
     updateDraft(value)
   }
+  const feedback = [draft.trim(), ...browserAnnotations.map(annotationFeedback)]
+    .filter(Boolean)
+    .join('\n\n')
+  const overLimit = feedback.length > messageLimit
   const [action, setAction] = useState<MessageAction>(
     refining
       ? 'refine'
@@ -199,12 +212,14 @@ export function WorkflowConversation({
   }
 
   async function send() {
-    const message = draft.trim()
-    if (!canSend || !message || submitting.current) return
+    if (!canSend || !feedback || overLimit || submitting.current) return
     submitting.current = true
     jumpToLatest()
     try {
-      if (await onMessage(action, message)) setDraft('')
+      if (await onMessage(action, feedback)) {
+        setDraft('')
+        onClearBrowserAnnotations()
+      }
     } finally {
       submitting.current = false
       composer.current?.focus()
@@ -360,6 +375,36 @@ export function WorkflowConversation({
                 void send()
               }}
             >
+              {browserAnnotations.length > 0 && (
+                <ul
+                  className="composer-browser-annotations"
+                  aria-label="Browser annotations"
+                >
+                  {browserAnnotations.map((annotation) => (
+                    <li key={annotation.id}>
+                      <span>
+                        {annotation.selector ?? 'Selected region'} ·{' '}
+                        {annotation.comment}
+                      </span>
+                      <button
+                        className="button button-quiet"
+                        type="button"
+                        disabled={busy}
+                        aria-label={`Remove browser annotation: ${annotation.comment}`}
+                        onClick={() => onRemoveBrowserAnnotation(annotation.id)}
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {overLimit && (
+                <p className="feedback feedback-error" role="status">
+                  Shorten the draft or remove annotations to fit 4,000
+                  characters.
+                </p>
+              )}
               <label className="sr-only" htmlFor="workflow-message">
                 {inputLabel}
               </label>
@@ -368,7 +413,7 @@ export function WorkflowConversation({
                 id="workflow-message"
                 className="field"
                 rows={2}
-                maxLength={4000}
+                maxLength={messageLimit}
                 value={draft}
                 readOnly={busy}
                 aria-describedby="workflow-message-help"
@@ -474,7 +519,7 @@ export function WorkflowConversation({
                     aria-label={sendLabel}
                     title={sendLabel}
                     aria-busy={busy}
-                    disabled={!canSend || !draft.trim()}
+                    disabled={!canSend || !feedback || overLimit}
                   >
                     <svg aria-hidden="true" viewBox="0 0 20 20">
                       <path d="M10 16V4m-5 5 5-5 5 5" />

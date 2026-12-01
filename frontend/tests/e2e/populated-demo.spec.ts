@@ -32,6 +32,10 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
     path: testInfo.outputPath('populated-operations-desktop.png'),
     fullPage: true,
   })
+  await workspace.getByRole('tab', { name: 'Browser' }).click()
+  await expect(
+    workspace.getByRole('tabpanel', { name: 'Browser' }),
+  ).toContainText('The Browser is unavailable in the read-only demo.')
   await workspace
     .getByRole('button', { name: 'Close task review', exact: true })
     .click()

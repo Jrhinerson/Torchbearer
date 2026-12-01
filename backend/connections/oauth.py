@@ -11,7 +11,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 VERIFICATION_URL = "https://github.com/login/device"
 DEVICE_URL = "https://github.com/login/device/code"
 TOKEN_URL = "https://github.com/login/oauth/access_token"
-USER_URL = "https://api.github.com/user"
+API_URL = "https://api.github.com"
+USER_URL = f"{API_URL}/user"
 MAX_RESPONSE_BYTES = 65536
 
 
@@ -100,7 +101,19 @@ class GitHubOAuthClient:
         self.opener = opener or build_opener(NoRedirects())
         self.clock = clock
 
-    def _json(self, url, *, form=None, token=None, listing=False, repository=False):
+    def _json(self, url, *, form=None, token=None):
+        data, _ = self._request_json(url, form=form, token=token)
+        return data
+
+    def api_page(self, path, token, *, page, per_page, **query):
+        params = urlencode({"page": page, "per_page": per_page, **query})
+        data, link = self._request_json(f"{API_URL}/{path}?{params}", token=token, paginated=True)
+        # Use GitHub's indicator, but build subsequent URLs ourselves.
+        return data, any('rel="next"' in entry for entry in link.split(","))
+
+    def _request_json(
+        self, url, *, form=None, token=None, paginated=False, listing=False, repository=False
+    ):
         headers = {"Accept": "application/json", "User-Agent": "Torchbearer"}
         if token:
             headers.update(
@@ -139,6 +152,20 @@ class GitHubOAuthClient:
             if form is not None and error.code in {400, 401, 403}:
                 response = error
             else:
+                if paginated and (
+                    error.code in {404, 410}
+                    or (
+                        error.code == 403
+                        and not error.headers.get("Retry-After")
+                        and error.headers.get("X-RateLimit-Remaining") != "0"
+                    )
+                ):
+                    error.close()
+                    raise GitHubRequestError(
+                        "GitHub could not open this list. Check the app's repository access "
+                        "and Issues read permission.",
+                        code="access_denied",
+                    ) from None
                 retry = error.headers.get("Retry-After", "0")
                 retry_after = min(300, max(1, int(retry))) if retry.isdigit() else 60
                 code = "rate_limited" if error.code in {403, 429} else "unavailable"
@@ -151,24 +178,27 @@ class GitHubOAuthClient:
         except OSError, URLError, TimeoutError:
             raise GitHubRequestError() from None
         try:
+            # Repository pages can include multiple full issue bodies.
+            limit = MAX_RESPONSE_BYTES * (64 if paginated else 8 if listing else 1)
             with response:
-                limit = MAX_RESPONSE_BYTES * 8 if listing else MAX_RESPONSE_BYTES
                 raw = response.read(limit + 1)
+                link = response.headers.get("Link", "") if paginated else ""
             if len(raw) > limit:
                 raise ValueError
             data = json.loads(raw)
-            if not isinstance(data, list if listing else dict):
+            if not isinstance(data, (dict, list) if paginated else (list if listing else dict)):
                 raise ValueError
-            return data
+            return data, link
         except ValueError, OSError:
             raise GitHubRequestError(
                 "GitHub returned an invalid response. Please try again."
             ) from None
 
     def repository_json(self, path, token, *, listing=False):
-        return self._json(
-            f"https://api.github.com{path}", token=token, listing=listing, repository=True
+        data, _ = self._request_json(
+            f"{API_URL}{path}", token=token, listing=listing, repository=True
         )
+        return data
 
     def request_device_code(self):
         data = self._json(DEVICE_URL, form={"client_id": self.client_id, "scope": "offline_access"})
