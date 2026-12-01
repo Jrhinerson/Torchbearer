@@ -1,6 +1,7 @@
 import { agentLabel } from './api'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { Routing, TaskFlowData } from './api'
+import { AgentLogo } from './TaskAgent'
 
 const stateLabel = (state: string) =>
   ({
@@ -84,41 +85,48 @@ export function TaskFlow({
     <div className="task-flow" aria-label="Execution flow">
       <div className="flow-map">
         <ol className="flow-nodes" ref={list}>
-          {flow.nodes.map((node) => (
-            <li
-              key={node.id}
-              className="flow-node"
-              data-state={node.state}
-              data-kind={node.kind}
-              data-flow-id={node.id}
-            >
-              <button
-                type="button"
-                className="button button-quiet"
-                onClick={() => onRun(node.run_id)}
-                aria-label={`${node.label}: ${stateLabel(node.state)}`}
+          {flow.nodes.map((node) => {
+            const agent = node.agent === 'human' ? null : node.agent
+            const owner = agent
+              ? agentLabel(agent, routing)
+              : node.agent === 'human'
+                ? 'You'
+                : 'Unassigned'
+            return (
+              <li
+                key={node.id}
+                className="flow-node"
+                data-state={node.state}
+                data-kind={node.kind}
+                data-flow-id={node.id}
               >
-                <span className="flow-node-title">
-                  {node.state === 'accepted' || node.state === 'succeeded'
-                    ? '✓ '
-                    : node.state === 'waiting'
-                      ? '◇ '
-                      : ''}
-                  {node.label}
-                </span>
-                <span>
-                  {node.agent === 'human'
-                    ? 'You'
-                    : node.agent
-                      ? agentLabel(node.agent, routing)
-                      : 'Unassigned'}
-                </span>
-                <span className="flow-node-state">
-                  {stateLabel(node.state)}
-                </span>
-              </button>
-            </li>
-          ))}
+                <button
+                  type="button"
+                  className="button button-quiet"
+                  onClick={() => onRun(node.run_id)}
+                  aria-label={`${node.label}: ${stateLabel(node.state)}`}
+                  aria-description={`Responsible: ${owner}`}
+                >
+                  <span className="flow-node-title">
+                    {node.state === 'accepted' || node.state === 'succeeded'
+                      ? '✓ '
+                      : node.state === 'waiting'
+                        ? '◇ '
+                        : ''}
+                    {node.label}
+                  </span>
+                  <span className="flow-node-details">
+                    <span className="flow-node-state">
+                      {stateLabel(node.state)}
+                    </span>
+                    <span className="flow-node-owner" title={owner}>
+                      {agent ? <AgentLogo agent={agent} /> : owner}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            )
+          })}
         </ol>
         <svg className="flow-connectors" aria-hidden="true">
           <defs>

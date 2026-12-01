@@ -304,10 +304,15 @@ for (const theme of ['dark', 'light'] as const) {
         'ImplementSupercalifragilisticexpialidociousRoutingAndReview',
         {
           latest_run: run({ state: 'succeeded' }),
+          github_repository: 'octo/SupercalifragilisticexpialidociousProject',
+          github_issue_number: 42,
         },
       )
       const running = task('Running task')
       await seedBoard(page, [running, long])
+      await expect(
+        cardFor(page, long.title).locator('.task-project'),
+      ).toHaveText(`${long.github_repository} #42`)
       await page.evaluate((value) => {
         document.documentElement.dataset.theme = value
       }, theme)
@@ -320,10 +325,11 @@ for (const theme of ['dark', 'light'] as const) {
           const card = cardFor(page, item.title)
           await card.scrollIntoViewIfNeeded()
           const layout = await card.evaluate((element) => {
+            const metadata = element.querySelector('.task-project')!
             const title = element.querySelector('.task-title-button')!
-            const range = document.createRange()
-            range.selectNodeContents(title)
-            const firstLine = range.getClientRects()[0]!
+            const route = element.querySelector('.task-mini-route')!
+            const metadataBounds = metadata.getBoundingClientRect()
+            const titleBounds = title.getBoundingClientRect()
             const logo = element
               .querySelector('.task-agent-logo')!
               .getBoundingClientRect()
@@ -351,25 +357,32 @@ for (const theme of ['dark', 'light'] as const) {
                     element.getBoundingClientRect().right,
                 )
                 .map((child) => child.className),
-              titleRight: title.getBoundingClientRect().right,
-              firstLineCenter: firstLine.top + firstLine.height / 2,
-              logoCenter: logo.top + logo.height / 2,
+              metadataRight: metadataBounds.right,
+              metadataBottom: metadataBounds.bottom,
+              metadataFontSize: parseFloat(getComputedStyle(metadata).fontSize),
+              titleTop: titleBounds.top,
+              titleBottom: titleBounds.bottom,
+              titleFontSize: parseFloat(getComputedStyle(title).fontSize),
+              routeTop: route.getBoundingClientRect().top,
+              spinnerLeft: spinner.left,
               spinnerRight: spinner.right,
               logoLeft: logo.left,
               logoRight: logo.right,
+              logoBottom: logo.bottom,
               cardRight: element.getBoundingClientRect().right,
               controlWidth: control.width,
               controlHeight: control.height,
             }
           })
           expect(layout.fits, JSON.stringify(layout)).toBe(true)
-          expect(layout.titleRight).toBeLessThanOrEqual(layout.logoLeft)
+          expect(layout.metadataRight).toBeLessThanOrEqual(layout.spinnerLeft)
+          expect(layout.titleTop).toBeGreaterThanOrEqual(layout.metadataBottom)
+          expect(layout.titleTop).toBeGreaterThanOrEqual(layout.logoBottom)
+          expect(layout.titleFontSize).toBeGreaterThan(layout.metadataFontSize)
+          expect(layout.routeTop).toBeGreaterThanOrEqual(layout.titleBottom)
           expect(layout.spinnerRight).toBeLessThan(layout.logoLeft)
           expect(layout.logoLeft - layout.spinnerRight).toBeLessThanOrEqual(8)
           expect(layout.cardRight - layout.logoRight).toBeLessThanOrEqual(26)
-          expect(
-            Math.abs(layout.firstLineCenter - layout.logoCenter),
-          ).toBeLessThanOrEqual(8)
           expect(layout.controlWidth).toBeGreaterThanOrEqual(44)
           expect(layout.controlHeight).toBeGreaterThanOrEqual(44)
         }

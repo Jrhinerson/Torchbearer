@@ -47,12 +47,21 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
   )
   const title = `Investigate the timeout ${Date.now()}`
   await composer.getByLabel('Title').fill(title)
+  await composer.getByRole('button', { name: /^Project optional/ }).click()
+  await composer
+    .getByRole('button', {
+      name: 'Select Browser fixture repository',
+      exact: true,
+    })
+    .click()
   await composer.getByRole('button', { name: 'Add to backlog' }).click()
   await expect(composer).not.toBeVisible()
   await expect(pull).toBeFocused()
 
   const card = page.getByRole('article', { name: title })
-  const issue = card.getByRole('link', { name: 'GitHub #42' })
+  const metadata = card.locator('.task-project')
+  await expect(metadata).toHaveText('Browser fixture repository #42')
+  const issue = metadata.getByRole('link', { name: 'GitHub #42' })
   await expect(issue).toHaveAttribute(
     'href',
     'https://github.com/octo/project/issues/42',

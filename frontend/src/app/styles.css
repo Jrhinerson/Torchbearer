@@ -308,32 +308,32 @@ main {
 }
 .task-card h3 {
   margin: 0;
-  font-size: var(--text-body);
+  font-size: var(--text-brand);
   font-weight: var(--weight-semibold);
-  line-height: var(--leading-body);
+  line-height: var(--leading-title);
 }
 .task-card-heading {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  gap: var(--space-1);
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
-.task-card-summary {
-  flex: 1;
-  min-width: 0;
+.task-project {
+  margin: var(--space-0-5) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-meta);
 }
-.task-card-summary .task-project {
-  flex-wrap: nowrap;
-  align-items: flex-start;
-  margin-bottom: 0;
+.task-card-title-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
 }
-.task-project-name {
-  min-width: 0;
-}
-.task-collapse-button {
-  margin-top: calc(-1 * var(--space-2));
-  margin-left: calc(-1 * var(--space-2));
-  margin-bottom: calc(-1 * var(--space-2));
+.task-card-details {
+  margin-top: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
 }
 .task-collapse-button svg {
   width: 1rem;
@@ -824,20 +824,6 @@ main {
 .remove-project-button {
   color: var(--color-error);
 }
-.task-project {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 8px 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-meta);
-}
-.removed-project-label {
-  color: var(--color-text-muted);
-  font-size: var(--text-meta);
-}
-
 .app-footer {
   display: flex;
   justify-content: flex-end;
