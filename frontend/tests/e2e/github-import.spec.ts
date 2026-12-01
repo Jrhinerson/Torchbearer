@@ -41,12 +41,35 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
   await picker.getByRole('button', { name: '#42 Fix a timeout' }).click()
 
   const composer = page.getByRole('dialog', { name: 'New task' })
-  await expect(composer.getByLabel('Title')).toHaveValue('Fix a timeout')
-  await expect(composer.getByLabel('Description')).toHaveValue(
-    'Steps to reproduce.',
+  const titleField = composer.getByLabel('Title')
+  const descriptionField = composer.getByLabel('Description')
+  const source = composer.getByRole('link', {
+    name: 'Open GitHub issue octo/project#42',
+  })
+  await expect(titleField).toHaveValue('Fix a timeout')
+  await expect(titleField).toBeFocused()
+  await expect(descriptionField).toHaveValue('Steps to reproduce.')
+  await expect(source).toHaveText('#42')
+  await expect(source).toHaveAttribute(
+    'href',
+    'https://github.com/octo/project/issues/42',
   )
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    const titleBounds = (await titleField.boundingBox())!
+    const sourceBounds = (await source.boundingBox())!
+    expect(titleBounds.x + titleBounds.width).toBeLessThan(sourceBounds.x)
+    expect(titleBounds.y + titleBounds.height / 2).toBeCloseTo(
+      sourceBounds.y + sourceBounds.height / 2,
+      0,
+    )
+    expect(sourceBounds.x + sourceBounds.width).toBeLessThan(width)
+  }
+
   const title = `Investigate the timeout ${Date.now()}`
-  await composer.getByLabel('Title').fill(title)
+  const description = 'Confirm which request timed out.'
+  await titleField.fill(title)
+  await descriptionField.fill(description)
   await composer.getByRole('button', { name: 'Add to backlog' }).click()
   await expect(composer).not.toBeVisible()
   await expect(pull).toBeFocused()
@@ -59,4 +82,13 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
   )
   await page.reload()
   await expect(issue).toBeVisible()
+  await card
+    .getByRole('button', { name: `Expand ${title}`, exact: true })
+    .click()
+  await expect(card).toContainText(description)
+
+  await page.getByRole('button', { name: 'New Task', exact: true }).click()
+  await expect(
+    composer.getByRole('link', { name: /^Open GitHub issue/ }),
+  ).toHaveCount(0)
 })

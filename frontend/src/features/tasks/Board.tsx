@@ -763,7 +763,7 @@ export default function Board({
         ref={composer}
         className="surface surface-overlay task-dialog task-composer"
         aria-labelledby="new-task-heading"
-        aria-describedby={issueDraft ? 'new-task-description' : undefined}
+        aria-describedby={issueDraft ? 'new-task-issue' : undefined}
         onCancel={(event) => {
           if (formBusy) event.preventDefault()
         }}
@@ -781,17 +781,6 @@ export default function Board({
             ×
           </button>
         </div>
-        {issueDraft && (
-          <p id="new-task-description" className="composer-description">
-            <a
-              href={githubIssueUrl(issueDraft.repository, issueDraft.number)}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {issueDraft.repository}#{issueDraft.number}
-            </a>
-          </p>
-        )}
         <form
           className="task-composer-form"
           onSubmit={handleSubmit}
@@ -800,21 +789,35 @@ export default function Board({
           <label className="field-label" htmlFor="task-title">
             Title <span className="required-mark">*</span>
           </label>
-          <input
-            id="task-title"
-            className="field"
-            ref={titleInput}
-            value={issueDraft?.title ?? title}
-            onChange={(event) => {
-              if (issueDraft)
-                setIssueDraft({ ...issueDraft, title: event.target.value })
-              else update('title', event.target.value)
-            }}
-            placeholder="What needs to happen?"
-            maxLength={200}
-            required
-            disabled={formBusy}
-          />
+          <div className="task-composer-title">
+            <input
+              id="task-title"
+              className="field"
+              ref={titleInput}
+              value={issueDraft?.title ?? title}
+              onChange={(event) => {
+                if (issueDraft)
+                  setIssueDraft({ ...issueDraft, title: event.target.value })
+                else update('title', event.target.value)
+              }}
+              placeholder="What needs to happen?"
+              maxLength={200}
+              required
+              disabled={formBusy}
+            />
+            {issueDraft && (
+              <a
+                id="new-task-issue"
+                className="button button-link"
+                aria-label={`Open GitHub issue ${issueDraft.repository}#${issueDraft.number}`}
+                href={githubIssueUrl(issueDraft.repository, issueDraft.number)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                #{issueDraft.number}
+              </a>
+            )}
+          </div>
           <div className="task-composer-body">
             <div className="task-composer-description">
               <label className="field-label" htmlFor="task-description">

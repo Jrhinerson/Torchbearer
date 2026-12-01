@@ -515,8 +515,17 @@ main {
   container-type: inline-size;
   margin-top: var(--space-5);
 }
-.task-composer-form input#task-title {
+.task-composer-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.task-composer-title > .field {
+  flex: 1;
   font-weight: var(--weight-semibold);
+}
+.task-composer-title > .button-link {
+  max-width: 40%;
 }
 .task-composer-body {
   display: grid;
