@@ -761,19 +761,16 @@ export default function Board({
       )}
       <dialog
         ref={composer}
-        className="surface surface-overlay task-dialog"
+        className="surface surface-overlay task-dialog task-composer"
         aria-labelledby="new-task-heading"
-        aria-describedby="new-task-description"
+        aria-describedby={issueDraft ? 'new-task-description' : undefined}
         onCancel={(event) => {
           if (formBusy) event.preventDefault()
         }}
         onClose={closeComposer}
       >
         <div className="dialog-heading">
-          <div>
-            <p className="eyebrow">MAKE THE NEXT STEP EXPLICIT</p>
-            <h2 id="new-task-heading">New task</h2>
-          </div>
+          <h2 id="new-task-heading">New task</h2>
           <button
             type="button"
             className="button button-quiet button-icon close-dialog-button"
@@ -784,8 +781,8 @@ export default function Board({
             ×
           </button>
         </div>
-        <p id="new-task-description" className="composer-description">
-          {issueDraft ? (
+        {issueDraft && (
+          <p id="new-task-description" className="composer-description">
             <a
               href={githubIssueUrl(issueDraft.repository, issueDraft.number)}
               target="_blank"
@@ -793,104 +790,13 @@ export default function Board({
             >
               {issueDraft.repository}#{issueDraft.number}
             </a>
-          ) : (
-            'Give the work a name and a little context.'
-          )}
-        </p>
+          </p>
+        )}
         <form
-          className="task-form"
+          className="task-composer-form"
           onSubmit={handleSubmit}
           aria-labelledby="new-task-heading"
         >
-          <ProjectPicker
-            selected={project}
-            onSelect={(next) => {
-              if (next?.id !== projectId) setBranchLookup(undefined)
-              selectProject(next)
-            }}
-            disabled={formBusy}
-            onBusyChange={setProjectBusy}
-            onProjectChange={(updated) => {
-              mutation.current++
-              setTasks((current) =>
-                current.map((task) =>
-                  task.project?.id === updated.id
-                    ? { ...task, project: updated }
-                    : task,
-                ),
-              )
-            }}
-          />
-          {projectId && (
-            <div className="task-workspace-fields">
-              <div>
-                <label className="field-label" htmlFor="task-workspace-mode">
-                  Checkout
-                </label>
-                <select
-                  id="task-workspace-mode"
-                  className="field"
-                  value={draft.workspaceMode}
-                  onChange={(event) =>
-                    update(
-                      'workspaceMode',
-                      event.target.value === 'local' ? 'local' : 'worktree',
-                    )
-                  }
-                  disabled={formBusy}
-                >
-                  <option value="worktree">New worktree</option>
-                  <option value="local" disabled={!branches?.ready}>
-                    Local checkout
-                  </option>
-                </select>
-              </div>
-              {!localCheckout && (
-                <div>
-                  <label className="field-label" htmlFor="task-base-branch">
-                    Base branch
-                  </label>
-                  <select
-                    id="task-base-branch"
-                    className="field"
-                    value={baseBranch}
-                    onChange={(event) =>
-                      update('baseBranch', event.target.value)
-                    }
-                    disabled={formBusy || (!branches?.ready && !baseBranch)}
-                  >
-                    <option value="">
-                      {branches?.current_branch
-                        ? `Current checkout (${branches.current_branch})`
-                        : 'Current checkout (HEAD)'}
-                    </option>
-                    {branchUnavailable && (
-                      <option value={baseBranch}>
-                        {baseBranch} (unavailable)
-                      </option>
-                    )}
-                    {branches?.branches.map((branch) => (
-                      <option value={branch} key={branch}>
-                        {branch}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              {localCheckout && (
-                <p className="workflow-hint">
-                  Agents work directly in the project folder, including local
-                  changes. Current branch:{' '}
-                  {branches?.current_branch ?? 'detached HEAD'}.
-                </p>
-              )}
-              {branchLookup?.projectId === projectId && !branches && (
-                <p className="workflow-hint" role="status">
-                  Could not load local Git branches.
-                </p>
-              )}
-            </div>
-          )}
           <label className="field-label" htmlFor="task-title">
             Title <span className="required-mark">*</span>
           </label>
@@ -909,56 +815,157 @@ export default function Board({
             required
             disabled={formBusy}
           />
-          {project && (
-            <div className="project-default-hint">
-              <p className="workflow-hint">
-                {overridden
-                  ? 'Changed fields override project defaults.'
-                  : `Using task defaults for ${project.name}.`}
-              </p>
-              {overridden && (
-                <button
-                  type="button"
-                  className="button button-link"
-                  disabled={formBusy}
-                  onClick={inherit}
-                >
-                  Use project defaults
-                </button>
-              )}
+          <div className="task-composer-body">
+            <div className="task-composer-description">
+              <label className="field-label" htmlFor="task-description">
+                Description <span className="optional">optional</span>
+              </label>
+              <textarea
+                id="task-description"
+                className="field"
+                value={issueDraft?.body ?? description}
+                onChange={(event) => {
+                  if (issueDraft)
+                    setIssueDraft({ ...issueDraft, body: event.target.value })
+                  else update('description', event.target.value)
+                }}
+                placeholder="Describe the goal, context, or a useful starting point."
+                rows={8}
+                maxLength={10000}
+                disabled={formBusy}
+              />
             </div>
-          )}
-          <RoutingFields
-            mode={routingMode}
-            frontier={frontier}
-            routing={routing}
-            disabled={formBusy}
-            onMode={(value) => update('routingMode', value)}
-            onFrontier={(value) => update('frontier', value)}
-          />
-          <WorkflowChoice
-            value={workType}
-            onChange={(value) => update('workType', value)}
-            disabled={formBusy}
-            onReady={setWorkflowReady}
-          />
-          <label className="field-label" htmlFor="task-description">
-            Description <span className="optional">optional</span>
-          </label>
-          <textarea
-            id="task-description"
-            className="field"
-            value={issueDraft?.body ?? description}
-            onChange={(event) => {
-              if (issueDraft)
-                setIssueDraft({ ...issueDraft, body: event.target.value })
-              else update('description', event.target.value)
-            }}
-            placeholder="Describe the goal, context, or a useful starting point."
-            rows={5}
-            maxLength={10000}
-            disabled={formBusy}
-          />
+            <section
+              className="task-composer-details"
+              aria-label="Task details"
+            >
+              <ProjectPicker
+                selected={project}
+                onSelect={(next) => {
+                  if (next?.id !== projectId) setBranchLookup(undefined)
+                  selectProject(next)
+                }}
+                disabled={formBusy}
+                onBusyChange={setProjectBusy}
+                onProjectChange={(updated) => {
+                  mutation.current++
+                  setTasks((current) =>
+                    current.map((task) =>
+                      task.project?.id === updated.id
+                        ? { ...task, project: updated }
+                        : task,
+                    ),
+                  )
+                }}
+              />
+              {projectId && (
+                <div className="task-workspace-fields">
+                  <div>
+                    <label
+                      className="field-label"
+                      htmlFor="task-workspace-mode"
+                    >
+                      Checkout
+                    </label>
+                    <select
+                      id="task-workspace-mode"
+                      className="field"
+                      value={draft.workspaceMode}
+                      onChange={(event) =>
+                        update(
+                          'workspaceMode',
+                          event.target.value === 'local' ? 'local' : 'worktree',
+                        )
+                      }
+                      disabled={formBusy}
+                    >
+                      <option value="worktree">New worktree</option>
+                      <option value="local" disabled={!branches?.ready}>
+                        Local checkout
+                      </option>
+                    </select>
+                  </div>
+                  {!localCheckout && (
+                    <div>
+                      <label className="field-label" htmlFor="task-base-branch">
+                        Base branch
+                      </label>
+                      <select
+                        id="task-base-branch"
+                        className="field"
+                        value={baseBranch}
+                        onChange={(event) =>
+                          update('baseBranch', event.target.value)
+                        }
+                        disabled={formBusy || (!branches?.ready && !baseBranch)}
+                      >
+                        <option value="">
+                          {branches?.current_branch
+                            ? `Current checkout (${branches.current_branch})`
+                            : 'Current checkout (HEAD)'}
+                        </option>
+                        {branchUnavailable && (
+                          <option value={baseBranch}>
+                            {baseBranch} (unavailable)
+                          </option>
+                        )}
+                        {branches?.branches.map((branch) => (
+                          <option value={branch} key={branch}>
+                            {branch}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {localCheckout && (
+                    <p className="workflow-hint">
+                      Agents work directly in the project folder, including
+                      local changes. Current branch:{' '}
+                      {branches?.current_branch ?? 'detached HEAD'}.
+                    </p>
+                  )}
+                  {branchLookup?.projectId === projectId && !branches && (
+                    <p className="workflow-hint" role="status">
+                      Could not load local Git branches.
+                    </p>
+                  )}
+                </div>
+              )}
+              {project && (
+                <div className="project-default-hint">
+                  <p className="workflow-hint">
+                    {overridden
+                      ? 'Changed fields override project defaults.'
+                      : `Using task defaults for ${project.name}.`}
+                  </p>
+                  {overridden && (
+                    <button
+                      type="button"
+                      className="button button-link"
+                      disabled={formBusy}
+                      onClick={inherit}
+                    >
+                      Use project defaults
+                    </button>
+                  )}
+                </div>
+              )}
+              <RoutingFields
+                mode={routingMode}
+                frontier={frontier}
+                routing={routing}
+                disabled={formBusy}
+                onMode={(value) => update('routingMode', value)}
+                onFrontier={(value) => update('frontier', value)}
+              />
+              <WorkflowChoice
+                value={workType}
+                onChange={(value) => update('workType', value)}
+                disabled={formBusy}
+                onReady={setWorkflowReady}
+              />
+            </section>
+          </div>
           {saveError && (
             <p className="feedback feedback-error form-error" role="alert">
               {saveError}
@@ -984,9 +991,6 @@ export default function Board({
             </button>
           </div>
         </form>
-        <p className="composer-footnote">
-          A task captures intent. You decide when it is ready to move forward.
-        </p>
       </dialog>
       {selectedTask?.status === 'backlog' &&
       !selectedTask.latest_run &&
