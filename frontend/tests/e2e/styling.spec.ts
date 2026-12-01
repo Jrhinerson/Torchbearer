@@ -89,6 +89,11 @@ async function expectFits(page: Page, dialog: Locator) {
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true)
+  expect(
+    await dialog.evaluate(
+      (element) => element.scrollWidth <= element.clientWidth,
+    ),
+  ).toBe(true)
   const bounds = (await dialog.boundingBox())!
   expect(bounds.x).toBeGreaterThanOrEqual(0)
   expect(bounds.y).toBeGreaterThanOrEqual(0)
@@ -279,15 +284,7 @@ for (const theme of ['dark', 'light'] as const) {
     await title.fill('Preserve context on a failed save')
     await expect(title).toHaveCSS('outline-style', 'solid')
     await expect(title).toHaveCSS('outline-width', '2px')
-    for (const selector of [
-      'h2',
-      '.eyebrow',
-      '.composer-description',
-      '.field-label',
-      '.optional',
-      '.field',
-      '.composer-footnote',
-    ]) {
+    for (const selector of ['h2', '.field-label', '.optional', '.field']) {
       await expectReadable(dialog.locator(selector).first())
     }
     const save = dialog.getByRole('button', { name: 'Add to backlog' })
@@ -323,7 +320,36 @@ for (const theme of ['dark', 'light'] as const) {
   })
 }
 
-test('keeps a 320px dialog, long content, and error actions reachable', async ({
+test('places the title above a wider description and a details column', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await seedBoard(page)
+  const dialog = await openComposer(page)
+  const title = dialog.getByRole('textbox', { name: 'Title' })
+  const description = dialog.getByRole('textbox', { name: 'Description' })
+  const details = dialog.getByRole('region', { name: 'Task details' })
+  const project = details.getByRole('button', { name: /^Project optional/ })
+
+  const titleBounds = (await title.boundingBox())!
+  const descriptionBounds = (await description.boundingBox())!
+  const detailsBounds = (await details.boundingBox())!
+  const formBounds = (await dialog.getByRole('form').boundingBox())!
+  expect(titleBounds.width).toBeLessThanOrEqual(formBounds.width / 2)
+  expect(titleBounds.y + titleBounds.height).toBeLessThan(detailsBounds.y)
+  expect(titleBounds.y + titleBounds.height).toBeLessThan(descriptionBounds.y)
+  expect(descriptionBounds.x + descriptionBounds.width).toBeLessThan(
+    detailsBounds.x,
+  )
+  expect(descriptionBounds.width).toBeGreaterThan(detailsBounds.width)
+
+  await page.keyboard.press('Tab')
+  await expect(description).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(project).toBeFocused()
+})
+
+test('stacks the dialog and keeps long content and error actions reachable at 320px', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 640 })
@@ -333,6 +359,16 @@ test('keeps a 320px dialog, long content, and error actions reachable', async ({
   await title.fill('A'.repeat(200))
   await expect(title).toHaveCSS('font-size', '16px')
   await expectFits(page, dialog)
+  const description = dialog.getByRole('textbox', { name: 'Description' })
+  const details = dialog.getByRole('region', { name: 'Task details' })
+  const descriptionBounds = (await description.boundingBox())!
+  const detailsBounds = (await details.boundingBox())!
+  const titleBounds = (await title.boundingBox())!
+  expect(titleBounds.width).toBe(descriptionBounds.width)
+  expect(descriptionBounds.y + descriptionBounds.height).toBeLessThan(
+    detailsBounds.y,
+  )
+  expect(descriptionBounds.width).toBe(detailsBounds.width)
   await page.route('**/api/v1/tasks/', (route) =>
     route.fulfill({
       status: 400,
@@ -380,9 +416,18 @@ test('supports 200% text sizing and desktop zoom-equivalent reflow', async ({
   await page.setViewportSize({ width: 640, height: 450 })
   await openComposer(page)
   await expectFits(page, dialog)
-  await dialog
-    .getByRole('button', { name: 'Add to backlog' })
-    .scrollIntoViewIfNeeded()
+  await page.route('**/api/v1/tasks/', (route) =>
+    route.fulfill({
+      status: 400,
+      json: { title: ['Add a little more context before saving.'] },
+    }),
+  )
+  await dialog.getByRole('textbox', { name: 'Title' }).fill('Keep the draft')
+  await dialog.getByRole('button', { name: 'Add to backlog' }).click()
+  await expect(
+    dialog.getByRole('alert').filter({ hasText: 'Add a little more context' }),
+  ).toBeInViewport()
+  await expectFits(page, dialog)
   await page.screenshot({
     path: testInfo.outputPath('dialog-zoom-reflow.png'),
     fullPage: true,

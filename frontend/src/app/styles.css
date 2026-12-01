@@ -508,21 +508,73 @@ main {
   margin: var(--space-2) 0 var(--space-5);
   color: var(--color-text-muted);
 }
-.task-form {
+.task-dialog.task-composer {
+  width: min(64rem, calc(100vw - 2 * var(--space-4)));
+}
+.task-composer-form {
+  container-type: inline-size;
+  margin-top: var(--space-5);
+}
+.task-composer-title {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
 }
-.task-form > .field + .field-label {
-  margin-top: var(--space-4);
+.task-composer-title > .field {
+  flex: 1;
+  font-weight: var(--weight-semibold);
 }
-.task-form > .project-field:first-child {
-  margin: 0 0 var(--space-4);
+.task-composer-title > .button-link {
+  max-width: 40%;
+}
+.task-composer-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-6);
+  margin-top: var(--space-6);
+}
+.task-composer-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  border-block-start: var(--border-width) solid var(--color-border);
+  padding-block-start: var(--space-6);
+}
+.task-composer-details > .project-field,
+.task-composer-details > .workflow-choice {
+  margin: 0;
+}
+.task-composer-details .project-picker-actions,
+.task-composer-details .project-input-row,
+.task-composer-details .project-default-hint {
+  flex-wrap: wrap;
+}
+.task-composer-form > .dialog-actions {
+  border-block-start: var(--border-width) solid var(--color-border);
+  padding-block-start: var(--space-4);
+}
+@container (min-width: 48rem) {
+  .task-composer-title {
+    max-inline-size: 50%;
+  }
+  .task-composer-body {
+    grid-template-columns: minmax(0, 2fr) minmax(19rem, 1fr);
+  }
+  .task-composer-description textarea {
+    min-height: 16rem;
+  }
+  .task-composer-details {
+    border-block-start: 0;
+    padding-block-start: 0;
+    border-inline-start: var(--border-width) solid var(--color-border);
+    padding-inline-start: var(--space-6);
+  }
 }
 .task-workspace-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   gap: var(--space-2);
-  margin-bottom: var(--space-4);
 }
 .task-workspace-fields .field {
   width: 100%;
@@ -547,13 +599,6 @@ main {
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: var(--space-6);
-}
-.composer-footnote {
-  margin: var(--space-5) 0 0;
-  padding-top: var(--space-4);
-  border-top: var(--border-width) solid var(--color-border);
-  color: var(--color-text-muted);
-  font-size: var(--text-meta);
 }
 .form-error {
   margin: var(--space-3) 0 0;
