@@ -56,12 +56,12 @@
   color: var(--color-text);
   background: var(--color-surface-active);
 }
-.nav-link[aria-current='page'] {
+.nav-link:is([aria-current='page'], [aria-current='location']) {
   border-color: var(--color-primary);
   color: var(--color-text);
   background: var(--color-surface-active);
 }
-.nav-link[aria-current='page'] svg {
+.nav-link:is([aria-current='page'], [aria-current='location']) svg {
   color: var(--color-primary);
 }
 .app-content {
@@ -308,32 +308,32 @@ main {
 }
 .task-card h3 {
   margin: 0;
-  font-size: var(--text-body);
+  font-size: var(--text-brand);
   font-weight: var(--weight-semibold);
-  line-height: var(--leading-body);
+  line-height: var(--leading-title);
 }
 .task-card-heading {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  gap: var(--space-1);
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
-.task-card-summary {
-  flex: 1;
-  min-width: 0;
+.task-project {
+  margin: var(--space-0-5) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-meta);
 }
-.task-card-summary .task-project {
-  flex-wrap: nowrap;
-  align-items: flex-start;
-  margin-bottom: 0;
+.task-card-title-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
 }
-.task-project-name {
-  min-width: 0;
-}
-.task-collapse-button {
-  margin-top: calc(-1 * var(--space-2));
-  margin-left: calc(-1 * var(--space-2));
-  margin-bottom: calc(-1 * var(--space-2));
+.task-card-details {
+  margin-top: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
 }
 .task-collapse-button svg {
   width: 1rem;
@@ -869,20 +869,6 @@ main {
 .remove-project-button {
   color: var(--color-error);
 }
-.task-project {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 8px 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-meta);
-}
-.removed-project-label {
-  color: var(--color-text-muted);
-  font-size: var(--text-meta);
-}
-
 .app-footer {
   display: flex;
   justify-content: flex-end;
@@ -976,44 +962,17 @@ main {
 .state-interrupted {
   color: var(--color-error);
 }
-.workflow-dialog {
-  width: min(48.75rem, calc(100vw - 2 * var(--space-4)));
-}
-.workflow-dialog .field-label {
+.task-workspace .field-label {
   margin-top: var(--space-4);
 }
-.planning-dialog {
-  width: min(58rem, calc(100vw - 2 * var(--space-4)));
-  height: min(54rem, calc(100dvh - 2 * var(--space-4)));
-  padding: 0;
-  overflow: hidden;
-  background: var(--color-canvas);
-}
-.planning-dialog[open] {
-  display: flex;
-  flex-direction: column;
-}
-.planning-dialog > .dialog-heading {
-  flex-shrink: 0;
-  align-items: center;
-  padding: var(--space-4) var(--space-5);
-  border-bottom: 1px solid var(--color-border);
-}
-.planning-dialog .dialog-heading > div {
-  flex: 1;
-  min-width: 0;
-}
-.planning-dialog .workflow-header-hint {
+.workspace-heading .workflow-header-hint {
   margin: var(--space-1) 0 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.planning-dialog .close-dialog-button {
-  margin: 0;
-}
-.planning-dialog #workflow-heading {
-  margin-top: var(--space-1);
+.workspace-heading h1 {
+  margin: var(--space-1) 0 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1033,14 +992,14 @@ main {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.planning-dialog > .task-routing-editor,
-.planning-dialog > .feedback {
+.task-workspace > .task-routing-editor,
+.task-workspace > .feedback {
   flex-shrink: 0;
   margin: var(--space-3) var(--space-5);
   max-height: 35dvh;
   overflow: auto;
 }
-.planning-dialog > [role='status'] {
+.task-workspace > [role='status'] {
   margin: var(--space-5);
 }
 .planning-conversation {
@@ -1253,10 +1212,10 @@ main {
   margin: var(--space-1) 0 0;
   line-height: 1.5;
 }
-.planning-dialog .planning-diagnostics details {
+.task-workspace .planning-diagnostics details {
   margin: 0;
 }
-.planning-dialog .planning-diagnostics summary {
+.task-workspace .planning-diagnostics summary {
   display: flex;
   align-items: center;
   color: var(--color-text-muted);
@@ -1407,23 +1366,12 @@ main {
   text-align: left;
 }
 @media (max-width: 47.5rem) {
-  .task-dialog.planning-dialog {
-    padding: 0;
-  }
   .planning-messages,
   .planning-footer {
     padding-inline: var(--space-4);
   }
 }
 @media (max-width: 30rem) {
-  .planning-dialog {
-    width: calc(100vw - var(--space-4));
-    height: calc(100dvh - var(--space-4));
-    max-height: calc(100dvh - var(--space-4));
-  }
-  .planning-dialog > .dialog-heading {
-    padding: var(--space-3) var(--space-4);
-  }
   .planning-composer-hint {
     font-size: 0.6875rem;
   }
@@ -1446,11 +1394,11 @@ main {
 .run-log {
   font-family: var(--font-mono);
 }
-.workflow-dialog details {
+.task-workspace details {
   margin: 16px 0;
   font-size: var(--text-compact);
 }
-.workflow-dialog summary {
+.task-workspace summary {
   cursor: pointer;
   color: var(--color-text);
   min-height: var(--control-size);

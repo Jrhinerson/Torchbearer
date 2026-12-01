@@ -1,13 +1,16 @@
 import { expect, test as base } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 const test = base.extend<{ projectFolder: string }>({
   projectFolder: async ({ browserName }, provideFolder) => {
     const directory = await mkdtemp(
-      path.join(tmpdir(), `torchbearer-project-${browserName}-`),
+      path.join(
+        await realpath(tmpdir()),
+        `torchbearer-project-${browserName}-`,
+      ),
     )
     await mkdir(path.join(directory, 'child'))
     try {
@@ -53,6 +56,8 @@ async function addLocal(dialog: Locator, folder: string, name: string) {
 }
 
 async function browseFrom(page: Page, home: string) {
+  // Give the initial folder requests an established CSRF cookie.
+  expect((await page.request.get('/api/v1/csrf/')).ok()).toBe(true)
   await page.route('**/api/v1/projects/folders/', async (route) => {
     const destination = route.request().postDataJSON().path ?? home
     const response = await route.fetch({ postData: { path: destination } })
@@ -639,6 +644,8 @@ test('adds from the sidebar and scopes the board with saved defaults', async ({
   await expect(
     page.getByRole('heading', { name: 'Scoped project', exact: true }),
   ).toBeVisible()
+  const scopedBoard = page.url()
+  await projects.getByRole('button', { name: 'Projects', exact: true }).click()
   await projects.getByLabel('Actions for Scoped project').click()
   await projects
     .getByRole('button', { name: 'Project settings', exact: true })
@@ -659,11 +666,18 @@ test('adds from the sidebar and scopes the board with saved defaults', async ({
   await expect(
     page.getByRole('article', { name: 'Project-scoped task', exact: true }),
   ).toBeVisible()
-  await projects.getByRole('link', { name: 'No project', exact: true }).click()
-  await expect(
-    page.getByRole('article', { name: 'Project-scoped task', exact: true }),
-  ).toHaveCount(0)
+  const otherProjectTask = page.getByRole('article', {
+    name: 'Existing task needs routing',
+    exact: true,
+  })
+  await expect(otherProjectTask).toHaveCount(0)
+  await projects
+    .getByRole('link', { name: 'All projects', exact: true })
+    .click()
+  await expect(page).toHaveURL('/')
+  await expect(otherProjectTask).toBeVisible()
   await page.goBack()
+  await expect(page).toHaveURL(scopedBoard)
   await expect(
     page.getByRole('article', { name: 'Project-scoped task', exact: true }),
   ).toBeVisible()

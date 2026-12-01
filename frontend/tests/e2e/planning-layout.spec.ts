@@ -169,7 +169,7 @@ async function openPlanning(
   await page
     .getByRole('button', { name: `Open ${task.title}`, exact: true })
     .click()
-  const workspace = page.getByRole('dialog', { name: task.title, exact: true })
+  const workspace = page.getByRole('region', { name: task.title, exact: true })
   await workspace.getByRole('tab', { name: 'Workspace', exact: true }).click()
   return workspace
 }
@@ -188,8 +188,8 @@ test('copies original message Markdown and code, with accessible failure feedbac
       },
     })
   })
-  const dialog = await openPlanning(page, 'dark')
-  const reply = dialog.locator('.workflow-run')
+  const workspace = await openPlanning(page, 'dark')
+  const reply = workspace.locator('.workflow-run')
   const copyMessage = reply.getByRole('button', {
     name: 'Copy message',
     exact: true,
@@ -222,7 +222,7 @@ test('copies original message Markdown and code, with accessible failure feedbac
   await page.evaluate(() => {
     delete document.documentElement.dataset.failCopy
   })
-  const copyPrompt = dialog
+  const copyPrompt = workspace
     .locator('.planning-message-user')
     .getByRole('button', { name: 'Copy message' })
   await copyPrompt.focus()
@@ -237,13 +237,13 @@ test('preserves the reading position across replies and follows new content afte
   page,
 }) => {
   let extra = ''
-  const dialog = await openPlanning(page, 'dark', 'plan', false, () => extra)
-  const thread = dialog.getByRole('list', { name: 'Planning conversation' })
+  const workspace = await openPlanning(page, 'dark', 'plan', false, () => extra)
+  const thread = workspace.getByRole('list', { name: 'Planning conversation' })
   await thread.evaluate((element) => {
     element.scrollTop = 120
   })
   await expect(
-    dialog.getByRole('button', { name: 'Jump to latest' }),
+    workspace.getByRole('button', { name: 'Jump to latest' }),
   ).toBeVisible()
   const position = await thread.evaluate((element) => element.scrollTop)
   extra = '\n\n## Added context\n\n' + 'A new detail for review.\n\n'.repeat(20)
@@ -253,7 +253,7 @@ test('preserves the reading position across replies and follows new content afte
   await expect
     .poll(() => thread.evaluate((element) => element.scrollTop))
     .toBe(position)
-  await dialog.getByRole('button', { name: 'Jump to latest' }).click()
+  await workspace.getByRole('button', { name: 'Jump to latest' }).click()
   extra +=
     '\n\n## Latest context\n\n' + 'Keep following the reply.\n\n'.repeat(10)
   await expect(
@@ -287,18 +287,39 @@ for (const status of ['backlog', 'retro']) {
       page,
     }) => {
       await page.setViewportSize({ width, height: 850 })
-      const dialog = await openPlanning(
+      const workspace = await openPlanning(
         page,
         width === 320 ? 'light' : 'dark',
         status,
         status === 'retro',
       )
       if (width === 320) {
+        const navigation = page.getByRole('navigation', {
+          name: 'Main navigation',
+        })
+        await expect(navigation).toBeVisible()
+        const navBounds = (await navigation.boundingBox())!
+        const workspaceBounds = (await workspace.boundingBox())!
+        expect(navBounds.y + navBounds.height).toBeLessThanOrEqual(
+          workspaceBounds.y,
+        )
+        const projects = page.getByRole('navigation', { name: 'Projects' })
+        const toggle = page.getByRole('button', {
+          name: 'Projects',
+          exact: true,
+        })
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+        const allProjects = projects.getByRole('link', { name: 'All projects' })
+        await expect(allProjects).toBeHidden()
+        await toggle.click()
+        await expect(allProjects).toBeVisible()
+        await toggle.click()
+        await expect(allProjects).toBeHidden()
         expect(
-          (await dialog.locator('.dialog-heading').boundingBox())!.height,
+          (await workspace.locator('.workspace-heading').boundingBox())!.height,
         ).toBeLessThan(160)
         expect(
-          (await dialog
+          (await workspace
             .getByRole('tablist', { name: 'Task views' })
             .boundingBox())!.height,
         ).toBeLessThan(80)
@@ -307,11 +328,11 @@ for (const status of ['backlog', 'retro']) {
         status === 'backlog'
           ? 'Refinement answers or instructions'
           : 'Retrospective focus or feedback'
-      await expect(dialog.getByLabel(label)).toBeInViewport()
+      await expect(workspace.getByLabel(label)).toBeInViewport()
       await expect(
-        dialog.locator('.planning-composer .task-agent-logo'),
+        workspace.locator('.planning-composer .task-agent-logo'),
       ).toHaveAttribute('data-agent', 'codex')
-      const reply = dialog.locator('.workflow-run').last()
+      const reply = workspace.locator('.workflow-run').last()
       await expect(reply.locator('.workflow-run-meta')).toContainText(
         status === 'backlog' ? 'Refinement' : 'Retrospective',
       )
@@ -325,9 +346,9 @@ for (const status of ['backlog', 'retro']) {
         'datetime',
         timestamp,
       )
-      await expect(dialog.getByLabel(label)).toBeInViewport()
+      await expect(workspace.getByLabel(label)).toBeInViewport()
       expect(
-        await dialog.evaluate(
+        await workspace.evaluate(
           (element) => element.scrollWidth > element.clientWidth,
         ),
       ).toBe(false)
@@ -351,10 +372,12 @@ for (const width of [1280, 390, 320]) {
         if (request.url().includes('example.com/pixel'))
           imageRequests.push(request.url())
       })
-      const dialog = await openPlanning(page, theme)
-      const thread = dialog.getByRole('list', { name: 'Planning conversation' })
-      const message = dialog.getByLabel('Message your planning agent')
-      const send = dialog.getByRole('button', {
+      const workspace = await openPlanning(page, theme)
+      const thread = workspace.getByRole('list', {
+        name: 'Planning conversation',
+      })
+      const message = workspace.getByLabel('Message your planning agent')
+      const send = workspace.getByRole('button', {
         name: 'Send message',
         exact: true,
       })
@@ -380,7 +403,7 @@ for (const width of [1280, 390, 320]) {
           .locator('script, img, a[href^="javascript:"]'),
       ).toHaveCount(0)
       expect(imageRequests).toEqual([])
-      const initialComposer = await dialog
+      const initialComposer = await workspace
         .locator('.planning-composer')
         .boundingBox()
       expect(initialComposer).not.toBeNull()
@@ -388,15 +411,15 @@ for (const width of [1280, 390, 320]) {
         element.scrollTop = 0
       })
       await expect(
-        dialog.getByRole('button', { name: 'Jump to latest' }),
+        workspace.getByRole('button', { name: 'Jump to latest' }),
       ).toBeVisible()
-      const scrolledComposer = await dialog
+      const scrolledComposer = await workspace
         .locator('.planning-composer')
         .boundingBox()
       expect(Math.abs(scrolledComposer!.y - initialComposer!.y)).toBeLessThan(2)
-      await dialog.getByRole('button', { name: 'Jump to latest' }).click()
+      await workspace.getByRole('button', { name: 'Jump to latest' }).click()
       await expect(
-        dialog.getByRole('button', { name: 'Jump to latest' }),
+        workspace.getByRole('button', { name: 'Jump to latest' }),
       ).toHaveCount(0)
       const initialHeight = await message.evaluate(
         (element) => element.clientHeight,
@@ -419,11 +442,11 @@ for (const width of [1280, 390, 320]) {
         .poll(() => message.evaluate((element) => element.clientHeight))
         .toBe(initialHeight)
       await expect(send).toBeEnabled()
-      const bounds = await dialog.boundingBox()
+      const bounds = await workspace.boundingBox()
       expect(bounds!.x).toBeGreaterThanOrEqual(0)
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
       expect(
-        await dialog.evaluate(
+        await workspace.evaluate(
           (element) => element.scrollWidth > element.clientWidth,
         ),
       ).toBe(false)
@@ -442,7 +465,7 @@ for (const width of [1280, 390, 320]) {
           .toBeGreaterThan(wideHeight)
         await expect(send).toBeInViewport()
       }
-      await dialog.getByRole('button', { name: 'Close task review' }).click()
+      await workspace.getByRole('button', { name: 'Back to Board' }).click()
       await expect(
         page.getByRole('button', { name: `Open ${task.title}`, exact: true }),
       ).toBeFocused()
@@ -471,23 +494,25 @@ for (const stage of reviewStages) {
       page,
     }) => {
       await page.setViewportSize({ width, height: 850 })
-      const dialog = await openPlanning(
+      const workspace = await openPlanning(
         page,
         width === 320 ? 'light' : 'dark',
         stage.status,
       )
-      const thread = dialog.getByRole('list', { name: 'Task conversation' })
-      const composer = dialog.locator('.planning-composer')
-      await expect(dialog.locator('.workflow-run')).toHaveCount(stage.count)
-      await expect(dialog.locator('[data-current-run="true"]')).toContainText(
+      const thread = workspace.getByRole('list', { name: 'Task conversation' })
+      const composer = workspace.locator('.planning-composer')
+      await expect(workspace.locator('.workflow-run')).toHaveCount(stage.count)
+      await expect(
+        workspace.locator('[data-current-run="true"]'),
+      ).toContainText(
         `${stage.status === 'final_approval' ? 'code_review' : stage.status} result`,
       )
       await expect(
-        dialog.getByRole('button', { name: stage.approve, exact: true }),
+        workspace.getByRole('button', { name: stage.approve, exact: true }),
       ).toBeEnabled()
       await expect(composer).toBeInViewport()
       if (width === 1280 && stage.status === 'integrate') {
-        const evidence = dialog.locator('.inspector-evidence')
+        const evidence = workspace.locator('.inspector-evidence')
         await expect(evidence).not.toHaveAttribute('open', '')
         await evidence.getByText('Evidence', { exact: true }).click()
         await expect(evidence.locator('.evidence-list code')).toHaveText(
@@ -509,39 +534,44 @@ for (const stage of reviewStages) {
         element.scrollTop = 0
       })
       await expect(
-        dialog.getByRole('button', { name: 'Jump to latest' }),
+        workspace.getByRole('button', { name: 'Jump to latest' }),
       ).toBeVisible()
       const after = await composer.boundingBox()
       expect(Math.abs(before!.y - after!.y)).toBeLessThan(2)
-      await dialog.getByRole('button', { name: 'Jump to latest' }).click()
-      await dialog.getByRole('tab', { name: 'Changes', exact: true }).click()
+      await workspace.getByRole('button', { name: 'Jump to latest' }).click()
+      await workspace.getByRole('tab', { name: 'Changes', exact: true }).click()
       await expect(
-        dialog.getByText('+Reviewed change', { exact: true }),
+        workspace.getByText('+Reviewed change', { exact: true }),
       ).toBeVisible()
-      await dialog.getByRole('tab', { name: 'Workspace', exact: true }).click()
-      await expect(dialog.getByLabel('Run history')).toHaveCount(0)
-      await dialog
+      await workspace
+        .getByRole('tab', { name: 'Workspace', exact: true })
+        .click()
+      await expect(workspace.getByLabel('Run history')).toHaveCount(0)
+      await workspace
         .getByLabel('Revision or rework instructions')
         .fill('Please refine this result.')
       if (stage.status === 'final_approval') {
         await expect(
-          dialog.getByRole('button', {
+          workspace.getByRole('button', {
             name: 'Send back to Integrate',
             exact: true,
           }),
         ).toBeEnabled()
         await expect(
-          dialog.getByText('Sending returns the task to Integrate', {
+          workspace.getByText('Sending returns the task to Integrate', {
             exact: false,
           }),
         ).toBeVisible()
       } else {
         await expect(
-          dialog.getByRole('button', { name: 'Request revision', exact: true }),
+          workspace.getByRole('button', {
+            name: 'Request revision',
+            exact: true,
+          }),
         ).toBeEnabled()
-        await dialog.getByLabel('Message action').selectOption('send_back')
+        await workspace.getByLabel('Message action').selectOption('send_back')
         await expect(
-          dialog.getByRole('button', {
+          workspace.getByRole('button', {
             name:
               stage.status === 'integrate'
                 ? 'Send back to Plan'
@@ -552,11 +582,11 @@ for (const stage of reviewStages) {
       }
       await expect(composer).toBeInViewport()
       expect(
-        await dialog.evaluate(
+        await workspace.evaluate(
           (element) => element.scrollWidth > element.clientWidth,
         ),
       ).toBe(false)
-      const bounds = await dialog.boundingBox()
+      const bounds = await workspace.boundingBox()
       expect(bounds!.x).toBeGreaterThanOrEqual(0)
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
     })
@@ -568,17 +598,17 @@ for (const width of [1280, 320]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 850 })
-    const dialog = await openPlanning(page, 'dark', 'final_approval', true)
-    await expect(dialog.locator('.workflow-run')).toHaveCount(3)
-    await expect(dialog.locator('.workflow-completed')).toBeVisible()
-    await expect(dialog.getByRole('textbox')).toHaveCount(0)
+    const workspace = await openPlanning(page, 'dark', 'final_approval', true)
+    await expect(workspace.locator('.workflow-run')).toHaveCount(3)
+    await expect(workspace.locator('.workflow-completed')).toBeVisible()
+    await expect(workspace.getByRole('textbox')).toHaveCount(0)
     await expect(
-      dialog.getByRole('button', { name: 'Give final approval' }),
+      workspace.getByRole('button', { name: 'Give final approval' }),
     ).toHaveCount(0)
     await expect(
-      dialog.getByRole('button', { name: 'Request revision' }),
+      workspace.getByRole('button', { name: 'Request revision' }),
     ).toHaveCount(0)
-    await dialog.getByRole('button', { name: 'Close task review' }).click()
+    await workspace.getByRole('button', { name: 'Back to Board' }).click()
     await expect(
       page.getByRole('button', { name: `Open ${task.title}`, exact: true }),
     ).toBeFocused()

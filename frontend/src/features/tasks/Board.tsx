@@ -16,11 +16,8 @@ import { WorkflowChoice } from './WorkflowChoice'
 import { RoutingFields } from './TaskRouting'
 import { TaskAgent } from './TaskAgent'
 import { taskCardStatus } from './taskCardStatus'
-import {
-  CardWorkflow,
-  TaskSettingsDialog,
-  WorkflowDialog,
-} from './TaskWorkflow'
+import { CardWorkflow, TaskSettingsDialog } from './TaskWorkflow'
+import { workspaceUrl } from './workspaceUrl'
 import CloneStatus from '../projects/CloneStatus'
 import ProjectPicker from '../projects/ProjectPicker'
 import GitHubIssuePicker from './GitHubIssuePicker'
@@ -68,12 +65,22 @@ function githubIssueUrl(repository: string, number: number) {
   return `https://github.com/${path}/issues/${number}`
 }
 
+function opensTaskSettings(task: Task, readOnly?: boolean) {
+  return task.status === 'backlog' && !task.latest_run && !readOnly
+}
+
 export default function Board({
   scope,
   view,
+  expandedTasks,
+  onToggleTask,
+  returningTaskId,
 }: {
   scope: string
   view: 'board' | 'activity'
+  expandedTasks: Set<string>
+  onToggleTask: (id: string) => void
+  returningTaskId?: string
 }) {
   const {
     projects,
@@ -116,15 +123,12 @@ export default function Board({
   const publishSummary = useContext(OperationsSummaryContext)
   const [overview, setOverview] = useState<OperationsOverview | null>(null)
   const [tasks, setTasks] = useState<Task[]>([])
-  const [expandedTasks, setExpandedTasks] = useState<Set<string>>(
-    () => new Set(),
-  )
+  const restoreTaskFocus = useRef(returningTaskId)
   const [routing, setRouting] = useState<Routing | null>(null)
   const [repositories, setRepositories] = useState<Repository[]>([])
   const selectionTrigger = useRef<HTMLElement | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedFallback, setSelectedFallback] = useState<Task | null>(null)
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   const [syncError, setSyncError] = useState('')
   const mutation = useRef(0)
   const [loading, setLoading] = useState(true)
@@ -154,6 +158,10 @@ export default function Board({
   const selectedTask =
     tasks.find((task) => task.id === selectedId) ??
     (selectedFallback?.id === selectedId ? selectedFallback : undefined)
+  const settingsTask =
+    selectedTask && opensTaskSettings(selectedTask, overview?.read_only)
+      ? selectedTask
+      : undefined
   const formBusy = saving || projectBusy
   const branches =
     branchLookup?.projectId === projectId ? branchLookup?.info : undefined
@@ -193,13 +201,16 @@ export default function Board({
     [selectedId],
   )
 
-  function selectTask(task: Task, runId: string | null = null) {
+  function selectTask(task: Task) {
+    if (!opensTaskSettings(task, overview?.read_only)) {
+      navigateTo(workspaceUrl(task.id, scope))
+      return
+    }
     selectionTrigger.current =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null
     setSelectedFallback(task)
-    setSelectedRunId(runId)
     setSelectedId(task.id)
   }
 
@@ -215,15 +226,6 @@ export default function Board({
             `.task-title-button[data-task-id="${id}"]`,
           )
           ?.focus()
-    })
-  }
-
-  function toggleTask(id: string) {
-    setExpandedTasks((current) => {
-      const next = new Set(current)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
     })
   }
 
@@ -288,6 +290,25 @@ export default function Board({
       clearTimeout(timer)
     }
   }, [reload, publishSummary, scope, knownScope])
+
+  useEffect(() => {
+    if (selectedTask && !settingsTask)
+      navigateTo(workspaceUrl(selectedTask.id, scope))
+  }, [selectedTask, settingsTask, scope])
+
+  useEffect(() => {
+    const id = restoreTaskFocus.current
+    if (!id || !currentScope || view !== 'board') return
+    restoreTaskFocus.current = undefined
+    if (
+      document.activeElement === document.body ||
+      document.activeElement?.matches('main')
+    ) {
+      document
+        .querySelector<HTMLElement>(`.task-title-button[data-task-id="${id}"]`)
+        ?.focus()
+    }
+  }, [currentScope, view])
 
   useEffect(() => {
     if (!composerOpen || !projectId) return
@@ -573,13 +594,54 @@ export default function Board({
                             data-selected={selectedId === task.id}
                           >
                             <div className="task-card-heading">
+                              <p className="task-project">
+                                <span title={task.project?.path}>
+                                  {task.project?.name ??
+                                    (task.github_repository || 'No project')}
+                                  {task.project?.removed &&
+                                    ' · Removed project'}
+                                </span>
+                                {task.github_repository &&
+                                  task.github_issue_number && (
+                                    <>
+                                      {' '}
+                                      <a
+                                        className="task-issue-link"
+                                        href={githubIssueUrl(
+                                          task.github_repository,
+                                          task.github_issue_number,
+                                        )}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        aria-label={`GitHub #${task.github_issue_number}`}
+                                        title={task.github_repository}
+                                      >
+                                        #{task.github_issue_number}
+                                      </a>
+                                    </>
+                                  )}
+                              </p>
+                              <TaskAgent task={task} routing={routing} />
+                            </div>
+                            <div className="task-card-title-row">
+                              <h3>
+                                <button
+                                  type="button"
+                                  className="task-title-button"
+                                  data-task-id={task.id}
+                                  aria-label={`Open ${task.title}`}
+                                  onClick={() => selectTask(task)}
+                                >
+                                  {task.title}
+                                </button>
+                              </h3>
                               <button
                                 type="button"
                                 className="button button-quiet button-icon task-collapse-button"
                                 aria-label={`${expandedTasks.has(task.id) ? 'Collapse' : 'Expand'} ${task.title}`}
                                 aria-expanded={expandedTasks.has(task.id)}
                                 aria-controls={`task-details-${task.id}`}
-                                onClick={() => toggleTask(task.id)}
+                                onClick={() => onToggleTask(task.id)}
                               >
                                 <svg
                                   viewBox="0 0 16 16"
@@ -589,74 +651,27 @@ export default function Board({
                                   <path d="m4 6 4 4 4-4" />
                                 </svg>
                               </button>
-                              <div className="task-card-summary">
-                                <h3>
-                                  <button
-                                    type="button"
-                                    className="task-title-button"
-                                    data-task-id={task.id}
-                                    aria-label={`Open ${task.title}`}
-                                    onClick={() => selectTask(task)}
-                                  >
-                                    {task.title}
-                                  </button>
-                                </h3>
-                                {task.github_repository &&
-                                  task.github_issue_number && (
-                                    <a
-                                      className="task-issue-link"
-                                      href={githubIssueUrl(
-                                        task.github_repository,
-                                        task.github_issue_number,
-                                      )}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      title={task.github_repository}
-                                    >
-                                      GitHub #{task.github_issue_number}
-                                    </a>
-                                  )}
-                                {task.project ? (
-                                  <p
-                                    className="task-project"
-                                    title={task.project.path}
-                                  >
-                                    <span aria-hidden="true">▱</span>{' '}
-                                    <span className="task-project-name">
-                                      {task.project.name}
-                                      {task.project.removed && (
-                                        <span className="removed-project-label">
-                                          {' '}
-                                          Removed project
-                                        </span>
-                                      )}
-                                    </span>
-                                  </p>
-                                ) : (
-                                  <p className="task-project">No project</p>
-                                )}
-                              </div>
-                              <TaskAgent task={task} routing={routing} />
                             </div>
-                            <p className="task-workflow-label">
-                              {task.operations?.workflow_name ??
-                                'Engineering workflow'}
-                            </p>
-                            <p
-                              className="task-operation-state"
-                              data-group={task.operations?.group}
-                            >
-                              {task.operations?.stage_label && (
-                                <span>{task.operations.stage_label} · </span>
-                              )}
-                              {task.operations?.reason ??
-                                taskCardStatus(task).label}
-                            </p>
                             <TaskRoute task={task} />
                             <div
+                              className="task-card-details"
                               id={`task-details-${task.id}`}
                               hidden={!expandedTasks.has(task.id)}
                             >
+                              <p className="task-workflow-label">
+                                {task.operations?.workflow_name ??
+                                  'Engineering workflow'}
+                              </p>
+                              <p
+                                className="task-operation-state"
+                                data-group={task.operations?.group}
+                              >
+                                {task.operations?.stage_label && (
+                                  <span>{task.operations.stage_label} · </span>
+                                )}
+                                {task.operations?.reason ??
+                                  taskCardStatus(task).label}
+                              </p>
                               {task.description && (
                                 <p className="task-description">
                                   {task.description}
@@ -672,7 +687,7 @@ export default function Board({
                                   repositories={repositories}
                                   routing={routing}
                                   onTask={updateTask}
-                                  onReview={() => selectTask(task)}
+                                  onReview={selectTask}
                                 />
                               </fieldset>
                               <footer className="task-footer">
@@ -742,10 +757,9 @@ export default function Board({
             query=""
             project={scope}
             refreshToken={overview?.observed_at}
-            onSelect={(taskId, runId) => {
-              const task = tasks.find((entry) => entry.id === taskId)
-              if (task) selectTask(task, runId)
-            }}
+            onSelect={(taskId, runId) =>
+              navigateTo(workspaceUrl(taskId, scope, runId))
+            }
           />
         </div>
       )}
@@ -995,30 +1009,17 @@ export default function Board({
           </div>
         </form>
       </dialog>
-      {selectedTask?.status === 'backlog' &&
-      !selectedTask.latest_run &&
-      !overview?.read_only ? (
+      {settingsTask && (
         <TaskSettingsDialog
-          key={selectedTask.id}
-          task={selectedTask}
+          key={settingsTask.id}
+          task={settingsTask}
           repositories={repositories}
           routing={routing}
           onTask={updateTask}
           onAdded={repositoryAdded}
           onClose={closeTask}
         />
-      ) : selectedTask ? (
-        <WorkflowDialog
-          selectedRunId={selectedRunId}
-          onInspectRun={setSelectedRunId}
-          refreshToken={overview?.observed_at}
-          key={selectedTask.id}
-          task={selectedTask}
-          routing={routing}
-          onTask={updateTask}
-          onClose={closeTask}
-        />
-      ) : null}
+      )}
       <p className="sr-only" aria-live="polite">
         {announcement}
       </p>
