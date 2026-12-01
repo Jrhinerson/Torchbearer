@@ -1,7 +1,7 @@
 # Editable workflow DAGs
 
-First delivery implemented: the shared viewer/editor and Plan and execute DAG.
-The remaining 14 workflow maps stay queued for individual authoring after review.
+The shared viewer and editor and all 15 catalogue maps are implemented. The rollout
+below records the original first delivery and the individual map commits that followed.
 
 Add a **Workflow map** tab beside **Assignments** on `/workflows`. Display one
 selected workflow as a directed acyclic graph (DAG), with a description and the
@@ -210,7 +210,7 @@ The four cards are workflow practices, not replacements for the existing Kanban
 columns. Keep both approval points even though the first graph is otherwise linear.
 The screenshot cards show abbreviated requirements; the inspector supplies full copy.
 
-## Subsequent proposed commits: one reviewed DAG each
+## Subsequent commits: one DAG each
 
 Only begin the next item after reviewing and, if needed, editing the previous map.
 Each item depends on the shared implementation and uses its own frozen seed migration
@@ -218,7 +218,7 @@ and meaning-focused catalogue test. None needs task execution integration.
 
 7. `feat: map the spec-driven workflow`
 
-   **Frontend:** **No changes.**
+   **Frontend:** Update browser coverage to switch between the two authored maps.
 
    **Backend:** Define specification, interface-contract applicability, open questions,
    implementation slices, validation, and acceptance requirements for this DAG.
@@ -342,6 +342,14 @@ and meaning-focused catalogue test. None needs task execution integration.
 
     **Database:** Seed only `incident-response`; preserve saved assignments and existing maps.
 
+21. `test: verify the complete workflow map catalogue`
+
+    **Frontend:** Check the full mapping count and exercise the three branching workflows in Chromium.
+
+    **Backend:** **No changes.**
+
+    **Database:** **No changes.**
+
 Future migrations must only populate an unmapped workflow. Never overwrite a user's
 saved graph while adding another graph or updating catalogue defaults. Corrections to
 an already mapped definition need an explicit edit or an individually reviewed upgrade
@@ -401,9 +409,8 @@ requirements semantics, persistence, and revision conflict handling remain appli
 
 ## First delivery: implemented and verified
 
-The first six commits are implemented. Plan and execute is the only authored DAG;
-the remaining 14 definitions retain their assignments and unmapped state for the
-individual review sequence above. The map supports node requirements and applicability,
+The first six commits shipped Plan and execute as the initial authored DAG.
+The map supports node requirements and applicability,
 human approvals, outputs, transitions, graph/list views, one editable draft, saved
 positions, validation, revision conflicts, and unsaved-navigation protection.
 

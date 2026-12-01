@@ -4,7 +4,7 @@ from playwright.sync_api import Error
 from rest_framework import serializers
 from rest_framework.response import Response
 
-from .browser import HEIGHT, HOST, WIDTH, PreviewError
+from .browser import HOST, MAX_HEIGHT, MAX_WIDTH, MIN_VIEWPORT, PreviewError
 from .models import Task
 from .views import LocalView
 
@@ -14,8 +14,13 @@ class Address(serializers.Serializer):
 
 
 class Coordinates(serializers.Serializer):
-    x = serializers.IntegerField(min_value=0, max_value=WIDTH - 1)
-    y = serializers.IntegerField(min_value=0, max_value=HEIGHT - 1)
+    x = serializers.IntegerField(min_value=0, max_value=MAX_WIDTH - 1)
+    y = serializers.IntegerField(min_value=0, max_value=MAX_HEIGHT - 1)
+
+
+class Viewport(serializers.Serializer):
+    width = serializers.IntegerField(min_value=MIN_VIEWPORT, max_value=MAX_WIDTH)
+    height = serializers.IntegerField(min_value=MIN_VIEWPORT, max_value=MAX_HEIGHT)
 
 
 class Wheel(Coordinates):
@@ -36,8 +41,8 @@ class AnnotationPick(Coordinates):
     version = serializers.IntegerField(min_value=0)
     scroll_x = serializers.IntegerField()
     scroll_y = serializers.IntegerField()
-    right = serializers.IntegerField(min_value=1, max_value=WIDTH, required=False)
-    bottom = serializers.IntegerField(min_value=1, max_value=HEIGHT, required=False)
+    right = serializers.IntegerField(min_value=1, max_value=MAX_WIDTH, required=False)
+    bottom = serializers.IntegerField(min_value=1, max_value=MAX_HEIGHT, required=False)
 
     def validate(self, data):
         if data["kind"] == "region" and (
@@ -48,10 +53,12 @@ class AnnotationPick(Coordinates):
 
 
 ACTIONS = {
+    "resize": Viewport,
     "navigate": Address,
     "back": serializers.Serializer,
     "forward": serializers.Serializer,
     "reload": serializers.Serializer,
+    "move": Coordinates,
     "click": Coordinates,
     "wheel": Wheel,
     "key": Key,

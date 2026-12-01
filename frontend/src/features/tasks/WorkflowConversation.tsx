@@ -4,7 +4,7 @@ import type { Routing, Run, RunHistory, Stage, SupportStage, Task } from './api'
 import { PlanningMessage } from './PlanningMessage'
 import { MessageActions } from './MessageActions'
 import { AgentLogo } from './TaskAgent'
-import { annotationFeedback } from './browserApi'
+import { annotationFeedback, browserTargetLabel } from './browserApi'
 import type { BrowserAnnotation } from './browserApi'
 import {
   stageLabels,
@@ -382,10 +382,13 @@ export function WorkflowConversation({
                 >
                   {browserAnnotations.map((annotation) => (
                     <li key={annotation.id}>
-                      <span>
-                        {annotation.selector ?? 'Selected region'} ·{' '}
-                        {annotation.comment}
-                      </span>
+                      <div className="composer-browser-note">
+                        <span title={annotation.url}>
+                          {new URL(annotation.url).host} ·{' '}
+                          {browserTargetLabel(annotation)}
+                        </span>
+                        <span>{annotation.comment}</span>
+                      </div>
                       <button
                         className="button button-quiet"
                         type="button"
