@@ -3,13 +3,16 @@ import type { MouseEvent } from 'react'
 import { locationChanged, navigateTo } from '../lib/navigation'
 import { ProjectProvider } from '../features/projects/projectState'
 import ProjectSidebar from '../features/projects/ProjectSidebar'
+import { projectUrl } from '../features/projects/projectUrl'
 import { TaskDraftProvider } from '../features/tasks/taskDraft'
 import Board from '../features/tasks/Board'
+import { TaskWorkspacePage } from '../features/tasks/TaskWorkflow'
+import { workspacePath } from '../features/tasks/workspaceUrl'
 import WorkflowsPage from '../features/workflows/WorkflowsPage'
 import SettingsPage from '../features/settings/SettingsPage'
 import { AgentActivity } from '../features/tasks/OperationsContext'
 import { OperationsSummaryContext } from '../features/tasks/operationsSummary'
-import type { OperationsOverview } from '../features/tasks/api'
+import { getOperations, type OperationsOverview } from '../features/tasks/api'
 
 const pages = [
   {
@@ -55,34 +58,86 @@ export default function App() {
 
 function AppShell() {
   const [summary, setSummary] = useState<OperationsOverview | null>(null)
-  const [location, setLocation] = useState(() => new URL(window.location.href))
+  const [{ location, previousPath }, setLocation] = useState(() => ({
+    location: new URL(window.location.href),
+    previousPath: window.location.pathname,
+  }))
+  const [expandedTasks, setExpandedTasks] = useState<Set<string>>(
+    () => new Set(),
+  )
   const pathname = location.pathname
   const project = location.searchParams.get('project') ?? ''
   const view =
     location.searchParams.get('view') === 'activity' ? 'activity' : 'board'
   const main = useRef<HTMLElement>(null)
-  const previousPath = useRef(pathname)
   const page = pages.find(
     (item) => item.href === (pathname.replace(/\/+$/, '') || '/'),
   )
   const Page = page?.Component
+  const workspaceId = workspacePath.exec(pathname)?.[1]
+  const inWorkspace = Boolean(workspaceId)
+  const inOperations = Page === Board || inWorkspace
+  const selectedRunId = location.searchParams.get('run')
+  const pageLabel = workspaceId
+    ? 'Task workspace'
+    : (page?.label ?? 'Page not found')
+  const pageKind = workspaceId
+    ? 'workspace'
+    : Page === Board
+      ? 'operations'
+      : undefined
+  const returningTaskId = workspacePath.exec(previousPath)?.[1]
 
   useEffect(() => {
     function handlePopState() {
-      setLocation(new URL(window.location.href))
+      const next = new URL(window.location.href)
+      setLocation(({ location }) => ({
+        location: next,
+        previousPath: location.pathname,
+      }))
     }
     window.addEventListener(locationChanged, handlePopState)
     return () => window.removeEventListener(locationChanged, handlePopState)
   }, [])
 
   useEffect(() => {
-    document.title = `${page?.label ?? 'Page not found'} | Torchbearer`
-    if (previousPath.current !== pathname) {
+    document.title = `${pageLabel} | Torchbearer`
+    if (previousPath !== pathname) {
       main.current?.focus()
       window.scrollTo(0, 0)
-      previousPath.current = pathname
     }
-  }, [pathname, page])
+  }, [pathname, previousPath, pageLabel])
+
+  useEffect(() => {
+    if (!inWorkspace) return
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function refreshSummary() {
+      try {
+        const updated = await getOperations(controller.signal, '', project)
+        if (!controller.signal.aborted) setSummary(updated)
+      } catch {
+        // Keep the sidebar's last known activity during a temporary failure.
+      } finally {
+        if (!controller.signal.aborted)
+          timer = setTimeout(() => void refreshSummary(), 2000)
+      }
+    }
+    void refreshSummary()
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [inWorkspace, project])
+
+  function toggleTask(id: string) {
+    setExpandedTasks((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
   function navigate(event: MouseEvent<HTMLAnchorElement>) {
     if (
@@ -103,10 +158,7 @@ function AppShell() {
 
   return (
     <OperationsSummaryContext.Provider value={setSummary}>
-      <div
-        className="app-shell"
-        data-page={page?.href === '/' ? 'operations' : undefined}
-      >
+      <div className="app-shell" data-page={pageKind}>
         <header className="app-header">
           <a
             href="/"
@@ -125,7 +177,7 @@ function AppShell() {
         </header>
         <div
           className="app-layout"
-          data-page={page?.href === '/' ? 'operations' : undefined}
+          data-page={inOperations ? 'operations' : undefined}
         >
           <aside className="app-sidebar">
             <nav className="app-nav" aria-label="Main navigation">
@@ -134,7 +186,13 @@ function AppShell() {
                   key={item.href}
                   href={item.href}
                   className="nav-link"
-                  aria-current={page === item ? 'page' : undefined}
+                  aria-current={
+                    page === item
+                      ? 'page'
+                      : inWorkspace && item.Component === Board
+                        ? 'location'
+                        : undefined
+                  }
                   onClick={navigate}
                 >
                   <svg
@@ -154,19 +212,28 @@ function AppShell() {
               ))}
             </nav>
             <ProjectSidebar
-              scope={page?.href === '/' ? project : 'settings'}
+              scope={inOperations ? project : 'settings'}
               summary={summary}
             />
-            {page?.href === '/' && <AgentActivity summary={summary} />}
+            {inOperations && <AgentActivity summary={summary} />}
           </aside>
           <div className="app-content">
-            <main
-              ref={main}
-              tabIndex={-1}
-              aria-label={page?.label ?? 'Page not found'}
-            >
-              {Page === Board ? (
-                <Board scope={project} view={view} />
+            <main ref={main} tabIndex={-1} aria-label={pageLabel}>
+              {workspaceId ? (
+                <TaskWorkspacePage
+                  key={`${workspaceId}:${selectedRunId ?? ''}`}
+                  taskId={workspaceId}
+                  boardUrl={projectUrl(project)}
+                  selectedRunId={selectedRunId}
+                />
+              ) : Page === Board ? (
+                <Board
+                  scope={project}
+                  view={view}
+                  expandedTasks={expandedTasks}
+                  onToggleTask={toggleTask}
+                  returningTaskId={returningTaskId}
+                />
               ) : Page === SettingsPage ? (
                 <SettingsPage projectId={project} />
               ) : Page ? (
