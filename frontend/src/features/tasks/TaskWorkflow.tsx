@@ -776,6 +776,26 @@ export function TaskWorkspacePage({
                       : '')
                 }
                 onMessage={(action, message) => act(action, message)}
+                onSettings={async (stage, settings) => {
+                  if (acting.current)
+                    throw new Error('Wait for the current update.')
+                  acting.current = true
+                  setBusy(true)
+                  try {
+                    onTask(
+                      await updateTaskSettings(task, {
+                        chat_stage: stage,
+                        chat_settings: settings,
+                      }),
+                    )
+                  } catch (cause) {
+                    setReload((value) => value + 1)
+                    throw cause
+                  } finally {
+                    acting.current = false
+                    setBusy(false)
+                  }
+                }}
                 onRetry={() =>
                   void act(
                     run?.stage === 'refine' || run?.stage === 'retro'

@@ -4,6 +4,9 @@ import type { Routing, Run, RunHistory, Stage, SupportStage, Task } from './api'
 import { PlanningMessage } from './PlanningMessage'
 import { MessageActions } from './MessageActions'
 import { AgentLogo } from './TaskAgent'
+import { ChatSettings } from './ChatSettings'
+import { thinkingLabel } from './api'
+import type { ChatSettings as Settings } from './api'
 import { annotationFeedback, browserTargetLabel } from './browserApi'
 import type { BrowserAnnotation } from './browserApi'
 import {
@@ -32,6 +35,7 @@ export function WorkflowConversation({
   onStop,
   onApprove,
   onRetrospective,
+  onSettings,
   showApproval = true,
   focusRequest = 0,
   browserAnnotations,
@@ -57,6 +61,7 @@ export function WorkflowConversation({
   onStop: () => void
   onApprove: () => void
   onRetrospective: () => void
+  onSettings: (stage: Stage | SupportStage, settings: Settings) => Promise<void>
 }) {
   const planning = task.status === 'plan'
   const completed = Boolean(task.completed_at)
@@ -530,6 +535,14 @@ export function WorkflowConversation({
                   </button>
                 )}
               </div>
+              <ChatSettings
+                key={target}
+                task={task}
+                stage={target}
+                routing={routing}
+                disabled={busy || active}
+                onSave={onSettings}
+              />
             </form>
             <p id="workflow-message-help" className="planning-composer-hint">
               {unavailable
@@ -595,6 +608,21 @@ function ConversationTurn({
           <p className="workflow-run-meta">
             <AgentLogo agent={run.agent} />
             <span>{agentLabel(run.agent, routing)}</span>
+            {run.execution_settings && (
+              <span
+                className="chat-setting-muted"
+                title="Settings captured when this run was queued"
+              >
+                {run.execution_settings.model || 'Provider default'}
+                {' · ' +
+                  thinkingLabel(run.execution_settings.thinking ?? 'default')}
+                {run.execution_settings.speed &&
+                  run.execution_settings.speed !== 'default' &&
+                  ' · ' + run.execution_settings.speed}
+                {' · ' +
+                  (run.execution_settings.effective_sandbox ?? 'Stage default')}
+              </span>
+            )}
             <span className="workflow-run-stage">
               {stageLabels[run.stage]} · Run {run.sequence}
             </span>

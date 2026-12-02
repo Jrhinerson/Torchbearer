@@ -13,6 +13,18 @@ export interface AgentModel {
   thinking_levels: string[]
   speeds: string[]
 }
+export const thinkingLabel = (level: string) =>
+  ({
+    default: 'Default',
+    off: 'Off',
+    minimal: 'Minimal',
+    low: 'Low',
+    medium: 'Medium',
+    high: 'High',
+    xhigh: 'Extra High',
+    max: 'Max',
+    ultra: 'Ultra',
+  })[level] ?? level
 export interface ChatSettings {
   agent?: Agent
   model?: string

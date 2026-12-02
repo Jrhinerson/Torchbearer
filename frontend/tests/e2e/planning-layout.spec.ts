@@ -120,14 +120,32 @@ async function openPlanning(
           : [],
     },
   }))
-  const currentTask = {
+  let currentTask = {
     ...task,
     status: status === 'retro' ? 'final_approval' : status,
     latest_run: attempts.at(-1),
     completed_at: completed ? timestamp : null,
     workspace_path: 'C:/fixtures/task-workspace',
     branch: 'torchbearer/task',
+    chat_settings: {} as Record<string, Record<string, string>>,
   }
+  await page.route(`**/api/v1/tasks/${task.id}/`, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback()
+    const body = route.request().postDataJSON()
+    currentTask = {
+      ...currentTask,
+      revision: currentTask.revision + 1,
+      chat_settings: {
+        ...currentTask.chat_settings,
+        [body.chat_stage]: body.chat_settings,
+      },
+      stage_agents: {
+        ...currentTask.stage_agents,
+        [body.chat_stage]: body.chat_settings.agent ?? 'codex',
+      },
+    }
+    await route.fulfill({ json: currentTask })
+  })
   await page.route('**/api/v1/operations/?**', (route) =>
     route.fulfill({ json: operationsFixture([currentTask]) }),
   )
@@ -614,3 +632,158 @@ for (const width of [1280, 320]) {
     ).toBeFocused()
   })
 }
+
+test.describe('agent chat settings', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/api/v1/routing/', (route) =>
+      route.fulfill({
+        json: {
+          agents: [
+            {
+              id: 'codex',
+              label: 'Codex',
+              available: true,
+              kind: 'frontier',
+              models: [
+                {
+                  id: '',
+                  label: 'Provider default',
+                  thinking_levels: [],
+                  speeds: ['default'],
+                },
+                {
+                  id: 'example-sol',
+                  label: 'Example Sol',
+                  thinking_levels: ['low', 'high', 'ultra'],
+                  speeds: ['default', 'standard', 'fast'],
+                },
+              ],
+            },
+            {
+              id: 'claude',
+              label: 'Claude Code',
+              available: true,
+              kind: 'frontier',
+              models: [
+                {
+                  id: 'sonnet',
+                  label: 'Sonnet',
+                  thinking_levels: ['low', 'high'],
+                  speeds: ['default'],
+                },
+              ],
+            },
+            {
+              id: 'pi',
+              label: 'Pi',
+              available: false,
+              kind: 'local',
+              models: [
+                {
+                  id: '',
+                  label: 'Provider default',
+                  thinking_levels: [],
+                  speeds: ['default'],
+                },
+              ],
+            },
+          ],
+          approaches: [],
+          worker: { available: true, heartbeat: null, active_run: null },
+        },
+      }),
+    )
+  })
+
+  test('saves model, thinking, speed and sandbox and restores them on reopening', async ({
+    page,
+  }) => {
+    let workspace = await openPlanning(page, 'dark')
+    const trigger = workspace.getByRole('button', {
+      name: /^Model and thinking:/,
+    })
+    await trigger.focus()
+    await trigger.press('Enter')
+    const picker = page.getByRole('dialog', { name: 'Model and thinking' })
+    await expect(picker.getByLabel('Search models')).toBeFocused()
+    await picker.getByLabel('Search models').fill('example')
+    await picker
+      .getByRole('button', { name: 'Example Sol', exact: true })
+      .click()
+    await expect(
+      picker.getByRole('button', { name: 'Example Sol', exact: true }),
+    ).toBeEnabled()
+    await picker.getByRole('radio', { name: 'High', exact: true }).check()
+    await expect(
+      picker.getByRole('radio', { name: 'High', exact: true }),
+    ).toBeEnabled()
+    await page.keyboard.press('Escape')
+    await expect(picker).not.toBeVisible()
+    await workspace.getByLabel('Thinking speed').selectOption('fast')
+    await expect(workspace.getByLabel('Thinking speed')).toBeEnabled()
+    await workspace
+      .getByLabel('Sandbox', { exact: true })
+      .selectOption('read-only')
+    await expect(trigger).toBeEnabled()
+    await workspace.getByRole('button', { name: 'Back to Board' }).click()
+    await page
+      .getByRole('button', { name: `Open ${task.title}`, exact: true })
+      .click()
+    workspace = page.getByRole('region', { name: task.title, exact: true })
+    await expect(
+      workspace.getByRole('button', { name: /^Model and thinking:/ }),
+    ).toContainText('Example Sol')
+    await expect(workspace.getByLabel('Thinking speed')).toHaveValue('fast')
+    await expect(workspace.getByLabel('Sandbox', { exact: true })).toHaveValue(
+      'read-only',
+    )
+    await workspace
+      .getByRole('button', { name: /^Model and thinking:/ })
+      .click()
+    await expect(
+      picker.getByRole('radio', { name: 'High', exact: true }),
+    ).toBeChecked()
+    await picker.getByLabel('Search models').fill('sonnet')
+    await picker.getByRole('button', { name: 'Sonnet', exact: true }).click()
+    await expect(
+      picker.getByRole('radio', { name: 'Default', exact: true }),
+    ).toBeChecked()
+    await page.keyboard.press('Escape')
+    await expect(workspace.getByLabel('Thinking speed')).toHaveValue('default')
+    await expect(workspace.getByLabel('Thinking speed')).toBeDisabled()
+  })
+
+  test('keeps prior settings and the draft when a save fails', async ({
+    page,
+  }) => {
+    const workspace = await openPlanning(page, 'light')
+    await workspace.getByRole('textbox').fill('Keep this draft')
+    await page.route(`**/api/v1/tasks/${task.id}/`, (route) =>
+      route.fulfill({
+        status: 409,
+        json: { detail: 'The task changed. Refresh and review it again.' },
+      }),
+    )
+    await workspace
+      .getByRole('button', { name: /^Model and thinking:/ })
+      .click()
+    const picker = page.getByRole('dialog', { name: 'Model and thinking' })
+    await expect(
+      picker.getByRole('region', { name: 'Pi models' }).getByRole('button'),
+    ).toBeDisabled()
+    await picker
+      .getByRole('button', { name: 'Example Sol', exact: true })
+      .click()
+    await page.keyboard.press('Escape')
+    await expect(workspace.getByRole('alert')).toContainText('The task changed')
+    await expect(
+      workspace.getByRole('button', { name: /^Model and thinking:/ }),
+    ).toContainText('Default')
+    await expect(workspace.getByRole('textbox')).toHaveValue('Keep this draft')
+    await expect(
+      workspace
+        .getByLabel('Sandbox', { exact: true })
+        .locator('option[value="workspace-write"]'),
+    ).toBeDisabled()
+  })
+})
