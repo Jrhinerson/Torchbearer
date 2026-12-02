@@ -1,6 +1,14 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { agentLabel } from './api'
-import type { Routing, Run, RunHistory, Stage, SupportStage, Task } from './api'
+import type {
+  Routing,
+  Run,
+  RunActivityItem,
+  RunHistory,
+  Stage,
+  SupportStage,
+  Task,
+} from './api'
 import { PlanningMessage } from './PlanningMessage'
 import { MessageActions } from './MessageActions'
 import { AgentLogo } from './TaskAgent'
@@ -102,6 +110,9 @@ export function WorkflowConversation({
   const followReplies = useRef(true)
   const [following, setFollowing] = useState(true)
   const attempts = [...history.runs].sort((a, b) => a.sequence - b.sequence)
+  const liveRun = active
+    ? attempts.find((attempt) => attempt.id === task.latest_run?.id)
+    : undefined
   const returnStage = task.status === 'integrate' ? 'plan' : 'integrate'
   const target = (action === 'send_back' ? returnStage : currentStage) as
     Stage | SupportStage
@@ -268,21 +279,27 @@ export function WorkflowConversation({
                 run={attempt}
                 routing={routing}
                 current={attempt.id === task.latest_run?.id}
+                live={
+                  attempt.id === liveRun?.id &&
+                  !task.latest_run?.cancel_requested
+                }
               />
             </Fragment>
           ))}
-          {active && (
-            <li className="planning-message planning-message-agent">
-              <p role="status" className="planning-reply-status">
-                <span className="planning-thinking-dot" aria-hidden="true" />
-                {task.latest_run?.cancel_requested
-                  ? 'Stopping reply…'
-                  : task.latest_run?.state === 'queued'
-                    ? 'Waiting to reply…'
-                    : 'Thinking…'}
-              </p>
-            </li>
-          )}
+          {active &&
+            (!liveRun?.activity?.length ||
+              task.latest_run?.cancel_requested) && (
+              <li className="planning-message planning-message-agent">
+                <p role="status" className="planning-reply-status">
+                  <span className="planning-thinking-dot" aria-hidden="true" />
+                  {task.latest_run?.cancel_requested
+                    ? 'Stopping reply…'
+                    : task.latest_run?.state === 'queued'
+                      ? 'Waiting to reply…'
+                      : 'Thinking…'}
+                </p>
+              </li>
+            )}
           {finalReview && (
             <li className="workflow-stage-marker">
               <span>Final Approval · Human review</span>
@@ -552,12 +569,15 @@ function ConversationTurn({
   run,
   routing,
   current,
+  live,
 }: {
   run: Run
   routing: Routing | null
   current: boolean
+  live: boolean
 }) {
   const hasReply = Boolean(run.result.summary || run.result.details)
+  const activity = run.activity ?? []
   const failure =
     run.state === 'cancelled'
       ? 'Reply stopped.'
@@ -578,7 +598,7 @@ function ConversationTurn({
           <MessageActions text={run.feedback} timestamp={run.created_at} />
         </li>
       )}
-      {(hasReply || failure) && (
+      {(hasReply || failure || activity.length > 0 || run.log) && (
         <li
           className="planning-message planning-message-agent workflow-run"
           data-stage={run.stage}
@@ -599,6 +619,9 @@ function ConversationTurn({
               {stageLabels[run.stage]} · Run {run.sequence}
             </span>
           </p>
+          {activity.length > 0 && (
+            <RunActivity activity={activity} live={live} />
+          )}
           {run.result.summary && (
             <p className="planning-message-summary">{run.result.summary}</p>
           )}
@@ -657,5 +680,46 @@ function ConversationTurn({
         </li>
       )}
     </>
+  )
+}
+
+function RunActivity({
+  activity,
+  live,
+}: {
+  activity: RunActivityItem[]
+  live: boolean
+}) {
+  const list = (
+    <ol className="run-activity-list">
+      {activity.map((item) => (
+        <li key={item.id}>
+          <strong>{item.label}</strong>
+          <span className="run-activity-state">
+            {item.status === 'running'
+              ? live
+                ? 'Running'
+                : 'Completion unconfirmed'
+              : item.status === 'failed'
+                ? 'Failed'
+                : 'Completed'}
+            {item.duration_ms !== null &&
+              ` · ${item.duration_ms < 1000 ? `${item.duration_ms} ms` : `${(item.duration_ms / 1000).toFixed(1)} s`}`}
+          </span>
+          {item.target && <code>{item.target}</code>}
+        </li>
+      ))}
+    </ol>
+  )
+  return live ? (
+    <section className="run-activity" aria-label="Live activity">
+      <h4>Live activity</h4>
+      {list}
+    </section>
+  ) : (
+    <details className="run-activity">
+      <summary>Activity</summary>
+      {list}
+    </details>
   )
 }

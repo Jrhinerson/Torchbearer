@@ -45,6 +45,13 @@ export interface RunSummary {
   error: string
   cancel_requested: boolean
 }
+export interface RunActivityItem {
+  id: string
+  label: string
+  target: string
+  status: 'running' | 'complete' | 'failed'
+  duration_ms: number | null
+}
 export interface Run extends RunSummary {
   result: {
     outcome?: string
@@ -60,6 +67,7 @@ export interface Run extends RunSummary {
     artifacts?: { decision: DecisionArtifact | null }
   }
   log: string
+  activity?: RunActivityItem[]
   feedback: string
   cli_version: string
   review_fingerprint: string

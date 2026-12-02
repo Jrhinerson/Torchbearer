@@ -21,6 +21,8 @@ if scenario == "browser":
     scenario = (
         "hang"
         if "[cancel]" in title
+        else "activity_silent"
+        if "[activity]" in title and stage == "plan" and not context.get("feedback")
         else "questions"
         if "[refine]" in title and stage == "refine" and not context.get("feedback")
         else "conversation"

@@ -1,6 +1,62 @@
 import { expect, test } from '@playwright/test'
 import type { Task } from '../../src/features/tasks/api'
 
+test('shows live CLI activity and keeps it available after cancellation', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const { csrfToken } = await (await page.request.get('/api/v1/csrf/')).json()
+  const [repository] = await (
+    await page.request.get('/api/v1/repositories/')
+  ).json()
+  const headers = { 'X-CSRFToken': csrfToken }
+  const title = '[activity] Check live progress'
+  const task: Task = await (
+    await page.request.post('/api/v1/tasks/', {
+      headers,
+      data: { title, repository: repository.id },
+    })
+  ).json()
+  const started = await page.request.post(`/api/v1/tasks/${task.id}/actions/`, {
+    headers,
+    data: { action: 'start', revision: task.revision },
+  })
+  expect(started.ok()).toBe(true)
+  await page.getByRole('button', { name: `Open ${title}`, exact: true }).click()
+  const workspace = page.getByRole('region', { name: title, exact: true })
+  const active = workspace.getByRole('region', { name: 'Live activity' })
+  await expect(
+    active.getByText('python -m pytest -q', { exact: true }),
+  ).toBeVisible({
+    timeout: 20000,
+  })
+  await expect(active.getByText('Running', { exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 320, height: 800 })
+  await expect(active.getByText('Bash', { exact: true })).toBeVisible()
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320)
+  await workspace.getByRole('button', { name: 'Stop reply' }).click()
+  await expect(
+    workspace.getByText('Reply stopped.', { exact: true }),
+  ).toBeVisible()
+  await expect(active).toHaveCount(0)
+  await workspace.getByText('Activity', { exact: true }).click()
+  await expect(workspace.getByText('Completion unconfirmed')).toBeVisible()
+  const diagnostics = workspace.getByText('Reply diagnostics', { exact: true })
+  await expect(diagnostics.locator('..')).toHaveJSProperty('open', false)
+  await diagnostics.click()
+  await expect(workspace.locator('.run-log')).toContainText('cmd-silent')
+  await page.setViewportSize({ width: 1280, height: 850 })
+  await workspace
+    .getByLabel('Message your planning agent')
+    .fill('Continue after stopping.')
+  await workspace.getByRole('button', { name: 'Send message' }).click()
+  await expect(
+    workspace.getByRole('button', { name: 'Approve plan & start Integrate' }),
+  ).toBeEnabled({ timeout: 20000 })
+})
+
 test('uses a selected discovery workflow through decision acceptance', async ({
   page,
 }, testInfo) => {
