@@ -25,7 +25,7 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
   })
 
   await page.goto('/')
-  const pull = page.getByRole('button', { name: 'Pull from GitHub' })
+  const pull = page.getByRole('button', { name: 'GitHub', exact: true })
   await pull.click()
   const picker = page.getByRole('dialog', { name: 'Pull from GitHub' })
   await picker.getByRole('button', { name: 'octo/project' }).click()
@@ -137,7 +137,7 @@ test('filters a GitHub Projects board across repositories and imports the correc
 
   await page.setViewportSize({ width: 390, height: 800 })
   await page.goto('/')
-  await page.getByRole('button', { name: 'Pull from GitHub' }).click()
+  await page.getByRole('button', { name: 'GitHub', exact: true }).click()
   const picker = page.getByRole('dialog', { name: 'Pull from GitHub' })
   await picker.getByRole('button', { name: 'GitHub Projects' }).click()
   await expect(picker.getByLabel('Owner')).toHaveValue('octo')
@@ -193,7 +193,7 @@ test('keeps repository browsing usable if GitHub Projects needs more access', as
     }
   })
   await page.goto('/')
-  await page.getByRole('button', { name: 'Pull from GitHub' }).click()
+  await page.getByRole('button', { name: 'GitHub', exact: true }).click()
   const picker = page.getByRole('dialog', { name: 'Pull from GitHub' })
   await picker.getByRole('button', { name: 'GitHub Projects' }).click()
   await expect(picker.getByRole('alert')).toContainText('read:project')
