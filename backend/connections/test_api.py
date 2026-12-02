@@ -121,12 +121,9 @@ def test_issue_browse_uses_saved_account_and_filters_pull_requests(client, servi
 
     def api_page(path, token, **query):
         assert token == "ghu_fake-access"
-        if path == "user/installations":
-            assert query == {"page": 1, "per_page": 30}
-            return {"installations": [{"id": 7, "account": {"login": "team"}}]}, False
-        if path == "user/installations/7/repositories":
-            assert query == {"page": 1, "per_page": 30}
-            return {"repositories": [{"full_name": "team/app"}]}, False
+        if path == "user/repos":
+            assert query == {"page": 1, "per_page": 20, "sort": "full_name", "direction": "asc"}
+            return [{"full_name": "team/app", "private": True}], True
         assert path == "repos/team/app/issues"
         assert query == {"page": 2, "per_page": 20, "state": "closed", "sort": "updated"}
         return [
@@ -136,12 +133,8 @@ def test_issue_browse_uses_saved_account_and_filters_pull_requests(client, servi
 
     monkeypatch.setattr(service.test_remote, "api_page", api_page, raising=False)
     assert write(client, "post", "github-browse").json() == {
-        "items": [{"id": 7, "login": "team"}],
-        "has_next": False,
-    }
-    assert write(client, "post", "github-browse", {"installation_id": 7}).json() == {
         "items": [{"name": "team/app"}],
-        "has_next": False,
+        "has_next": True,
     }
     response = write(
         client, "post", "github-browse", {"repository": "team/app", "page": 2, "state": "closed"}

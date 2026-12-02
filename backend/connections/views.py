@@ -8,6 +8,7 @@ from rest_framework.views import APIView
 from . import issues
 from .credentials import CredentialError
 from .device import GitHubError, github
+from .repositories import repository_page
 
 
 class AuthorizationSerializer(serializers.Serializer):
@@ -70,9 +71,6 @@ class GitHubVerifyView(GitHubView):
 
 class GitHubBrowseSerializer(serializers.Serializer):
     page = serializers.IntegerField(default=1, min_value=1, max_value=2**31 - 1)
-    installation_id = serializers.IntegerField(
-        required=False, min_value=1, max_value=issues.MAX_ISSUE_NUMBER
-    )
     repository = serializers.RegexField(issues.REPOSITORY_PATTERN, required=False, max_length=140)
     state = serializers.ChoiceField(choices=["open", "closed"], default="open")
 
@@ -91,10 +89,9 @@ class GitHubBrowseView(GitHubView):
                     client, token, repository, data["state"], page
                 )
             )
-        elif installation_id := data.get("installation_id"):
-            result = github.read(
-                lambda client, token: issues.repositories(client, token, installation_id, page)
-            )
         else:
-            result = github.read(lambda client, token: issues.installations(client, token, page))
+            items, has_next = github.read(
+                lambda client, token: repository_page(client, token, page)
+            )
+            result = {"items": [{"name": item["name"]} for item in items], "has_next": has_next}
         return Response(result)

@@ -6,11 +6,7 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
   await page.route('**/api/v1/connections/github/browse/', async (route) => {
     const request = route.request()
     expect(request.headers()['x-csrftoken']).toBeTruthy()
-    const {
-      installation_id,
-      repository,
-      page: pageNumber,
-    } = request.postDataJSON()
+    const { repository, page: pageNumber } = request.postDataJSON()
     const items = repository
       ? pageNumber === 1
         ? []
@@ -22,9 +18,7 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
               body: 'Steps to reproduce.',
             },
           ]
-      : installation_id
-        ? [{ name: 'octo/project' }]
-        : [{ id: 7, login: 'octo' }]
+      : [{ name: 'octo/project' }]
     await route.fulfill({
       json: { items, has_next: repository && pageNumber === 1 ? true : false },
     })
@@ -34,7 +28,6 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
   const pull = page.getByRole('button', { name: 'Pull from GitHub' })
   await pull.click()
   const picker = page.getByRole('dialog', { name: 'Pull from GitHub' })
-  await picker.getByRole('button', { name: 'octo', exact: true }).click()
   await picker.getByRole('button', { name: 'octo/project' }).click()
   await expect(picker.getByText('No issues on this page.')).toBeVisible()
   await picker.getByRole('button', { name: 'Next page' }).click()

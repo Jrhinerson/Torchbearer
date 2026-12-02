@@ -10,20 +10,16 @@ export interface GitHubIssue {
   body: string
 }
 
-type Installation = { id: number; login: string }
 type Repository = { name: string }
 type Step =
-  | { kind: 'accounts' }
-  | { kind: 'repositories'; account: Installation }
+  | { kind: 'repositories' }
   | {
       kind: 'issues'
-      account: Installation
       repository: string
       state: 'open' | 'closed'
     }
 
 type Row =
-  | { kind: 'account'; account: Installation }
   | { kind: 'repository'; repository: Repository }
   | { kind: 'issue'; issue: GitHubIssue }
 
@@ -43,17 +39,8 @@ async function browse(
     )
 
   switch (step.kind) {
-    case 'accounts': {
-      const result = await read<Installation>()
-      return {
-        ...result,
-        items: result.items.map((account) => ({ kind: 'account', account })),
-      }
-    }
     case 'repositories': {
-      const result = await read<Repository>({
-        installation_id: step.account.id,
-      })
+      const result = await read<Repository>()
       return {
         ...result,
         items: result.items.map((repository) => ({
@@ -83,7 +70,7 @@ export default function GitHubIssuePicker({
   onSelect: (issue: GitHubIssue) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [step, setStep] = useState<Step>({ kind: 'accounts' })
+  const [step, setStep] = useState<Step>({ kind: 'repositories' })
   const [page, setPage] = useState(1)
   const [retry, setRetry] = useState(0)
   const [result, setResult] = useState<Page<Row> | null>(null)
@@ -119,12 +106,9 @@ export default function GitHubIssuePicker({
   }
 
   function select(row: Row) {
-    if (row.kind === 'account')
-      changePage(1, { kind: 'repositories', account: row.account })
-    else if (row.kind === 'repository' && step.kind === 'repositories')
+    if (row.kind === 'repository')
       changePage(1, {
         kind: 'issues',
-        account: step.account,
         repository: row.repository.name,
         state: 'open',
       })
@@ -152,26 +136,17 @@ export default function GitHubIssuePicker({
           aria-label="Close GitHub issue picker"
           onClick={onDismiss}
         >
-          ×
+          Ã—
         </button>
       </div>
       <div className="github-picker-controls">
-        {step.kind !== 'accounts' && (
+        {step.kind === 'issues' && (
           <button
             type="button"
             className="button button-secondary"
-            onClick={() =>
-              changePage(
-                1,
-                step.kind === 'issues'
-                  ? { kind: 'repositories', account: step.account }
-                  : { kind: 'accounts' },
-              )
-            }
+            onClick={() => changePage(1, { kind: 'repositories' })}
           >
-            {step.kind === 'issues'
-              ? 'Back to repositories'
-              : 'Back to accounts'}
+            Back to repositories
           </button>
         )}
         {step.kind === 'issues' && (
@@ -194,13 +169,11 @@ export default function GitHubIssuePicker({
         )}
       </div>
       <p className="composer-description">
-        {step.kind === 'accounts'
-          ? 'Choose an account or organization where Torchbearer is installed.'
-          : step.kind === 'repositories'
-            ? `Choose a repository from ${step.account.login}.`
-            : `Choose an issue from ${step.repository}.`}
+        {step.kind === 'repositories'
+          ? 'Choose a repository.'
+          : `Choose an issue from ${step.repository}.`}
       </p>
-      {loading && <p role="status">Loading from GitHub…</p>}
+      {loading && <p role="status">Loading from GitHubâ€¦</p>}
       {error && (
         <>
           <p className="feedback feedback-error" role="alert">
@@ -233,17 +206,13 @@ export default function GitHubIssuePicker({
           <ul className="github-picker-list">
             {result.items.map((row) => {
               const label =
-                row.kind === 'account'
-                  ? row.account.login
-                  : row.kind === 'repository'
-                    ? row.repository.name
-                    : `#${row.issue.number} ${row.issue.title}`
+                row.kind === 'repository'
+                  ? row.repository.name
+                  : `#${row.issue.number} ${row.issue.title}`
               const key =
-                row.kind === 'account'
-                  ? row.account.id
-                  : row.kind === 'repository'
-                    ? row.repository.name
-                    : row.issue.number
+                row.kind === 'repository'
+                  ? row.repository.name
+                  : row.issue.number
               return (
                 <li key={key}>
                   <button
@@ -259,11 +228,9 @@ export default function GitHubIssuePicker({
           </ul>
         ) : (
           <p role="status">
-            {step.kind === 'accounts' && page === 1 && !result.has_next
-              ? 'No installations found. Install the Torchbearer GitHub App on an account or organization and grant it access to your repositories.'
-              : step.kind === 'issues'
-                ? 'No issues on this page.'
-                : 'No entries on this page.'}
+            {step.kind === 'issues'
+              ? 'No issues on this page.'
+              : 'No repositories on this page.'}
           </p>
         ))}
       {result && (page > 1 || result.has_next) && (
