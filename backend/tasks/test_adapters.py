@@ -82,3 +82,64 @@ def test_implementation_requires_reported_passing_commands():
     assert "read-only" in arguments("codex", "code_review", "schema")
     assert "edit" not in arguments("pi", "code_review", "schema")[-1]
     assert "Edit" not in arguments("claude", "code_review", "schema")
+
+
+@pytest.mark.parametrize("agent", ["codex", "claude", "pi"])
+def test_overlapping_activity_events_pair_and_sanitize(agent, fake_cli, tmp_path):
+    fake_cli(agent, "activity_overlap")
+    updates = []
+    result, _ = execute(
+        agent,
+        "plan",
+        json.dumps({"stage": "plan", "title": "Activity overlap"}, ensure_ascii=False),
+        tmp_path,
+        tmp_path / "result.schema.json",
+        lambda log: None,
+        lambda: None,
+        timeout=10,
+        on_activity=lambda activity: updates.append(activity),
+    )
+    assert result["outcome"] == "complete"
+    assert updates
+    final = updates[-1]
+    assert [item["id"] for item in final] == ["call-1", "call-2"]
+    assert final[0]["label"] == "Bash"
+    assert final[0]["status"] == "complete"
+    assert final[0]["target"] == "pytest backend"
+    assert final[0]["duration_ms"] is not None
+    assert final[1]["status"] == "failed"
+    assert len(final[1]["target"]) <= 240
+    assert "\n" not in final[1]["target"]
+    assert "\t" not in final[0]["target"]
+
+
+@pytest.mark.parametrize("agent", ["codex", "claude", "pi"])
+def test_silent_command_flushes_running_activity_before_exit_and_on_cancel(
+    agent, fake_cli, tmp_path
+):
+    fake_cli(agent, "activity_silent")
+    updates = []
+    started_marker = tmp_path / "activity-started.txt"
+
+    def should_stop():
+        if started_marker.exists() and updates and updates[-1][0]["status"] == "running":
+            return "cancelled"
+        return None
+
+    with pytest.raises(RunnerFailure) as error:
+        execute(
+            agent,
+            "plan",
+            json.dumps({"stage": "plan", "title": "Silent"}, ensure_ascii=False),
+            tmp_path,
+            tmp_path / "result.schema.json",
+            lambda log: None,
+            should_stop,
+            timeout=10,
+            on_activity=lambda activity: updates.append(activity),
+        )
+    assert error.value.state == "cancelled"
+    assert updates
+    assert updates[-1][0]["id"] == "cmd-silent"
+    assert updates[-1][0]["status"] == "running"
+    assert updates[-1][0]["target"] == "python -m pytest -q"

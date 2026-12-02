@@ -63,6 +63,74 @@
   overflow-wrap: anywhere;
 }
 
+.github-browse-modes {
+  margin-block: var(--space-2) var(--space-4);
+}
+
+.github-browse-mode[aria-pressed='true'] {
+  border-color: var(--color-focus);
+  background: var(--color-surface-active);
+}
+
+.github-picker-list .github-issue-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+
+.github-issue-row small,
+.github-unassigned {
+  color: var(--color-text-muted);
+}
+
+.github-issue-main,
+.github-assignee > span {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.github-issue-main {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.github-issue-assignees {
+  display: flex;
+  flex: 0 1 14rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.github-assignee {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.github-assignee-avatar {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+}
+
+.github-assignee-initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-surface-active);
+}
+
+@media (max-width: 600px) {
+  .github-issue-assignees {
+    flex-basis: 100%;
+  }
+}
+
 .task-issue-link {
   color: inherit;
   white-space: nowrap;
@@ -334,6 +402,24 @@
 .decision-inspector section {
   border-top: 1px solid var(--color-border);
   padding-top: var(--space-3);
+}
+.inspector-usage {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--text-meta);
+}
+.inspector-usage > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.inspector-usage dt {
+  color: var(--color-text-muted);
+}
+.inspector-usage dd {
+  margin: 0;
+  text-align: end;
 }
 .inspector-title {
   font-weight: var(--weight-semibold);

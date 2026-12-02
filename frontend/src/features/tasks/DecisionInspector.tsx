@@ -1,5 +1,10 @@
 import { agentLabel } from './api'
-import type { Routing, Run, Task, TaskFlowData } from './api'
+import type { Routing, Run, Task, TaskFlowData, TaskUsageSummary } from './api'
+import {
+  formatElapsed,
+  formatEstimatedCost,
+  formatTokens,
+} from './usageFormatting'
 import { taskApprovalLabel } from './workflowLabels'
 
 export function DecisionInspector({
@@ -39,6 +44,7 @@ export function DecisionInspector({
     ? run.result.tests
     : (run?.input_context?.artifacts?.implementation?.result.tests ?? [])
   const next = task.operations?.next_agent
+  const usage = history.usage_summary
   const decision =
     run?.result.artifacts?.decision ??
     run?.input_context?.artifacts?.implementation?.result.artifacts?.decision
@@ -194,6 +200,7 @@ export function DecisionInspector({
           </button>
         </>
       )}
+      {usage && usage.attempts > 0 && <TaskUsageDetails summary={usage} />}
       <section aria-label="Validation evidence">
         <details className="inspector-evidence">
           <summary>Evidence</summary>
@@ -297,5 +304,49 @@ export function DecisionInspector({
         </ol>
       </section>
     </aside>
+  )
+}
+
+function TaskUsageDetails({ summary }: { summary: TaskUsageSummary }) {
+  const { metrics } = summary
+  const rows = [
+    ['Input tokens', metrics.input_tokens],
+    ['Output tokens', metrics.output_tokens],
+    ['Cache read tokens', metrics.cache_read_tokens],
+    ['Cache write tokens', metrics.cache_write_tokens],
+  ] as const
+  const cost = metrics.estimated_cost_usd
+  return (
+    <section aria-label="Task usage and cost">
+      <h4>Usage &amp; cost</h4>
+      <dl className="inspector-usage">
+        {summary.duration_ms != null && (
+          <div>
+            <dt>Run time</dt>
+            <dd>{formatElapsed(summary.duration_ms)}</dd>
+          </div>
+        )}
+        {rows.map(([label, metric]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>
+              {metric.value == null
+                ? 'Unavailable'
+                : formatTokens(metric.value)}
+              {metric.value != null && !metric.complete && ' (partial)'}
+            </dd>
+          </div>
+        ))}
+        <div>
+          <dt>Estimated cost</dt>
+          <dd>
+            {cost.value == null
+              ? 'Unavailable'
+              : formatEstimatedCost(cost.value)}
+            {cost.value != null && !cost.complete && ' (partial)'}
+          </dd>
+        </div>
+      </dl>
+    </section>
   )
 }

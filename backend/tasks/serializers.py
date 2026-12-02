@@ -22,6 +22,8 @@ from .routing import (
 
 
 class RunSerializer(serializers.ModelSerializer):
+    duration_ms = serializers.ReadOnlyField()
+
     class Meta:
         model = AgentRun
         exclude = ["task"]

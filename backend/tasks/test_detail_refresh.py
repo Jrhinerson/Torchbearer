@@ -32,8 +32,27 @@ def test_unchanged_flow_skips_history_serialization_and_logs_invalidate_token(mo
     AgentRun.objects.filter(pk=run.pk).update(log="other")
     changed = client.get(path, HTTP_IF_NONE_MATCH=etag)
     assert changed.status_code == 200 and changed["ETag"] != etag
+    activity = [
+        {
+            "id": "step-1",
+            "kind": "bash",
+            "label": "Bash",
+            "target": "pytest",
+            "status": "running",
+            "started_at": "2026-12-02T12:00:00+00:00",
+            "duration_ms": None,
+        }
+    ]
+    AgentRun.objects.filter(pk=run.pk).update(activity=activity)
+    activity_changed = client.get(path, HTTP_IF_NONE_MATCH=changed["ETag"])
+    assert activity_changed.status_code == 200
+    assert activity_changed["ETag"] != changed["ETag"]
+    assert activity_changed.json()["runs"][0]["activity"] == activity
+    monkeypatch.setattr(operations, "flow", unexpected)
+    assert client.get(path, HTTP_IF_NONE_MATCH=activity_changed["ETag"]).status_code == 304
+    monkeypatch.setattr(operations, "flow", original)
     Task.objects.filter(pk=task.pk).update(revision=1)
-    assert client.get(path, HTTP_IF_NONE_MATCH=changed["ETag"]).status_code == 200
+    assert client.get(path, HTTP_IF_NONE_MATCH=activity_changed["ETag"]).status_code == 200
 
 
 def test_fingerprint_only_check_detects_external_edits_without_loading_diff(

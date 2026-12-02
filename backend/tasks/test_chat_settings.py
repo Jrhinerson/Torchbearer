@@ -218,17 +218,36 @@ def test_worker_launches_captured_settings_and_retry_uses_new_preferences(chat_t
 
 
 @pytest.mark.django_db(transaction=True)
-def test_chat_settings_migration_preserves_existing_attempts():
+@pytest.mark.parametrize(
+    "source",
+    [
+        "0014_task_workspace_choice",
+        "0015_agentrun_execution_settings_task_chat_settings",
+        "0016_agentrun_usage",
+    ],
+)
+def test_chat_settings_migration_preserves_existing_attempts(source):
     from django.db import connection
     from django.db.migrations.executor import MigrationExecutor
 
     executor = MigrationExecutor(connection)
     latest = executor.loader.graph.leaf_nodes()
-    old = [("tasks", "0014_task_workspace_choice")]
+    baseline = [("tasks", "0014_task_workspace_choice")]
+    old = [("tasks", source)]
     try:
+        executor.migrate(baseline)
+        executor = MigrationExecutor(connection)
         executor.migrate(old)
         apps = executor.loader.project_state(old).apps
-        task = apps.get_model("tasks", "Task").objects.create(title="Existing chat")
+        preferences = (
+            {"plan": {"model": "preserved-model"}} if "execution_settings" in source else {}
+        )
+        execution = {"model": "preserved-model"} if preferences else {}
+        activity = [{"id": "preserved-tool"}] if source == "0016_agentrun_usage" else []
+        usage = {"input_tokens": 123} if activity else None
+        task = apps.get_model("tasks", "Task").objects.create(
+            title="Existing chat", **({"chat_settings": preferences} if preferences else {})
+        )
         run = apps.get_model("tasks", "AgentRun").objects.create(
             task=task,
             stage="plan",
@@ -236,13 +255,56 @@ def test_chat_settings_migration_preserves_existing_attempts():
             sequence=1,
             state="succeeded",
             result={"summary": "Preserved"},
+            **({"execution_settings": execution} if execution else {}),
+            **({"activity": activity, "usage": usage} if activity else {}),
         )
         executor = MigrationExecutor(connection)
         executor.migrate(latest)
-        assert Task.objects.get(pk=task.pk).chat_settings == {}
+        assert Task.objects.get(pk=task.pk).chat_settings == preferences
         from .models import AgentRun
 
         migrated = AgentRun.objects.get(pk=run.pk)
-        assert migrated.execution_settings == {} and migrated.result["summary"] == "Preserved"
+        assert migrated.execution_settings == execution
+        assert migrated.result["summary"] == "Preserved"
+        assert migrated.activity == activity and migrated.usage == usage
+        assert executor.loader.graph.leaf_nodes("tasks") == [
+            ("tasks", "0017_merge_chat_settings_and_usage")
+        ]
     finally:
         MigrationExecutor(connection).migrate(latest)
+
+
+@pytest.mark.parametrize(
+    "agent,input_tokens,output_tokens",
+    [
+        ("codex", 150, 30),
+        ("claude", 150, 20),
+        ("pi", 90, 10),
+    ],
+)
+def test_configured_runs_preserve_activity_and_usage(
+    chat_task, fake_cli, agent, input_tokens, output_tokens
+):
+    fake_cli(agent, "settings")
+    task = save(
+        chat_task,
+        {
+            "agent": agent,
+            "model": "test-model",
+            "thinking": "high",
+            "speed": "fast" if agent == "codex" else "default",
+            "sandbox": "read-only",
+        },
+    )
+    task = act(task.id, action="start", revision=task.revision)
+    assert Worker().run_once()
+    run = task.runs.first()
+    assert run.state == "succeeded", run.error
+    args = json.loads(run.result["details"])["arguments"]
+    assert args[args.index("--model") + 1] == "test-model"
+    assert run.execution_settings["thinking"] == "high"
+    assert run.execution_settings["effective_sandbox"] == "read-only"
+    assert [item["status"] for item in run.activity] == ["complete", "failed"]
+    assert run.usage["input_tokens"] == input_tokens
+    assert run.usage["output_tokens"] == output_tokens
+    assert run.duration_ms is not None

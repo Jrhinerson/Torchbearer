@@ -1,16 +1,24 @@
 import { expect, test } from '@playwright/test'
 
+test.beforeEach(async ({ page }) => {
+  await page.route('https://avatars.githubusercontent.com/**', (route) =>
+    route.fulfill({
+      contentType: 'image/png',
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+        'base64',
+      ),
+    }),
+  )
+})
+
 test('imports a GitHub issue into an editable task and keeps its card link', async ({
   page,
 }) => {
   await page.route('**/api/v1/connections/github/browse/', async (route) => {
     const request = route.request()
     expect(request.headers()['x-csrftoken']).toBeTruthy()
-    const {
-      installation_id,
-      repository,
-      page: pageNumber,
-    } = request.postDataJSON()
+    const { repository, page: pageNumber } = request.postDataJSON()
     const items = repository
       ? pageNumber === 1
         ? []
@@ -20,24 +28,29 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
               number: 42,
               title: 'Fix a timeout',
               body: 'Steps to reproduce.',
+              assignees: [
+                {
+                  login: 'maya',
+                  name: 'Maya Chen',
+                  avatar_url: 'https://avatars.githubusercontent.com/u/1',
+                },
+              ],
             },
           ]
-      : installation_id
-        ? [{ name: 'octo/project' }]
-        : [{ id: 7, login: 'octo' }]
+      : [{ name: 'octo/project' }]
     await route.fulfill({
       json: { items, has_next: repository && pageNumber === 1 ? true : false },
     })
   })
 
   await page.goto('/')
-  const pull = page.getByRole('button', { name: 'Pull from GitHub' })
+  const pull = page.getByRole('button', { name: 'GitHub', exact: true })
   await pull.click()
   const picker = page.getByRole('dialog', { name: 'Pull from GitHub' })
-  await picker.getByRole('button', { name: 'octo', exact: true }).click()
   await picker.getByRole('button', { name: 'octo/project' }).click()
   await expect(picker.getByText('No issues on this page.')).toBeVisible()
   await picker.getByRole('button', { name: 'Next page' }).click()
+  await expect(picker.getByText('Maya Chen', { exact: true })).toBeVisible()
   await picker.getByRole('button', { name: '#42 Fix a timeout' }).click()
 
   const composer = page.getByRole('dialog', { name: 'New task' })
@@ -100,4 +113,136 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
   await expect(
     composer.getByRole('link', { name: /^Open GitHub issue/ }),
   ).toHaveCount(0)
+})
+
+test('filters a GitHub Projects board across repositories and imports the correct issue', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/connections/github/**', async (route) => {
+    const request = route.request()
+    expect(request.headers()['x-csrftoken']).toBeTruthy()
+    const path = new URL(request.url()).pathname
+    const filters = request.postDataJSON()
+    if (path.endsWith('/project-owners/')) {
+      await route.fulfill({ json: { owners: ['octo', 'acme'] } })
+    } else if (path.endsWith('/projects/')) {
+      const items =
+        filters.owner === 'acme'
+          ? [{ id: 'PVT_roadmap', title: 'Platform Roadmap', number: 7 }]
+          : []
+      await route.fulfill({ json: { items, next: null } })
+    } else if (path.endsWith('/project-issues/')) {
+      expect(filters.project).toBe('PVT_roadmap')
+      const items = [
+        {
+          repository: 'acme/platform',
+          number: 42,
+          title: 'Fix platform timeout',
+          body: 'Platform details',
+          assignees: [
+            {
+              login: 'maya',
+              name: 'Maya Chen',
+              avatar_url: 'https://avatars.githubusercontent.com/u/1',
+            },
+            {
+              login: 'alex',
+              name: 'Alex Morgan',
+              avatar_url: 'https://avatars.githubusercontent.com/u/2',
+            },
+          ],
+        },
+        {
+          repository: 'acme/tools',
+          number: 42,
+          title: 'Fix tools timeout',
+          body: 'Tools details',
+          assignees: [],
+        },
+      ].filter(
+        (item) => !filters.repository || item.repository === filters.repository,
+      )
+      await route.fulfill({ json: { items, next: null } })
+    } else {
+      await route.fulfill({ json: { items: [], has_next: false } })
+    }
+  })
+
+  await page.setViewportSize({ width: 390, height: 800 })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'GitHub', exact: true }).click()
+  const picker = page.getByRole('dialog', { name: 'Pull from GitHub' })
+  await picker.getByRole('button', { name: 'GitHub Projects' }).click()
+  await expect(picker.getByLabel('Owner')).toHaveValue('octo')
+  await expect(picker.getByLabel('Owner').getByRole('option')).toHaveText([
+    'octo',
+    'acme',
+    'Other owner...',
+  ])
+  await picker.getByLabel('Owner').selectOption('acme')
+  await picker.getByRole('button', { name: 'Platform Roadmap' }).click()
+  await expect(
+    picker.getByRole('button', {
+      name: /#42 Fix platform timeout.*acme\/platform/,
+    }),
+  ).toBeVisible()
+  const toolsIssue = picker.getByRole('button', {
+    name: /#42 Fix tools timeout.*acme\/tools/,
+  })
+  await expect(toolsIssue).toBeVisible()
+  await expect(picker.getByText('Maya Chen', { exact: true })).toBeVisible()
+  await expect(picker.getByText('Alex Morgan', { exact: true })).toBeVisible()
+  await expect(toolsIssue.getByText('Unassigned')).toBeVisible()
+  await expect(picker.locator('img.github-assignee-avatar')).toHaveCount(2)
+  expect(
+    await picker.evaluate(
+      (element) => element.scrollWidth <= element.clientWidth,
+    ),
+  ).toBe(true)
+  await picker.getByLabel('Repository', { exact: true }).fill('acme/tools')
+  await picker.getByRole('button', { name: 'Apply repository filter' }).click()
+  await expect(
+    picker.getByText('Fix platform timeout', { exact: false }),
+  ).toHaveCount(0)
+  await toolsIssue.click()
+  const composer = page.getByRole('dialog', { name: 'New task' })
+  await expect(composer.getByLabel('Title')).toHaveValue('Fix tools timeout')
+  await expect(composer.getByLabel('Description')).toHaveValue('Tools details')
+  await expect(
+    composer.getByRole('link', { name: 'Open GitHub issue acme/tools#42' }),
+  ).toHaveAttribute('href', 'https://github.com/acme/tools/issues/42')
+})
+
+test('keeps repository browsing usable if GitHub Projects needs more access', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/connections/github/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/project-owners/')) {
+      await route.fulfill({ json: { owners: ['octo'] } })
+    } else if (path.endsWith('/projects/')) {
+      await route.fulfill({
+        status: 503,
+        json: {
+          detail: 'GitHub Projects needs read:project access.',
+          code: 'project_scope_required',
+        },
+      })
+    } else {
+      await route.fulfill({
+        json: { items: [{ name: 'octo/project' }], has_next: false },
+      })
+    }
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'GitHub', exact: true }).click()
+  const picker = page.getByRole('dialog', { name: 'Pull from GitHub' })
+  await picker.getByRole('button', { name: 'GitHub Projects' }).click()
+  await expect(picker.getByRole('alert')).toContainText('read:project')
+  await picker
+    .getByRole('button', { name: 'Repositories', exact: true })
+    .click()
+  await expect(
+    picker.getByRole('button', { name: 'octo/project' }),
+  ).toBeVisible()
 })

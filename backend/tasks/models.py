@@ -111,6 +111,8 @@ class AgentRun(models.Model):
     state = models.CharField(max_length=20, choices=State.choices, default=State.QUEUED)
     feedback = models.TextField(blank=True)
     result = models.JSONField(default=dict)
+    activity = models.JSONField(default=list)
+    usage = models.JSONField(null=True, blank=True)
     log = models.TextField(blank=True)
     error = models.TextField(blank=True)
     review_fingerprint = models.CharField(max_length=64, blank=True)
@@ -123,6 +125,12 @@ class AgentRun(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def duration_ms(self):
+        if self.started_at and self.finished_at:
+            return max(0, round((self.finished_at - self.started_at).total_seconds() * 1000))
+        return None
 
     class Meta:
         ordering = ["-sequence"]
