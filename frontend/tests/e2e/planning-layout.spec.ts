@@ -80,6 +80,7 @@ async function openPlanning(
   status = 'plan',
   completed = false,
   additionalDetails: () => string = () => '',
+  failed = false,
 ) {
   const stages =
     status === 'backlog'
@@ -96,7 +97,7 @@ async function openPlanning(
     id: run.id.slice(0, -1) + String(index + 1),
     stage,
     sequence: index + 1,
-    state: status === 'plan' ? 'blocked' : 'succeeded',
+    state: failed ? 'failed' : status === 'plan' ? 'blocked' : 'succeeded',
     review_fingerprint: 'snapshot',
     result: {
       ...run.result,
@@ -143,6 +144,27 @@ async function openPlanning(
         ...currentTask.stage_agents,
         [body.chat_stage]: body.chat_settings.agent ?? 'codex',
       },
+    }
+    await route.fulfill({ json: currentTask })
+  })
+  await page.route(`**/api/v1/tasks/${task.id}/actions/`, async (route) => {
+    const body = route.request().postDataJSON()
+    const stage = body.action === 'send_back' ? 'plan' : attempts.at(-1)!.stage
+    const preferences = currentTask.chat_settings[stage] ?? {}
+    const nextRun = {
+      ...attempts.at(-1)!,
+      id: 'new-attempt',
+      sequence: attempts.length + 1,
+      agent: preferences.agent ?? 'codex',
+      state: 'queued',
+      feedback: body.feedback,
+      execution_settings: { ...preferences, effective_sandbox: 'read-only' },
+    }
+    attempts.push(nextRun)
+    currentTask = {
+      ...currentTask,
+      revision: currentTask.revision + 1,
+      latest_run: nextRun,
     }
     await route.fulfill({ json: currentTask })
   })
@@ -348,7 +370,9 @@ for (const status of ['backlog', 'retro']) {
           : 'Retrospective focus or feedback'
       await expect(workspace.getByLabel(label)).toBeInViewport()
       await expect(
-        workspace.locator('.planning-composer .task-agent-logo'),
+        workspace.locator(
+          '.planning-composer .planning-agent .task-agent-logo',
+        ),
       ).toHaveAttribute('data-agent', 'codex')
       const reply = workspace.locator('.workflow-run').last()
       await expect(reply.locator('.workflow-run-meta')).toContainText(
@@ -786,4 +810,89 @@ test.describe('agent chat settings', () => {
         .locator('option[value="workspace-write"]'),
     ).toBeDisabled()
   })
+
+  for (const action of ['send', 'retry']) {
+    test(`${action} uses saved settings and locks controls while queued`, async ({
+      page,
+    }) => {
+      const workspace = await openPlanning(
+        page,
+        'dark',
+        'plan',
+        false,
+        () => '',
+        action === 'retry',
+      )
+      await workspace
+        .getByRole('button', { name: /^Model and thinking:/ })
+        .click()
+      const picker = page.getByRole('dialog', { name: 'Model and thinking' })
+      await picker
+        .getByRole('button', { name: 'Example Sol', exact: true })
+        .click()
+      await expect(
+        picker.getByRole('radio', { name: 'High', exact: true }),
+      ).toBeEnabled()
+      await picker.getByRole('radio', { name: 'High', exact: true }).check()
+      await expect(
+        picker.getByRole('radio', { name: 'High', exact: true }),
+      ).toBeEnabled()
+      await page.keyboard.press('Escape')
+      const request = page.waitForRequest(`**/api/v1/tasks/${task.id}/actions/`)
+      if (action === 'send') {
+        await workspace
+          .getByRole('textbox')
+          .fill('Use these settings for the reply')
+        await workspace
+          .getByRole('button', { name: 'Send message', exact: true })
+          .click()
+      } else {
+        await workspace
+          .getByRole('button', { name: 'Retry reply', exact: true })
+          .click()
+      }
+      expect((await request).postDataJSON().action).toBe(
+        action === 'send' ? 'plan_message' : 'retry',
+      )
+      await expect(
+        workspace.getByRole('button', { name: 'Stop reply' }),
+      ).toBeVisible()
+      await expect(
+        workspace.getByRole('button', { name: /^Model and thinking:/ }),
+      ).toBeDisabled()
+      await expect(
+        workspace.getByLabel('Sandbox', { exact: true }),
+      ).toBeDisabled()
+      await expect(workspace.locator('.workflow-run').last()).toContainText(
+        'example-sol · High',
+      )
+    })
+  }
+
+  for (const width of [320, 1280]) {
+    for (const theme of ['light', 'dark']) {
+      test(`model picker fits ${width}px in ${theme}`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 850 })
+        const workspace = await openPlanning(page, theme)
+        const trigger = workspace.getByRole('button', {
+          name: /^Model and thinking:/,
+        })
+        await trigger.click()
+        const picker = page.getByRole('dialog', { name: 'Model and thinking' })
+        await expect(picker).toBeInViewport()
+        const bounds = (await picker.boundingBox())!
+        expect(bounds.x).toBeGreaterThanOrEqual(0)
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(width)
+        await picker.getByLabel('Search models').fill('no-such-model')
+        await expect(picker.getByText('No matching models.')).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(trigger).toBeFocused()
+        expect(
+          await workspace.evaluate(
+            (element) => element.scrollWidth > element.clientWidth,
+          ),
+        ).toBe(false)
+      })
+    }
+  }
 })

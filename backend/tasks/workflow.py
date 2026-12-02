@@ -69,6 +69,8 @@ def update_settings(task_id, *, revision, **settings):
     task = Task.objects.get(pk=task_id)
     if "chat_stage" in settings:
         stage = settings["chat_stage"]
+        if task.routing_mode is None:
+            raise Conflict("Choose task routing before changing chat settings.")
         if task.runs.filter(state__in=ACTIVE).exists() or (task.completed_at and stage != "retro"):
             raise Conflict(
                 "Wait for active work or open a retrospective before changing chat settings."

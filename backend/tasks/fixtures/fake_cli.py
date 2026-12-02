@@ -126,6 +126,8 @@ if workflow.get("result_contract") == 2:
             "recommendation": "Retain a local queue for this deployment.",
             "limitations": "No production workload measurements were available.",
         }
+if scenario == "settings":
+    result["details"] = json.dumps({"arguments": sys.argv[3:], "context": context})
 text = json.dumps(result, ensure_ascii=False)
 if scenario == "verbose":
     print("diagnostic output\n" * 10000, file=sys.stderr, flush=True)

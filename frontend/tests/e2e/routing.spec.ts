@@ -431,9 +431,12 @@ test('cancels a running process and preserves its history', async ({
   await page.goto('/')
   const title = `[cancel] Long task ${Date.now()}`
   const review = await start(page, await backlog(page, title), title)
-  await expect(review.getByRole('status')).toHaveText('Thinking…', {
-    timeout: 20000,
-  })
+  await expect(review.locator('.planning-reply-status')).toHaveText(
+    'Thinking…',
+    {
+      timeout: 20000,
+    },
+  )
   await review.getByRole('button', { name: 'Stop reply', exact: true }).click()
   await expect(
     review

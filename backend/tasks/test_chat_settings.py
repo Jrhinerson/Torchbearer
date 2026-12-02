@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from .adapters import RunnerFailure, arguments
@@ -101,6 +103,46 @@ def test_reset_restores_routing_and_preferences_are_per_stage(chat_task):
     assert task.chat_settings["integrate"]["sandbox"] == "read-only"
 
 
+def test_legacy_task_requires_routing_before_chat_settings(chat_task):
+    chat_task.routing_mode = None
+    chat_task.frontier_agent = None
+    chat_task.save()
+    with pytest.raises(Conflict, match="Choose task routing"):
+        save(chat_task, {"agent": "codex"})
+
+
+def test_handoffs_and_send_back_use_the_target_stages_preferences(chat_task):
+    task = save(chat_task, {"agent": "claude"})
+    task = save(task, {"model": "test-model", "thinking": "high"}, "integrate")
+    task = act(task.id, action="start", revision=task.revision)
+    assert Worker().run_once()
+    task.refresh_from_db()
+    plan = task.runs.first()
+    task = act(
+        task.id,
+        action="approve",
+        revision=task.revision,
+        run_id=plan.id,
+        fingerprint=plan.review_fingerprint,
+    )
+    implementation = task.runs.first()
+    assert implementation.agent == "codex"
+    assert implementation.execution_settings["model"] == "test-model"
+    assert implementation.execution_settings["effective_sandbox"] == "workspace-write"
+    assert Worker().run_once()
+    task.refresh_from_db()
+    task = act(
+        task.id,
+        action="send_back",
+        revision=task.revision,
+        run_id=implementation.id,
+        feedback="Clarify the plan",
+    )
+    returned = task.runs.first()
+    assert returned.stage == "plan" and returned.agent == "claude"
+    assert returned.execution_settings["model"] == ""
+
+
 @pytest.mark.parametrize("agent", ["codex", "claude", "pi"])
 def test_cli_arguments_apply_model_thinking_and_read_only(agent):
     args = arguments(
@@ -148,3 +190,59 @@ def test_preference_endpoint_keeps_routing_locked(chat_task, local_client):
     assert response.status_code == 200
     assert response.json()["stage_agents"]["plan"] == "claude"
     assert response.json()["frontier_agent"] == "codex"
+
+
+def test_worker_launches_captured_settings_and_retry_uses_new_preferences(chat_task, fake_cli):
+    fake_cli("codex", "settings")
+    task = save(chat_task, {"model": "test-model", "thinking": "high", "speed": "fast"})
+    task = act(task.id, action="start", revision=task.revision)
+    assert Worker().run_once()
+    first = task.runs.first()
+    assert first.state == "succeeded", first.error
+    args = json.loads(first.result["details"])["arguments"]
+    assert args[args.index("--model") + 1] == "test-model"
+    assert 'model_reasoning_effort="high"' in args
+    assert 'service_tier="priority"' in args
+    # Failed attempts may be retried with a new preference, retaining prior evidence.
+    first.state = "failed"
+    first.save(update_fields=["state"])
+    task.refresh_from_db()
+    task = save(task, {"model": "test-model", "speed": "standard"})
+    task = act(task.id, action="retry", revision=task.revision, run_id=first.id)
+    assert Worker().run_once()
+    second = task.runs.first()
+    assert second.state == "succeeded", second.error
+    assert 'service_tier="default"' in json.loads(second.result["details"])["arguments"]
+    first.refresh_from_db()
+    assert first.execution_settings["speed"] == "fast"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_chat_settings_migration_preserves_existing_attempts():
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+
+    executor = MigrationExecutor(connection)
+    latest = executor.loader.graph.leaf_nodes()
+    old = [("tasks", "0014_task_workspace_choice")]
+    try:
+        executor.migrate(old)
+        apps = executor.loader.project_state(old).apps
+        task = apps.get_model("tasks", "Task").objects.create(title="Existing chat")
+        run = apps.get_model("tasks", "AgentRun").objects.create(
+            task=task,
+            stage="plan",
+            agent="codex",
+            sequence=1,
+            state="succeeded",
+            result={"summary": "Preserved"},
+        )
+        executor = MigrationExecutor(connection)
+        executor.migrate(latest)
+        assert Task.objects.get(pk=task.pk).chat_settings == {}
+        from .models import AgentRun
+
+        migrated = AgentRun.objects.get(pk=run.pk)
+        assert migrated.execution_settings == {} and migrated.result["summary"] == "Preserved"
+    finally:
+        MigrationExecutor(connection).migrate(latest)

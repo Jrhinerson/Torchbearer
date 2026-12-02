@@ -39,3 +39,27 @@ def test_missing_cli_has_no_invented_models():
         result = capabilities(agent)
         assert len(result["models"]) == 1
         assert result["models"][0]["speeds"] == ["default"]
+
+
+def test_pi_catalog_maps_configured_models_and_thinking(monkeypatch):
+    monkeypatch.delenv("TORCHBEARER_PI_COMMAND", raising=False)
+    monkeypatch.setattr(
+        "tasks.capabilities.cli_output",
+        lambda *args: (
+            "provider model context max-out thinking images\n"
+            "ollama small:latest 32K 4K yes no\n"
+            "ollama plain:latest 32K 4K no no\n"
+        ),
+    )
+    models = capabilities("pi", ["pi"])["models"]
+    assert models[1]["id"] == "ollama/small:latest"
+    assert "high" in models[1]["thinking_levels"]
+    assert models[2]["thinking_levels"] == []
+
+
+def test_claude_without_effort_flag_offers_only_default_thinking(monkeypatch):
+    monkeypatch.delenv("TORCHBEARER_CLAUDE_COMMAND", raising=False)
+    monkeypatch.setattr("tasks.capabilities.cli_output", lambda *args: "--model <model>")
+    assert all(
+        not model["thinking_levels"] for model in capabilities("claude", ["claude"])["models"]
+    )

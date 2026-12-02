@@ -25,6 +25,7 @@ export function ChatSettings({
 }) {
   const id = useId()
   const search = useRef<HTMLInputElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   const saving = useRef(false)
   const [query, setQuery] = useState('')
   const [error, setError] = useState('')
@@ -69,6 +70,7 @@ export function ChatSettings({
   return (
     <div className="chat-settings" aria-label="Agent chat settings">
       <button
+        ref={trigger}
         type="button"
         className="button button-quiet chat-model-trigger"
         popoverTarget={id}
@@ -78,7 +80,11 @@ export function ChatSettings({
       >
         {agent && <AgentLogo agent={agent.id} />}
         <span>
-          {model?.id ? model.label : `${agent?.label ?? 'Agent'} · Default`}
+          {model?.id
+            ? model.label
+            : selected.model
+              ? `${selected.model} · Unavailable`
+              : `${agent?.label ?? 'Agent'} · Default`}
         </span>
         {selected.thinking && selected.thinking !== 'default' && (
           <span className="chat-setting-muted">
@@ -93,6 +99,14 @@ export function ChatSettings({
         role="dialog"
         aria-label="Model and thinking"
         className="chat-model-popover"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            event.currentTarget.hidePopover()
+            trigger.current?.focus()
+          }
+        }}
       >
         <div className="chat-model-columns">
           <div className="chat-model-list">

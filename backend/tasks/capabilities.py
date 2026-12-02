@@ -62,7 +62,7 @@ def capabilities(agent, command=None):
                 )
             if len(models) > 1:
                 note = "Models from the local Codex catalog; account access is checked at launch."
-        except OSError, ValueError, KeyError, TypeError:
+        except OSError, ValueError, KeyError, TypeError, AttributeError:
             models = models[:1]
     elif command and not os.environ.get(f"TORCHBEARER_{agent.upper()}_COMMAND"):
         bucket = int(time.monotonic() // 60)
