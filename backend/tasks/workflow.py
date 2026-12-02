@@ -11,6 +11,7 @@ from rest_framework.exceptions import APIException, ValidationError
 from workflows.profiles import snapshot_for, workflow_snapshot
 
 from .adapters import RunnerFailure, validate_result
+from .chat_settings import settings_snapshot, validate_chat_settings
 from .cli import resolve_command
 from .git import branch_commit
 from .models import AgentRun, Decision, Repository, Task
@@ -66,6 +67,22 @@ def update_settings(task_id, *, revision, **settings):
         get_object_or_404(Task, pk=task_id)
         raise Conflict()
     task = Task.objects.get(pk=task_id)
+    if "chat_stage" in settings:
+        stage = settings["chat_stage"]
+        if task.runs.filter(state__in=ACTIVE).exists() or (task.completed_at and stage != "retro"):
+            raise Conflict(
+                "Wait for active work or open a retrospective before changing chat settings."
+            )
+        value = validate_chat_settings(
+            settings["chat_settings"], agent_for(task, stage), stage, workflow_snapshot(task)
+        )
+        task.chat_settings = {**task.chat_settings}
+        if value:
+            task.chat_settings[stage] = value
+        else:
+            task.chat_settings.pop(stage, None)
+        task.save(update_fields=["chat_settings", "updated_at"])
+        return task
     if task.completed_at or task.runs.filter(state__in=ACTIVE).exists():
         raise Conflict("Cancel or wait for active work before updating task settings.")
     refresh_workflow = settings.pop("refresh_workflow", False)
@@ -230,6 +247,7 @@ def act(task_id, *, action, revision, run_id=None, fingerprint="", feedback=""):
                 "result_contract": workflow_snapshot(task).get("result_contract", 1),
             },
             agent=agent,
+            execution_settings=settings_snapshot(task, execution_stage, agent),
             feedback=feedback,
             input_fingerprint=baseline,
         )

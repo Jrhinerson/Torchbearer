@@ -62,6 +62,7 @@ export interface RunSummary {
   cancel_requested: boolean
 }
 export interface Run extends RunSummary {
+  execution_settings?: ChatSettings & { effective_sandbox?: string }
   result: {
     outcome?: string
     summary?: string
@@ -130,6 +131,7 @@ export interface WorkflowSnapshot {
 }
 
 export interface Task {
+  chat_settings?: Partial<Record<Stage | SupportStage, ChatSettings>>
   id: string
   title: string
   description: string
@@ -335,6 +337,8 @@ export const addRepository = (path: string) =>
 export const updateTaskSettings = (
   task: Task,
   settings: {
+    chat_stage?: Stage | SupportStage
+    chat_settings?: ChatSettings
     repository?: string
     routing_mode?: Approach
     frontier_agent?: FrontierAgent | null

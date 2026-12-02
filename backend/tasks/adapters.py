@@ -73,10 +73,38 @@ def preflight(agent):
         raise RunnerFailure(str(error), "blocked") from error
 
 
-def arguments(agent, stage, schema_path, workflow=None):
+def arguments(agent, stage, schema_path, workflow=None, execution_settings=None):
+    selected = execution_settings or {}
     policy = policy_for(stage, workflow)
+    sandbox = selected.get("sandbox", "default")
+    if sandbox not in {"default", "read-only", "workspace-write"} or (
+        sandbox == "workspace-write" and not policy.can_write
+    ):
+        raise RunnerFailure("The selected sandbox is incompatible with this stage.", "blocked")
+    options = []
+    if selected.get("model"):
+        options += ["--model", selected["model"]]
+    thinking = selected.get("thinking", "default")
+    if thinking != "default":
+        options += (
+            ["-c", f"model_reasoning_effort={json.dumps(thinking)}"]
+            if agent == "codex"
+            else ["--effort" if agent == "claude" else "--thinking", thinking]
+        )
+    speed = selected.get("speed", "default")
+    if speed != "default":
+        if agent != "codex" or speed not in {"standard", "fast"}:
+            raise RunnerFailure("The selected speed is unsupported.", "blocked")
+        options += [
+            "-c",
+            'service_tier="priority"' if speed == "fast" else 'service_tier="default"',
+        ]
     if agent == "codex":
-        sandbox = "workspace-write" if policy.can_write else "read-only"
+        sandbox = (
+            ("workspace-write" if policy.can_write else "read-only")
+            if sandbox == "default"
+            else sandbox
+        )
         return [
             "-a",
             "never",
@@ -87,13 +115,14 @@ def arguments(agent, stage, schema_path, workflow=None):
             sandbox,
             "--output-schema",
             str(schema_path),
+            *options,
             "-",
         ]
     if agent == "claude":
         tools = "Read,Grep,Glob"
-        if policy.can_write:
+        if policy.can_write and sandbox != "read-only":
             tools += ",Edit,Write,Bash"
-        elif policy.can_shell:
+        elif policy.can_shell and sandbox != "read-only":
             tools += ",Bash"
         return [
             "-p",
@@ -108,13 +137,14 @@ def arguments(agent, stage, schema_path, workflow=None):
             tools,
             "--json-schema",
             json.dumps(result_schema(RESULT_SCHEMA, workflow)),
+            *options,
         ]
     tools = "read,grep,find,ls"
-    if policy.can_write:
+    if policy.can_write and sandbox != "read-only":
         tools += ",edit,write,bash"
-    elif policy.can_shell:
+    elif policy.can_shell and sandbox != "read-only":
         tools += ",bash"
-    return ["--mode", "json", "--no-session", "--tools", tools]
+    return ["--mode", "json", "--no-session", "--tools", tools, *options]
 
 
 def validate_result(value, stage, workflow=None):
@@ -238,6 +268,7 @@ def execute(
     on_started=lambda version: None,
     timeout=1800,
     workflow=None,
+    execution_settings=None,
 ):
     command, version = preflight(agent)
     schema_path.parent.mkdir(parents=True, exist_ok=True)
@@ -250,7 +281,9 @@ def execute(
     last_update = started
     # Do not inherit Git variables that could redirect operations into another repository.
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    tree = ProcessTree([*command, *arguments(agent, stage, schema_path, workflow)], cwd, env)
+    tree = ProcessTree(
+        [*command, *arguments(agent, stage, schema_path, workflow, execution_settings)], cwd, env
+    )
 
     def read(stream, source):
         try:
