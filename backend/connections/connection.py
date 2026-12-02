@@ -105,9 +105,32 @@ class GitHubService:
         except GitHubRequestError as error:
             raise self._request_error(error) from None
 
-    def connect(self, login):
+    def auto_connect(self):
         self._require_enabled()
         with self.lock:
+            saved = connection_state()
+            revision = self.revision
+        if saved and saved.cli_login:
+            return self.verify()
+        accounts = self.scan()["accounts"]
+        if not accounts:
+            raise GitHubError(LOGIN_HELP, "login_required")
+        selected = next((account for account in accounts if account["active"]), accounts[0])
+        try:
+            return self.connect(selected["login"], expected_revision=revision)
+        except ReconnectRequired:
+            current = connection_state()
+            if current and current.cli_login:
+                return self.verify()
+            raise
+
+    def connect(self, login, *, expected_revision=None):
+        self._require_enabled()
+        with self.lock:
+            if expected_revision is not None and self.revision != expected_revision:
+                raise ReconnectRequired(
+                    "The GitHub connection changed. Reload Settings to continue."
+                )
             snapshot = connection_state()
             revision = self.revision
         _, account = self._credential(login)

@@ -95,6 +95,7 @@ def test_scan_uses_actionable_errors_and_never_links(client, service, monkeypatc
     [
         ("post", "github-scan"),
         ("post", "github-connect"),
+        ("post", "github-auto-connect"),
         ("post", "github-verify"),
         ("post", "github-browse"),
         ("delete", "github-connection"),
@@ -113,6 +114,31 @@ def test_disabled_service_and_bad_input_do_not_read_cli(client, service, setting
     assert write(client, "post", "github-connect", {"login": "chosen"}).status_code == 503
     assert client.get(reverse("github-connection")).json()["available"] is False
     assert not service.cli.logins
+
+
+def test_auto_connect_prefers_active_cli_account_and_preserves_user_choice(client, service):
+    first = write(client, "post", "github-auto-connect")
+    assert first.status_code == 200
+    assert first.json()["account"]["login"] == "first"
+    original = GitHubConnection.objects.get()
+    assert write(client, "post", "github-auto-connect").status_code == 200
+    assert GitHubConnection.objects.get().connection_id == original.connection_id
+    service.connect("chosen")
+    assert write(client, "post", "github-auto-connect").json()["account"]["login"] == "chosen"
+
+
+def test_auto_connect_handles_missing_login_and_concurrent_disconnect(client, service, monkeypatch):
+    monkeypatch.setattr(service.cli, "accounts", lambda: [])
+    assert write(client, "post", "github-auto-connect").json()["code"] == "login_required"
+    assert not GitHubConnection.objects.exists()
+
+    def disconnected_scan():
+        service.disconnect()
+        return [{"login": "first", "active": True}]
+
+    monkeypatch.setattr(service.cli, "accounts", disconnected_scan)
+    assert write(client, "post", "github-auto-connect").status_code == 409
+    assert not GitHubConnection.objects.exists()
 
 
 def test_issue_browse_uses_same_verified_token_and_filters_pull_requests(

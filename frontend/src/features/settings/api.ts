@@ -45,6 +45,8 @@ async function connectionRequest<T>(
 
 export const scanGitHub = () =>
   connectionRequest<{ accounts: GitHubCLIAccount[]; guidance: string }>('scan/')
+export const autoConnectGitHub = (signal?: AbortSignal) =>
+  connectionRequest<GitHubConnection>('auto-connect/', { signal })
 export const connectGitHub = (login: string) =>
   connectionRequest<GitHubConnection>('connect/', { login })
 export const disconnectGitHub = () =>

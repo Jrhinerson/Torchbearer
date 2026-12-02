@@ -2,7 +2,8 @@
 
 Install GitHub CLI 2.81.0 or newer on the machine running Torchbearer's backend.
 Sign in with `gh auth login --hostname github.com`. Open Settings / Connections /
-GitHub, choose Rescan, select the saved account, and choose Connect. A remote
+GitHub. Torchbearer automatically connects to the active saved CLI account.
+Choose Change account to use another saved account. A remote
 Torchbearer backend uses the CLI login on that remote machine.
 
 Torchbearer uses GitHub CLI's OAuth authorization and resolves the selected login
@@ -29,7 +30,8 @@ To add access, make the linked account active using
 `gh auth switch --hostname github.com --user LOGIN`, then run
 `gh auth refresh --hostname github.com --scopes read:project` and retry the picker.
 Organization policy and repository access also apply. Board imports support
-repository issues, with open/closed and optional repository filters.
+repository issues, with open/closed and optional repository filters. Issues are sorted
+by creation date, newest first, across all matching board items before pagination.
 
 ## Private clones
 
@@ -40,7 +42,7 @@ independently of Torchbearer's selected API account.
 ## Upgrade from Torchbearer's GitHub App
 
 Existing account names and numeric IDs survive migration and appear as requiring
-a CLI link. Rescan and connect a saved account explicitly. The old App token cannot
+a CLI link. Opening Settings automatically connects to the active saved CLI account. The old App token cannot
 be converted into a GitHub CLI OAuth grant.
 
 After verifying the new connection, open GitHub Settings ? Applications ?

@@ -80,6 +80,7 @@ no worker. Demo workspace previews are synthetic and labeled as demo evidence.
 | DELETE | `/api/v1/projects/<uuid>/` | Archive the project; keep files and associated tasks. |
 | POST | `/api/v1/projects/folders/` | Browse visible child folders with repository markers, parent, breadcrumbs, and location shortcuts; defaults to the server user's home. |
 | GET | `/api/v1/connections/github/` | Saved account identity and integration availability. |
+| POST | `/api/v1/connections/github/auto-connect/` | Verify the saved account or connect the active CLI account. |
 | POST | `/api/v1/connections/github/scan/` | Discover saved GitHub CLI accounts. |
 | POST | `/api/v1/connections/github/connect/` | Verify and link the requested CLI login. |
 | POST | `/api/v1/connections/github/verify/` | Verify the saved numeric GitHub identity. |
@@ -197,9 +198,11 @@ one Django process per data directory.
 `repositories.py` shares authenticated repository discovery between Add Project and
 issue import. `github_projects.py` queries ProjectV2 boards and items with signed,
 account- and filter-bound cursors. GitHub applies issue-state and repository filters
-before pagination. Source issues retain their repository/number identity.
+before Torchbearer orders all matching items by issue creation date and paginates
+the sorted result. Source issues retain their repository/number identity.
 
-Opening Settings verifies saved connections. Missing credentials require relinking,
+Opening Settings verifies saved connections and automatically links the active CLI
+account when a CLI account has yet to be selected. Missing credentials require relinking,
 while transient failures preserve account metadata. Existing App connections migrate
 to an unlinked CLI state while preserving their identity. Historical migrations remain
 available. See [GitHub setup and migration](github-app.md).

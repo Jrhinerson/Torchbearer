@@ -34,6 +34,22 @@ async function mockConnections(
     if (request.method() !== 'GET')
       expect(request.headers()['x-csrftoken']).toBeTruthy()
 
+    if (path.endsWith('/auto-connect/')) {
+      if (scanError || loggedOut) {
+        await route.fulfill({
+          status: 503,
+          json: {
+            detail: scanError || 'Run gh auth login --hostname github.com.',
+          },
+        })
+        return
+      }
+      if (!connection.account || connection.account.reauthorization_required) {
+        connection = { ...empty, account: { ...saved, id: 1, login: 'octo' } }
+      }
+      await route.fulfill({ json: connection })
+      return
+    }
     if (path.endsWith('/scan/')) {
       if (scanError) {
         await route.fulfill({ status: 503, json: { detail: scanError } })
@@ -65,21 +81,22 @@ async function mockConnections(
   await page.goto('/settings')
 }
 
-test('links a selected CLI account explicitly, verifies on reload, and unlinks', async ({
+test('automatically links the active CLI account and retains an account change on reload', async ({
   page,
 }) => {
   await mockConnections(page)
   const card = page.getByRole('article', { name: 'GitHub' })
-  await expect(card.getByText('Not connected')).toBeVisible()
-  await card.getByRole('button', { name: 'Rescan' }).click()
+  await expect(card.getByRole('link', { name: '@octo' })).toBeVisible()
+  await card.getByRole('button', { name: 'Change account' }).click()
   const chooser = card.getByRole('combobox', { name: 'GitHub CLI account' })
   await expect(chooser).toHaveValue('octo')
   await chooser.selectOption('selected')
-  await expect(card.getByText('Not connected')).toBeVisible()
+  await expect(card.getByRole('link', { name: '@octo' })).toBeVisible()
   await card.getByRole('button', { name: 'Connect', exact: true }).click()
   await expect(card.getByRole('link', { name: '@selected' })).toBeVisible()
   const verify = page.waitForResponse(
-    (response) => response.url().endsWith('/github/verify/') && response.ok(),
+    (response) =>
+      response.url().endsWith('/github/auto-connect/') && response.ok(),
   )
   await page.reload()
   await verify
@@ -88,7 +105,7 @@ test('links a selected CLI account explicitly, verifies on reload, and unlinks',
   await expect(card.getByText('Not connected')).toBeVisible()
 })
 
-test('offers an explicit relink for a saved GitHub App account', async ({
+test('automatically replaces a saved GitHub App connection with the CLI account', async ({
   page,
 }) => {
   await mockConnections(page, {
@@ -96,10 +113,7 @@ test('offers an explicit relink for a saved GitHub App account', async ({
     account: { ...saved, reauthorization_required: true },
   })
   const card = page.getByRole('article', { name: 'GitHub' })
-  await expect(card.getByText('Sign-in required')).toBeVisible()
-  await card.getByRole('button', { name: 'Rescan' }).click()
-  await card.getByRole('combobox').selectOption('selected')
-  await card.getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(card.getByRole('link', { name: '@octo' })).toBeVisible()
   await expect(card.getByText('Connected', { exact: true })).toBeVisible()
 })
 

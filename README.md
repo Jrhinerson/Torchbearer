@@ -61,13 +61,15 @@ Open **Project settings** from the sidebar or **Manage projects** to rename, pin
 
 Install GitHub CLI 2.81.0 or newer on the machine running Torchbearer and run
 `gh auth login --hostname github.com`. In **Settings / Connections / GitHub**,
-choose **Rescan**, select a saved account, and choose **Connect**. GitHub CLI manages
+Torchbearer automatically connects to the active saved account. **Change account**
+lets you select another saved account. GitHub CLI manages
 OAuth consent and credentials. **Change account** verifies the selected account before
 saving it. **Disconnect** removes the Torchbearer link.
 
 On **Operations**, choose **Pull from GitHub**. Browse **Repositories** directly or
 choose **GitHub Projects**, select an owner and board, and browse issues across its
-repositories. The board picker supports repository and open/closed filters.
+repositories, with the newest issues first by creation date. The board picker supports
+repository and open/closed filters.
 Reading boards needs the `read:project` OAuth scope. The picker explains how to
 grant access if needed. Choose an issue to populate an editable task draft, then
 **Add to backlog** to save its source link. The draft's **Project** field chooses
@@ -76,8 +78,7 @@ the local Torchbearer project.
 SQLite stores the selected account identity and CLI login. Torchbearer resolves
 credentials in memory and verifies the numeric account identity for GitHub reads.
 GitHub CLI owns credential storage and may use its configuration file when an OS
-credential store is unavailable. Existing GitHub App connections require an explicit
-CLI link after upgrading. See [GitHub setup and migration](docs/github-app.md).
+credential store is unavailable. Existing GitHub App connections adopt the active CLI account when Settings opens. See [GitHub setup and migration](docs/github-app.md).
 
 Private HTTPS clones use Git's credential configuration. Run
 `gh auth setup-git --hostname github.com` to configure GitHub CLI as Git's helper.

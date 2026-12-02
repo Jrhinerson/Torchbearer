@@ -48,6 +48,13 @@ class GitHubScanView(GitHubView):
         return Response(github.scan())
 
 
+class GitHubAutoConnectView(GitHubView):
+    http_method_names = ["post", "options"]
+
+    def post(self, request):
+        return Response(github.auto_connect())
+
+
 class GitHubVerifyView(GitHubView):
     http_method_names = ["post", "options"]
 

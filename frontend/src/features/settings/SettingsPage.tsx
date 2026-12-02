@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import {
+  autoConnectGitHub,
   connectGitHub,
   disconnectGitHub,
   getGitHubConnection,
   scanGitHub,
-  verifyGitHubConnection,
   type GitHubCLIAccount,
   type GitHubConnection,
 } from './api'
@@ -32,12 +32,8 @@ export default function SettingsPage({
       .then(async (result) => {
         if (controller.signal.aborted) return
         setConnection(result)
-        if (
-          result.available &&
-          result.account &&
-          !result.account.reauthorization_required
-        ) {
-          const verified = await verifyGitHubConnection(controller.signal)
+        if (result.available) {
+          const verified = await autoConnectGitHub(controller.signal)
           if (!controller.signal.aborted) setConnection(verified)
         }
       })
@@ -122,7 +118,7 @@ export default function SettingsPage({
             </svg>
             <div className="connection-heading">
               <h3 id="github-heading">GitHub</h3>
-              <p>Connect an account saved in GitHub CLI on this machine.</p>
+              <p>Automatically connects using your saved GitHub CLI account.</p>
             </div>
             <span className="badge">
               {account?.reauthorization_required
