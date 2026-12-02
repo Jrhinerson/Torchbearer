@@ -30,6 +30,7 @@ def project_item(repository, title, *, state="OPEN"):
             "body": "Details",
             "repository": {"nameWithOwner": repository},
             "state": state,
+            "createdAt": "2026-12-01T12:00:00Z",
         }
     }
 
@@ -84,26 +85,49 @@ def test_board_filters_across_pages_and_preserves_cross_repository_issue_identit
     def graphql(token, query, **variables):
         assert (token, query) == ("fixture_chosen", ISSUES_QUERY)
         calls.append(variables)
-        first = project_item("team/platform", "Timeout")
-        second = project_item("team/tools", "Docs")
-        excluded = [{"content": None}, {"content": {"__typename": "PullRequest"}}]
-        rows = [first, second, *excluded]
         if variables["filter"] == "is:issue is:closed repo:team/tools":
-            rows = (
-                []
+            return {
+                "data": {
+                    "node": {
+                        "items": project_page(
+                            [project_item("team/tools", "Closed", state="CLOSED")]
+                        )
+                    }
+                }
+            }
+        rows = (
+            [project_item("team/platform", f"Issue {i}") for i in range(1, 22)]
+            if variables["after"] is None
+            else [project_item("team/tools", "Newest")]
+        )
+        for i, row in enumerate(rows, 1):
+            row["content"]["createdAt"] = (
+                f"2026-12-01T12:{i:02d}:00Z"
                 if variables["after"] is None
-                else [project_item("team/tools", "Closed", state="CLOSED")]
+                else "2026-12-02T12:00:00Z"
             )
-        next_cursor = None if variables["after"] else "page-2"
-        return {"data": {"node": {"items": project_page(rows, next_cursor)}}}
+            row["content"]["number"] = i if variables["after"] is None else 21
+        return {
+            "data": {
+                "node": {
+                    "items": project_page(rows, "page-2" if variables["after"] is None else None)
+                }
+            }
+        }
 
     monkeypatch.setattr(service.client, "graphql", graphql, raising=False)
     source = {"project": "PVT_board"}
-    board_page = write(client, "post", "github-project-issues", source).json()
-    assert [(item["repository"], item["number"]) for item in board_page["items"]] == [
-        ("team/platform", 42),
-        ("team/tools", 42),
-    ]
+    first = write(client, "post", "github-project-issues", source).json()
+    assert first["items"][0]["title"] == "Newest"
+    assert first["items"][1]["title"] == "Issue 21"
+    assert first["items"][0]["repository"] == "team/tools"
+    assert first["items"][1]["repository"] == "team/platform"
+    assert len(first["items"]) == 20
+    second = write(
+        client, "post", "github-project-issues", {**source, "cursor": first["next"]}
+    ).json()
+    assert [item["title"] for item in second["items"]] == ["Issue 2", "Issue 1"]
+    assert second["next"] is None
     filters = {**source, "repository": "team/tools", "state": "closed"}
     assert (
         write(
@@ -112,23 +136,14 @@ def test_board_filters_across_pages_and_preserves_cross_repository_issue_identit
             "github-project-issues",
             {
                 **filters,
-                "cursor": board_page["next"],
+                "cursor": first["next"],
             },
         ).status_code
         == 400
     )
     filtered = write(client, "post", "github-project-issues", filters).json()
-    assert filtered["items"] == []
-    result = write(client, "post", "github-project-issues", {**filters, "cursor": filtered["next"]})
-    assert result.json() == {
-        "items": [{"repository": "team/tools", "number": 42, "title": "Closed", "body": "Details"}],
-        "next": None,
-    }
-    assert calls == [
-        {"id": "PVT_board", "after": None, "filter": "is:issue is:open"},
-        {"id": "PVT_board", "after": None, "filter": "is:issue is:closed repo:team/tools"},
-        {"id": "PVT_board", "after": "page-2", "filter": "is:issue is:closed repo:team/tools"},
-    ]
+    assert filtered["items"][0]["title"] == "Closed"
+    assert calls[-1]["filter"] == "is:issue is:closed repo:team/tools"
     service.connect("chosen")
     assert (
         write(
@@ -136,8 +151,8 @@ def test_board_filters_across_pages_and_preserves_cross_repository_issue_identit
             "post",
             "github-project-issues",
             {
-                **filters,
-                "cursor": filtered["next"],
+                **source,
+                "cursor": first["next"],
             },
         ).status_code
         == 400

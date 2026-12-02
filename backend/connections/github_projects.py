@@ -1,5 +1,7 @@
 """Read GitHub Projects boards and the repository issues they contain."""
 
+from datetime import datetime
+
 from django.core import signing
 from rest_framework.exceptions import ValidationError
 
@@ -27,11 +29,11 @@ ISSUES_QUERY = """
 query TorchbearerProjectIssues($id: ID!, $after: String, $filter: String!) {
   node(id: $id) {
     ... on ProjectV2 {
-      items(first: 20, after: $after, query: $filter) {
+      items(first: 100, after: $after, query: $filter) {
         nodes {
           content {
             __typename
-            ... on Issue { number title body state repository { nameWithOwner } }
+            ... on Issue { number title body state createdAt repository { nameWithOwner } }
           }
         }
         pageInfo { hasNextPage endCursor }
@@ -143,13 +145,23 @@ def list_projects(client, token, connection, owner, cursor):
 
 
 def project_issues(client, token, connection, project, repository, state, cursor):
-    context = ["issues", project, repository.lower(), state]
-    after = _decode(cursor, connection, context)
+    context = ["issues-newest", project, repository.lower(), state]
+    offset = _decode(cursor, connection, context) or "0"
+    if not offset.isdecimal():
+        raise ValidationError({"cursor": "Reload the list to continue browsing."})
+    offset = int(offset)
     filter_query = f"is:issue is:{state}"
     if repository:
         filter_query += f" repo:{repository}"
-    data = _query(client, token, ISSUES_QUERY, id=project, after=after, filter=filter_query)
-    rows, next_cursor = _page(data.get("node"), "items", connection, context)
+    rows = []
+    after = None
+    while True:
+        data = _query(client, token, ISSUES_QUERY, id=project, after=after, filter=filter_query)
+        entries, next_page = _page(data.get("node"), "items", connection, context)
+        rows.extend(entries)
+        if not next_page:
+            break
+        after = _decode(next_page, connection, context)
     issues = []
     for row in rows:
         issue = row.get("content") if isinstance(row, dict) else None
@@ -164,5 +176,17 @@ def project_issues(client, token, connection, project, repository, state, cursor
             and issue.get("state") == state.upper()
             and (item := issue_summary(name, issue))
         ):
-            issues.append(item)
-    return {"items": issues, "next": next_cursor}
+            try:
+                created = datetime.fromisoformat(issue["createdAt"])
+                if created.tzinfo is None:
+                    raise ValueError
+            except KeyError, TypeError, ValueError:
+                raise _invalid_response() from None
+            issues.append((created, name.lower(), item["number"], item))
+    issues.sort(key=lambda issue: issue[:3], reverse=True)
+    next_cursor = (
+        signing.dumps([str(connection.connection_id), context, str(offset + 20)], salt=CURSOR_SALT)
+        if offset + 20 < len(issues)
+        else None
+    )
+    return {"items": [issue[3] for issue in issues[offset : offset + 20]], "next": next_cursor}
