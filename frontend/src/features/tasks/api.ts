@@ -7,6 +7,19 @@ export type Agent = 'codex' | 'claude' | 'pi'
 export type Approach = 'frontier' | 'hybrid' | 'local_only'
 export type FrontierAgent = Exclude<Agent, 'pi'>
 export type WorkspaceMode = 'worktree' | 'local'
+export interface AgentModel {
+  id: string
+  label: string
+  thinking_levels: string[]
+  speeds: string[]
+}
+export interface ChatSettings {
+  agent?: Agent
+  model?: string
+  thinking?: string
+  speed?: string
+  sandbox?: 'default' | 'read-only' | 'workspace-write'
+}
 export interface Repository {
   id: string
   name: string
@@ -19,6 +32,9 @@ export interface Routing {
     label: string
     kind: 'frontier' | 'local'
     available: boolean
+    models?: AgentModel[]
+    capability_note?: string
+    sandboxes?: string[]
   }[]
   approaches: { id: Approach; label: string }[]
   worker: {
