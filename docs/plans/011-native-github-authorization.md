@@ -1,6 +1,6 @@
 # Native GitHub App authorization
 
-Status: Implemented and verified locally on Windows. Live authorization awaits the publisher's one-time GitHub App registration and public Client ID; see [setup](../github-app.md).
+Status: Superseded by GitHub CLI account linking and GitHub Projects imports. This file retains the historical implementation record. Current setup is in [GitHub CLI setup and migration](../github-app.md).
 
 Base: `2c0700f`. Builds on the two GitHub Connections commits already on this branch. No additional prerequisite commits outside this change. Commit locally between chunks; do not push.
 

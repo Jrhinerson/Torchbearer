@@ -147,7 +147,7 @@ export default function GitHubRepositoryPicker({
       </div>
       {loaded && !busy && !status && !results.length && (
         <p className="project-hint">
-          No matching repositories. Check the app’s repository access or use a
+          No matching repositories. Check the linked account’s access or use a
           Git URL.
         </p>
       )}

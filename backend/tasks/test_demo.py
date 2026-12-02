@@ -36,7 +36,7 @@ def test_demo_renders_mixed_evidence_but_blocks_all_writes_and_workers(
     assert flow["read_only"]
     assert flow["runs"][0]["result"]["artifacts"]["decision"]["options"]
     assert client.get(f"/api/v1/tasks/{task_id}/workspace/").json()["diff"] == ""
-    for path in ["tasks/", f"tasks/{task_id}/actions/", "projects/", "connections/github/device/"]:
+    for path in ["tasks/", f"tasks/{task_id}/actions/", "projects/", "connections/github/scan/"]:
         assert client.post(f"/api/v1/{path}", {}, format="json").status_code == 403
     assert client.delete(f"/api/v1/tasks/{task_id}/").status_code == 403
     assert Task.objects.count() == 40

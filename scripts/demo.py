@@ -33,7 +33,7 @@ def main():
             TORCHBEARER_DATA_DIR=directory,
             TORCHBEARER_DEMO="1",
             DJANGO_SETTINGS_MODULE="config.settings",
-            TORCHBEARER_GITHUB_CLIENT_ID="",
+            TORCHBEARER_GITHUB_CLI_ENABLED="0",
             TORCHBEARER_BACKEND_PORT=str(args.backend_port),
             TORCHBEARER_FRONTEND_PORT=str(args.frontend_port),
         )

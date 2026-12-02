@@ -4,7 +4,8 @@ import re
 from django.core import signing
 from rest_framework.exceptions import ValidationError
 
-from .device import github
+from .api import GitHubRequestError
+from .connection import github
 
 PAGE_SIZE = 20
 REPO_NAME = r"[a-zA-Z0-9-]{1,39}/[a-zA-Z0-9_.-]{1,100}"
@@ -41,6 +42,15 @@ def parse_repository(value):
     return name
 
 
+def repository_page(client, token, page):
+    data, has_next = client.api_page(
+        "user/repos", token, page=page, per_page=PAGE_SIZE, sort="full_name", direction="asc"
+    )
+    if not isinstance(data, list):
+        raise GitHubRequestError("GitHub returned an invalid repository list. Please try again.")
+    return [item for row in data if (item := repository_summary(row))], has_next
+
+
 def discover_repositories(repository="", cursor=""):
     def query(client, token, connection):
         if repository:
@@ -48,7 +58,7 @@ def discover_repositories(repository="", cursor=""):
             result = repository_summary(client.repository_json(f"/repos/{name}", token))
             return {"repositories": [result] if result else [], "next": None}
 
-        generation = hashlib.sha256(connection.credential_id.bytes).hexdigest()
+        generation = hashlib.sha256(connection.connection_id.bytes).hexdigest()
         page = 1
         if cursor:
             try:
@@ -57,17 +67,8 @@ def discover_repositories(repository="", cursor=""):
                     raise ValueError
             except ValueError, TypeError, signing.BadSignature:
                 raise ValidationError({"cursor": "Reload the list to continue browsing."}) from None
-        data = client.repository_json(
-            f"/user/repos?per_page={PAGE_SIZE}&page={page}&sort=full_name&direction=asc",
-            token,
-            listing=True,
-        )
-        results = [item for row in data if (item := repository_summary(row))]
-        next_cursor = (
-            signing.dumps([generation, page + 1], salt=CURSOR_SALT)
-            if len(data) == PAGE_SIZE
-            else None
-        )
+        results, has_next = repository_page(client, token, page)
+        next_cursor = signing.dumps([generation, page + 1], salt=CURSOR_SALT) if has_next else None
         return {"repositories": results, "next": next_cursor}
 
     return github.repository_query(query)

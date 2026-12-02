@@ -1,10 +1,13 @@
 from django.urls import path
 
 from .views import (
+    GitHubAutoConnectView,
     GitHubBrowseView,
-    GitHubCancelView,
     GitHubConnectView,
-    GitHubPollView,
+    GitHubProjectIssuesView,
+    GitHubProjectOwnersView,
+    GitHubProjectsView,
+    GitHubScanView,
     GitHubVerifyView,
     GitHubView,
 )
@@ -12,8 +15,11 @@ from .views import (
 urlpatterns = [
     path("github/", GitHubView.as_view(), name="github-connection"),
     path("github/connect/", GitHubConnectView.as_view(), name="github-connect"),
-    path("github/poll/", GitHubPollView.as_view(), name="github-poll"),
-    path("github/cancel/", GitHubCancelView.as_view(), name="github-cancel"),
+    path("github/scan/", GitHubScanView.as_view(), name="github-scan"),
+    path("github/auto-connect/", GitHubAutoConnectView.as_view(), name="github-auto-connect"),
     path("github/verify/", GitHubVerifyView.as_view(), name="github-verify"),
     path("github/browse/", GitHubBrowseView.as_view(), name="github-browse"),
+    path("github/project-owners/", GitHubProjectOwnersView.as_view(), name="github-project-owners"),
+    path("github/projects/", GitHubProjectsView.as_view(), name="github-projects"),
+    path("github/project-issues/", GitHubProjectIssuesView.as_view(), name="github-project-issues"),
 ]
