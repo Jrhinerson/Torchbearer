@@ -15,6 +15,7 @@ if DEMO_MODE and (
 ):
     raise RuntimeError("Demo mode requires a separate TORCHBEARER_DATA_DIR.")
 TORCHBEARER_RUN_TIMEOUT = max(1, int(os.environ.get("TORCHBEARER_RUN_TIMEOUT", "1800")))
+TORCHBEARER_GITHUB_CLI_ENABLED = os.environ.get("TORCHBEARER_GITHUB_CLI_ENABLED", "1") == "1"
 # Public publisher configuration. Device OAuth never requires an embedded app secret/private key.
 TORCHBEARER_GITHUB_CLIENT_ID = os.environ.get(
     "TORCHBEARER_GITHUB_CLIENT_ID", GITHUB_CLIENT_ID

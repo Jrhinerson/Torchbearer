@@ -9,7 +9,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 API_URL = "https://api.github.com"
 USER_URL = f"{API_URL}/user"
 MAX_RESPONSE_BYTES = 65536
-LOGIN_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
+LOGIN_PATTERN = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9-]{0,38}\Z")
 
 
 class GitHubRequestError(Exception):

@@ -6,13 +6,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import issues
-from .credentials import CredentialError
-from .device import GitHubError, github
+from .api import LOGIN_PATTERN
+from .connection import github
 from .repositories import repository_page
 
 
-class AuthorizationSerializer(serializers.Serializer):
-    authorization_id = serializers.UUIDField()
+class ConnectSerializer(serializers.Serializer):
+    login = serializers.RegexField(LOGIN_PATTERN, max_length=39)
 
 
 @method_decorator(csrf_protect, name="dispatch")
@@ -25,11 +25,6 @@ class GitHubView(APIView):
         response["Cache-Control"] = "no-store"
         return response
 
-    def handle_exception(self, exc):
-        if isinstance(exc, CredentialError):
-            exc = GitHubError(str(exc))
-        return super().handle_exception(exc)
-
     def get(self, request):
         return Response(github.status())
 
@@ -41,25 +36,16 @@ class GitHubConnectView(GitHubView):
     http_method_names = ["post", "options"]
 
     def post(self, request):
-        return Response(github.connect())
+        serializer = ConnectSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(github.connect(serializer.validated_data["login"]))
 
 
-class GitHubPollView(GitHubView):
+class GitHubScanView(GitHubView):
     http_method_names = ["post", "options"]
 
     def post(self, request):
-        serializer = AuthorizationSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        return Response(github.poll(serializer.validated_data["authorization_id"]))
-
-
-class GitHubCancelView(GitHubView):
-    http_method_names = ["post", "options"]
-
-    def post(self, request):
-        serializer = AuthorizationSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        return Response(github.cancel(serializer.validated_data["authorization_id"]))
+        return Response(github.scan())
 
 
 class GitHubVerifyView(GitHubView):

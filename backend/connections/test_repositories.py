@@ -20,7 +20,7 @@ def test_repository_pages_are_bound_to_connection_and_return_only_safe_metadata(
             assert path == "/repos/owner/project"
             return {"full_name": "owner/project", "private": True, "clone_url": "ignored"}
 
-    connection = SimpleNamespace(credential_id=uuid4())
+    connection = SimpleNamespace(connection_id=uuid4())
     monkeypatch.setattr(
         repositories.github,
         "repository_query",
@@ -44,6 +44,6 @@ def test_repository_pages_are_bound_to_connection_and_return_only_safe_metadata(
         ],
         "next": None,
     }
-    connection.credential_id = uuid4()
+    connection.connection_id = uuid4()
     with pytest.raises(ValidationError, match="Reload the list"):
         repositories.discover_repositories(cursor=first["next"])

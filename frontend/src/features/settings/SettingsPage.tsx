@@ -1,18 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
-import { ApiError } from '../../lib/api'
+import { useEffect, useState } from 'react'
 import {
-  cancelGitHub,
   connectGitHub,
   disconnectGitHub,
   getGitHubConnection,
-  githubVerificationUrl,
-  pollGitHub,
+  scanGitHub,
   verifyGitHubConnection,
+  type GitHubCLIAccount,
+  type GitHubConnection,
 } from './api'
-import type { GitHubConnection } from './api'
-
-type Action = 'connect' | 'cancel' | 'disconnect' | 'verify'
-
 import ManageProjects from '../projects/ManageProjects'
 import ProjectSettings from '../projects/ProjectSettings'
 
@@ -22,15 +17,14 @@ export default function SettingsPage({
   projectId?: string
 }) {
   const [connection, setConnection] = useState<GitHubConnection | null>(null)
+  const [accounts, setAccounts] = useState<GitHubCLIAccount[] | null>(null)
+  const [login, setLogin] = useState('')
+  const [guidance, setGuidance] = useState('')
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState<Action | null>(null)
-  const [copied, setCopied] = useState(false)
-  const [reload, setReload] = useState(0)
-  const browser = useRef<Window | null>(null)
+  const [busy, setBusy] = useState(true)
   const account = connection?.account
-  const authorization = connection?.authorization
-  const authorizationId = authorization?.id
-  const pending = authorization?.state === 'pending'
+  const connecting = accounts !== null
+  const canChange = account && !account.reauthorization_required
 
   useEffect(() => {
     const controller = new AbortController()
@@ -38,129 +32,67 @@ export default function SettingsPage({
       .then(async (result) => {
         if (controller.signal.aborted) return
         setConnection(result)
-        setError('')
         if (
           result.available &&
           result.account &&
-          !result.account.reauthorization_required &&
-          result.authorization?.state !== 'pending'
+          !result.account.reauthorization_required
         ) {
-          setBusy('verify')
-          try {
-            const verified = await verifyGitHubConnection(controller.signal)
-            if (!controller.signal.aborted) setConnection(verified)
-          } finally {
-            if (!controller.signal.aborted) setBusy(null)
-          }
+          const verified = await verifyGitHubConnection(controller.signal)
+          if (!controller.signal.aborted) setConnection(verified)
         }
       })
       .catch((cause: Error) => {
         if (!controller.signal.aborted) setError(cause.message)
       })
+      .finally(() => {
+        if (!controller.signal.aborted) setBusy(false)
+      })
     return () => controller.abort()
-  }, [reload])
+  }, [])
 
-  useEffect(() => {
-    if (!pending || !authorizationId || busy) return
-    const controller = new AbortController()
-    let timer: number
-    async function check() {
-      try {
-        let result: GitHubConnection
-        try {
-          result = await pollGitHub(authorizationId!, controller.signal)
-        } catch (cause) {
-          // A backend restart or another tab may have ended this attempt.
-          if (!(cause instanceof ApiError) || cause.status !== 409) throw cause
-          result = await getGitHubConnection(controller.signal)
-        }
-        if (controller.signal.aborted) return
-        setConnection(result)
-        setError('')
-        if (result.authorization?.state === 'pending')
-          timer = window.setTimeout(
-            check,
-            Math.max(1000, result.authorization.poll_after * 1000),
-          )
-      } catch (cause) {
-        if (controller.signal.aborted) return
-        setError((cause as Error).message)
-        timer = window.setTimeout(check, 5000)
-      }
-    }
-    timer = window.setTimeout(check, 500)
-    return () => {
-      controller.abort()
-      window.clearTimeout(timer)
-    }
-  }, [authorizationId, pending, busy])
-
-  useEffect(() => {
-    if (
-      pending &&
-      authorization?.user_code &&
-      authorization.verification_url === githubVerificationUrl &&
-      browser.current
-    ) {
-      if (!browser.current.closed)
-        browser.current.location.replace(githubVerificationUrl)
-      browser.current = null
-    }
-    if (!pending && browser.current) {
-      browser.current.close()
-      browser.current = null
-    }
-  }, [pending, authorization?.user_code, authorization?.verification_url])
-
-  useEffect(
-    () => () => {
-      // Only close our temporary loading tab, never a GitHub tab handed to the user.
-      browser.current?.close()
-      browser.current = null
-    },
-    [],
-  )
-
-  async function act(action: Action) {
-    if (action === 'connect') {
-      // Reserve a tab during the click so popup blockers cannot block the async handoff.
-      browser.current = window.open('about:blank', '_blank')
-      if (browser.current) {
-        browser.current.opener = null
-        browser.current.document.title = 'Connecting to GitHub'
-        browser.current.document.body.textContent =
-          'Preparing GitHub sign-in. Your one-time code will appear in Torchbearer Settings.'
-      }
-    }
-    setBusy(action)
+  async function run(action: () => Promise<void>) {
+    setBusy(true)
     setError('')
-    setCopied(false)
     try {
-      const result =
-        action === 'connect'
-          ? await connectGitHub()
-          : action === 'cancel'
-            ? await cancelGitHub(authorization!.id)
-            : action === 'verify'
-              ? await verifyGitHubConnection()
-              : await disconnectGitHub()
-      setConnection(result)
+      await action()
     } catch (cause) {
       setError((cause as Error).message)
-      browser.current?.close()
-      browser.current = null
     } finally {
-      setBusy(null)
+      setBusy(false)
     }
   }
 
-  async function copyCode() {
-    try {
-      await navigator.clipboard.writeText(authorization!.user_code)
-      setCopied(true)
-    } catch {
-      setError('Could not copy the code. Select and copy it manually.')
-    }
+  function rescan() {
+    void run(async () => {
+      if (!connection) setConnection(await getGitHubConnection())
+      setAccounts([])
+      setGuidance('')
+      const { accounts: found, guidance: help } = await scanGitHub()
+      setAccounts(found)
+      setGuidance(help)
+      setLogin((previous) =>
+        found.some((item) => item.login === previous)
+          ? previous
+          : (found.find((item) => item.active)?.login ?? found[0]?.login ?? ''),
+      )
+    })
+  }
+
+  function link() {
+    void run(async () => {
+      setConnection(await connectGitHub(login))
+      setAccounts(null)
+      setGuidance('')
+    })
+  }
+
+  function disconnect() {
+    void run(async () => {
+      setConnection(await disconnectGitHub())
+      setAccounts(null)
+      setGuidance('')
+      setLogin('')
+    })
   }
 
   return (
@@ -190,9 +122,7 @@ export default function SettingsPage({
             </svg>
             <div className="connection-heading">
               <h3 id="github-heading">GitHub</h3>
-              <p>
-                Choose a GitHub account and authorize access in your browser.
-              </p>
+              <p>Connect an account saved in GitHub CLI on this machine.</p>
             </div>
             <span className="badge">
               {account?.reauthorization_required
@@ -219,146 +149,84 @@ export default function SettingsPage({
             </div>
           )}
 
-          {!connection && !error && <p role="status">Loading connections…</p>}
+          {!connection && busy && <p role="status">Loading connections?</p>}
           {account?.reauthorization_required && (
             <p className="feedback feedback-info">
-              Authorize this account for Torchbearer to reconnect.
+              Choose a saved GitHub CLI account to reconnect.
             </p>
           )}
           {connection && !connection.available && (
-            <div className="feedback feedback-info">
-              <p>{connection.unavailable_reason}</p>
-              <button
-                className="button button-link"
-                onClick={() => setReload((value) => value + 1)}
-              >
-                Reload connections
-              </button>
-            </div>
+            <p className="feedback feedback-info">
+              {connection.unavailable_reason}
+            </p>
           )}
-
-          {pending && (
-            <div
-              className="feedback feedback-info github-authorization"
-              role="status"
-            >
-              {authorization.user_code ? (
-                <>
-                  <p>
-                    Enter this one-time code in the GitHub tab, then authorize
-                    the account you want to connect.
-                  </p>
-                  <div className="github-code-row">
-                    <code className="github-device-code">
-                      {authorization.user_code}
-                    </code>
-                    <button
-                      className="button button-secondary"
-                      onClick={copyCode}
-                    >
-                      {copied ? 'Copied' : 'Copy code'}
-                    </button>
-                  </div>
-                  <a
-                    className="button button-secondary"
-                    href={githubVerificationUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Continue on GitHub
-                  </a>
-                  <p>
-                    Waiting for authorization…
-                    {authorization.expires_at && (
-                      <>
-                        {' '}
-                        Code expires at{' '}
-                        <time dateTime={authorization.expires_at}>
-                          {new Date(
-                            authorization.expires_at,
-                          ).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </time>
-                        .
-                      </>
-                    )}
-                  </p>
-                </>
-              ) : (
-                <p>Requesting a GitHub sign-in code…</p>
-              )}
-              <button
-                className="button button-quiet"
-                disabled={busy !== null}
-                aria-busy={busy === 'cancel'}
-                onClick={() => act('cancel')}
-              >
-                {busy === 'cancel' ? 'Cancelling…' : 'Cancel sign-in'}
-              </button>
-            </div>
-          )}
-
-          {authorization?.error && (
-            <p
-              className={`feedback ${pending ? 'feedback-warning' : 'feedback-error'}`}
-              role="alert"
-            >
-              {authorization.error}
+          {guidance && (
+            <p className="feedback feedback-info" role="status">
+              {guidance}
             </p>
           )}
           {error && (
-            <div className="feedback feedback-error" role="alert">
-              <p>{error}</p>
-              {!connection && (
-                <button
-                  className="button button-secondary"
-                  onClick={() => setReload((value) => value + 1)}
-                >
-                  Try again
-                </button>
-              )}
-            </div>
+            <p className="feedback feedback-error" role="alert">
+              {error}
+            </p>
           )}
 
-          <div className="connection-actions">
-            {account && !account.reauthorization_required && !pending && (
+          {connecting && accounts.length > 0 && (
+            <div className="connection-actions">
+              <label className="field-label">
+                GitHub CLI account
+                <select
+                  className="field"
+                  value={login}
+                  disabled={busy}
+                  onChange={(event) => setLogin(event.target.value)}
+                >
+                  {accounts.map((item) => (
+                    <option key={item.login} value={item.login}>
+                      @{item.login}
+                      {item.active ? ' (active in gh)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <button
-                className="button button-quiet"
-                disabled={busy !== null || !connection?.available}
-                aria-busy={busy === 'verify'}
-                onClick={() => act('verify')}
-              >
-                {busy === 'verify'
-                  ? 'Checking connection…'
-                  : 'Check connection'}
-              </button>
-            )}
-            {!pending && (
-              <button
+                type="button"
                 className="button button-primary"
-                disabled={!connection?.available || busy !== null}
-                aria-busy={busy === 'connect'}
-                onClick={() => act('connect')}
+                disabled={busy || !login}
+                onClick={link}
               >
-                {busy === 'connect'
-                  ? 'Starting sign-in…'
-                  : account?.reauthorization_required
-                    ? 'Reconnect GitHub'
-                    : account
-                      ? 'Change account'
-                      : 'Connect GitHub'}
+                Connect
+              </button>
+            </div>
+          )}
+          <div className="connection-actions">
+            {canChange && !connecting && (
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={busy || !connection?.available}
+                onClick={rescan}
+              >
+                Change account
               </button>
             )}
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={busy || connection?.available === false}
+              aria-busy={busy}
+              onClick={rescan}
+            >
+              Rescan
+            </button>
             {account && (
               <button
-                className="button button-secondary"
-                disabled={busy !== null}
-                aria-busy={busy === 'disconnect'}
-                onClick={() => act('disconnect')}
+                type="button"
+                className="button button-quiet"
+                disabled={busy}
+                onClick={disconnect}
               >
-                {busy === 'disconnect' ? 'Disconnecting…' : 'Disconnect'}
+                Disconnect
               </button>
             )}
           </div>

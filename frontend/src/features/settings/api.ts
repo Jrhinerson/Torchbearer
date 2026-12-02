@@ -1,6 +1,4 @@
-import { ApiError, requestJson } from '../../lib/api'
-
-export const githubVerificationUrl = 'https://github.com/login/device'
+import { requestJson } from '../../lib/api'
 
 export interface GitHubConnection {
   available: boolean
@@ -12,15 +10,11 @@ export interface GitHubConnection {
     connected_at: string
     reauthorization_required: boolean
   } | null
-  authorization: {
-    id: string
-    state: 'pending' | 'failed' | 'expired'
-    user_code: string
-    verification_url: string
-    expires_at: string | null
-    poll_after: number
-    error: string
-  } | null
+}
+
+export interface GitHubCLIAccount {
+  login: string
+  active: boolean
 }
 
 export function getGitHubConnection(signal?: AbortSignal) {
@@ -30,37 +24,30 @@ export function getGitHubConnection(signal?: AbortSignal) {
   })
 }
 
-async function connectionRequest(
+async function connectionRequest<T>(
   path: string,
-  method = 'POST',
-  authorizationId?: string,
-  signal?: AbortSignal,
+  {
+    method = 'POST',
+    login,
+    signal,
+  }: { method?: string; login?: string; signal?: AbortSignal } = {},
 ) {
   const { csrfToken } = await requestJson<{ csrfToken: string }>('csrf/', {
     signal,
   })
-  return requestJson<GitHubConnection>(`connections/github/${path}`, {
+  return requestJson<T>(`connections/github/${path}`, {
     method,
     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
-    body: authorizationId
-      ? JSON.stringify({ authorization_id: authorizationId })
-      : undefined,
+    body: login ? JSON.stringify({ login }) : undefined,
     signal,
   })
 }
 
-export const connectGitHub = () => connectionRequest('connect/')
-export const disconnectGitHub = () => connectionRequest('', 'DELETE')
-export const cancelGitHub = (id: string) =>
-  connectionRequest('cancel/', 'POST', id)
-export const pollGitHub = (id: string, signal?: AbortSignal) =>
-  connectionRequest('poll/', 'POST', id, signal)
-export async function verifyGitHubConnection(signal?: AbortSignal) {
-  try {
-    return await connectionRequest('verify/', 'POST', undefined, signal)
-  } catch (cause) {
-    if (cause instanceof ApiError && cause.status === 409)
-      return getGitHubConnection(signal)
-    throw cause
-  }
-}
+export const scanGitHub = () =>
+  connectionRequest<{ accounts: GitHubCLIAccount[]; guidance: string }>('scan/')
+export const connectGitHub = (login: string) =>
+  connectionRequest<GitHubConnection>('connect/', { login })
+export const disconnectGitHub = () =>
+  connectionRequest<GitHubConnection>('', { method: 'DELETE' })
+export const verifyGitHubConnection = (signal?: AbortSignal) =>
+  connectionRequest<GitHubConnection>('verify/', { signal })

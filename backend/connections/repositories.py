@@ -5,7 +5,7 @@ from django.core import signing
 from rest_framework.exceptions import ValidationError
 
 from .api import GitHubRequestError
-from .device import github
+from .connection import github
 
 PAGE_SIZE = 20
 REPO_NAME = r"[a-zA-Z0-9-]{1,39}/[a-zA-Z0-9_.-]{1,100}"
@@ -58,7 +58,7 @@ def discover_repositories(repository="", cursor=""):
             result = repository_summary(client.repository_json(f"/repos/{name}", token))
             return {"repositories": [result] if result else [], "next": None}
 
-        generation = hashlib.sha256(connection.credential_id.bytes).hexdigest()
+        generation = hashlib.sha256(connection.connection_id.bytes).hexdigest()
         page = 1
         if cursor:
             try:
