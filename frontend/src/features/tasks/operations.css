@@ -403,6 +403,24 @@
   border-top: 1px solid var(--color-border);
   padding-top: var(--space-3);
 }
+.inspector-usage {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--text-meta);
+}
+.inspector-usage > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.inspector-usage dt {
+  color: var(--color-text-muted);
+}
+.inspector-usage dd {
+  margin: 0;
+  text-align: end;
+}
 .inspector-title {
   font-weight: var(--weight-semibold);
 }

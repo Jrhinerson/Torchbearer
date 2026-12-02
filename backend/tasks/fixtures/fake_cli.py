@@ -21,6 +21,10 @@ if scenario == "browser":
     scenario = (
         "hang"
         if "[cancel]" in title
+        else "activity_silent"
+        if "[activity]" in title and stage == "plan" and not context.get("feedback")
+        else "usage"
+        if "[usage]" in title
         else "questions"
         if "[refine]" in title and stage == "refine" and not context.get("feedback")
         else "conversation"
@@ -33,6 +37,41 @@ if scenario == "browser":
         and not context.get("artifacts", {}).get("rework")
         else "implement"
     )
+if scenario == "activity_silent":
+    if agent == "codex":
+        record = {
+            "type": "item.started",
+            "item": {
+                "id": "cmd-silent",
+                "type": "command_execution",
+                "command": "python -m pytest -q",
+            },
+        }
+    elif agent == "claude":
+        record = {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "cmd-silent",
+                        "name": "Bash",
+                        "input": {"command": "python -m pytest -q"},
+                    }
+                ]
+            },
+        }
+    else:
+        record = {
+            "type": "tool_execution_start",
+            "toolCallId": "cmd-silent",
+            "toolName": "bash",
+            "args": {"command": "python -m pytest -q"},
+        }
+    print(json.dumps(record, ensure_ascii=False), flush=True)
+    Path("activity-started.txt").write_text("running\n", encoding="utf-8")
+    time.sleep(60)
+    sys.exit(0)
 if scenario == "hang":
     subprocess.Popen(
         [
@@ -54,7 +93,7 @@ if scenario == "modify":
     Path(f"violation-{stage}.txt").write_text("Unexpected edit\n", encoding="utf-8")
 if (
     stage == "integrate"
-    and scenario in {"implement", "conversation"}
+    and scenario in {"implement", "conversation", "usage"}
     and context.get("workflow", {}).get("execution_mode") != "decision"
 ):
     Path("feature.txt").write_text("Implemented by the fixture\n", encoding="utf-8")
@@ -129,6 +168,105 @@ if workflow.get("result_contract") == 2:
 text = json.dumps(result, ensure_ascii=False)
 if scenario == "verbose":
     print("diagnostic output\n" * 10000, file=sys.stderr, flush=True)
+if scenario == "activity_overlap":
+    long_path = "src/" + ("nested/" * 40) + "file\nname.py"
+    if agent == "codex":
+        prefix = [
+            {
+                "type": "item.started",
+                "item": {
+                    "id": "call-1",
+                    "type": "command_execution",
+                    "command": "pytest\tbackend",
+                },
+            },
+            {
+                "type": "item.started",
+                "item": {
+                    "id": "call-2",
+                    "type": "file_change",
+                    "changes": [{"path": long_path, "kind": "update"}],
+                },
+            },
+            {
+                "type": "item.completed",
+                "item": {
+                    "id": "call-2",
+                    "type": "file_change",
+                    "changes": [{"path": long_path, "kind": "update"}],
+                    "status": "failed",
+                },
+            },
+            {
+                "type": "item.completed",
+                "item": {
+                    "id": "call-1",
+                    "type": "command_execution",
+                    "command": "pytest\tbackend",
+                    "exit_code": 0,
+                },
+            },
+        ]
+    elif agent == "claude":
+        prefix = [
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "id": "call-1",
+                            "name": "Bash",
+                            "input": {"command": "pytest\tbackend"},
+                        },
+                        {
+                            "type": "tool_use",
+                            "id": "call-2",
+                            "name": "Read",
+                            "input": {"file_path": long_path},
+                        },
+                    ]
+                },
+            },
+            {
+                "type": "user",
+                "message": {
+                    "content": [
+                        {"type": "tool_result", "tool_use_id": "call-2", "is_error": True},
+                        {"type": "tool_result", "tool_use_id": "call-1", "is_error": False},
+                    ]
+                },
+            },
+        ]
+    else:
+        prefix = [
+            {
+                "type": "tool_execution_start",
+                "toolCallId": "call-1",
+                "toolName": "bash",
+                "args": {"command": "pytest\tbackend"},
+            },
+            {
+                "type": "tool_execution_start",
+                "toolCallId": "call-2",
+                "toolName": "read",
+                "args": {"path": long_path},
+            },
+            {
+                "type": "tool_execution_end",
+                "toolCallId": "call-2",
+                "toolName": "read",
+                "isError": True,
+            },
+            {
+                "type": "tool_execution_end",
+                "toolCallId": "call-1",
+                "toolName": "bash",
+                "isError": False,
+            },
+        ]
+    for record in prefix:
+        print(json.dumps(record, ensure_ascii=False), flush=True)
 if agent == "codex":
     records = [
         {"type": "item.completed", "item": {"type": "agent_message", "text": text}},
@@ -157,5 +295,35 @@ else:
         },
         {"type": "agent_end"},
     ]
+if scenario in {"usage", "usage_fails"}:
+    if agent == "codex":
+        records[-1]["usage"] = {"input_tokens": 150, "cached_input_tokens": 50, "output_tokens": 30}
+    elif agent == "claude":
+        records[-1].update(
+            total_cost_usd=0,
+            modelUsage={
+                "fixture-sonnet": {
+                    "inputTokens": 100,
+                    "outputTokens": 20,
+                    "cacheReadInputTokens": 50,
+                    "cacheCreationInputTokens": 0,
+                    "costBasis": "managed",
+                }
+            },
+        )
+    else:
+        records[0]["message"].update(
+            model="fixture-pi-model",
+            provider="fixture-provider",
+            usage={
+                "input": 80,
+                "output": 10,
+                "cacheRead": 10,
+                "cacheWrite": 0,
+                "cost": {"total": 0},
+            },
+        )
 for record in records:
     print(json.dumps(record, ensure_ascii=False), flush=True)
+if scenario == "usage_fails":
+    sys.exit(1)
