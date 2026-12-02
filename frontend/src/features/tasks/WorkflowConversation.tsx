@@ -15,6 +15,11 @@ import { AgentLogo } from './TaskAgent'
 import { annotationFeedback, browserTargetLabel } from './browserApi'
 import type { BrowserAnnotation } from './browserApi'
 import {
+  formatElapsed,
+  formatEstimatedCost,
+  formatTokens,
+} from './usageFormatting'
+import {
   stageLabels,
   taskStageLabel,
   taskApprovalLabel,
@@ -619,6 +624,7 @@ function ConversationTurn({
               {stageLabels[run.stage]} · Run {run.sequence}
             </span>
           </p>
+          <RunUsageDetails run={run} />
           {activity.length > 0 && (
             <RunActivity activity={activity} live={live} />
           )}
@@ -683,6 +689,40 @@ function ConversationTurn({
   )
 }
 
+function RunUsageDetails({ run }: { run: Run }) {
+  const usage = run.usage
+  if (run.duration_ms == null && !usage) return null
+
+  const input = usage?.input_tokens
+  const output = usage?.output_tokens
+  const estimatedCost = usage?.estimated_cost_usd
+  const partial = usage?.partial_metrics ?? []
+  return (
+    <div className="run-usage" role="group" aria-label="Run usage">
+      {run.duration_ms != null && <span>{formatElapsed(run.duration_ms)}</span>}
+      {input != null && (
+        <span>
+          {formatTokens(input)} input tokens
+          {partial.includes('input_tokens') && ' (partial)'}
+        </span>
+      )}
+      {output != null && (
+        <span>
+          {formatTokens(output)} output tokens
+          {partial.includes('output_tokens') && ' (partial)'}
+        </span>
+      )}
+      {input == null && output == null && <span>Tokens unavailable</span>}
+      <span>
+        {estimatedCost == null
+          ? 'Cost unavailable'
+          : `Estimated cost ${formatEstimatedCost(estimatedCost)}${partial.includes('estimated_cost_usd') ? ' (partial)' : ''}`}
+      </span>
+      {usage?.models.length ? <span>{usage.models.join(', ')}</span> : null}
+    </div>
+  )
+}
+
 function RunActivity({
   activity,
   live,
@@ -704,7 +744,7 @@ function RunActivity({
                 ? 'Failed'
                 : 'Completed'}
             {item.duration_ms !== null &&
-              ` · ${item.duration_ms < 1000 ? `${item.duration_ms} ms` : `${(item.duration_ms / 1000).toFixed(1)} s`}`}
+              ` · ${formatElapsed(item.duration_ms)}`}
           </span>
           {item.target && <code>{item.target}</code>}
         </li>

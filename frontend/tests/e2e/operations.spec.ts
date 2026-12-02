@@ -57,6 +57,75 @@ test('shows live CLI activity and keeps it available after cancellation', async 
   ).toBeEnabled({ timeout: 20000 })
 })
 
+for (const frontier of ['claude', 'codex'] as const) {
+  test(`shows reported and missing Hybrid usage with ${frontier}`, async ({
+    page,
+  }) => {
+    await page.goto('/')
+    const { csrfToken } = await (await page.request.get('/api/v1/csrf/')).json()
+    const [repository] = await (
+      await page.request.get('/api/v1/repositories/')
+    ).json()
+    const headers = { 'X-CSRFToken': csrfToken }
+    const title = `[usage] Hybrid with ${frontier}`
+    const created = await page.request.post('/api/v1/tasks/', {
+      headers,
+      data: {
+        title,
+        repository: repository.id,
+        routing_mode: 'hybrid',
+        frontier_agent: frontier,
+      },
+    })
+    expect(created.ok()).toBe(true)
+    const task: Task = await created.json()
+    const started = await page.request.post(
+      `/api/v1/tasks/${task.id}/actions/`,
+      {
+        headers,
+        data: { action: 'start', revision: task.revision },
+      },
+    )
+    expect(started.ok()).toBe(true)
+    await page
+      .getByRole('button', { name: `Open ${title}`, exact: true })
+      .click()
+    const workspace = page.getByRole('region', { name: title, exact: true })
+    const forStage = (stage: string) =>
+      workspace
+        .locator(`.workflow-run[data-stage="${stage}"]`)
+        .getByRole('group', { name: 'Run usage' })
+    const plan = forStage('plan')
+    await expect(plan).toContainText('150 input tokens', { timeout: 20000 })
+    const reportedCost = frontier === 'claude'
+    await expect(plan).toContainText(
+      reportedCost ? 'Estimated cost $0.00' : 'Cost unavailable',
+    )
+    const summary = workspace.getByRole('region', {
+      name: 'Task usage and cost',
+    })
+    const value = (label: string) =>
+      summary.getByText(label, { exact: true }).locator('..').locator('dd')
+    await expect(value('Estimated cost')).toHaveText(
+      reportedCost ? '$0.00' : 'Unavailable',
+    )
+    await expect(value('Run time')).toHaveText(/\d/)
+
+    await workspace
+      .getByRole('button', { name: 'Approve plan & start Integrate' })
+      .click()
+    const integrate = forStage('integrate')
+    await expect(integrate).toContainText('90 input tokens', { timeout: 20000 })
+    await expect(integrate).toContainText('10 output tokens')
+    await expect(integrate).toContainText('Cost unavailable')
+    await expect(value('Input tokens')).toHaveText('240')
+    await expect(value('Cache read tokens')).toHaveText('60')
+    await expect(value('Estimated cost')).toHaveText(
+      reportedCost ? '$0.00 (partial)' : 'Unavailable',
+    )
+  })
+}
+
 test('uses a selected discovery workflow through decision acceptance', async ({
   page,
 }, testInfo) => {

@@ -52,6 +52,22 @@ export interface RunActivityItem {
   status: 'running' | 'complete' | 'failed'
   duration_ms: number | null
 }
+type TokenMetric =
+  'input_tokens' | 'output_tokens' | 'cache_read_tokens' | 'cache_write_tokens'
+type UsageMetric = TokenMetric | 'estimated_cost_usd'
+type RunUsage = Partial<Record<TokenMetric, number>> & {
+  estimated_cost_usd?: string
+  models: string[]
+  partial_metrics: UsageMetric[]
+}
+type UsageTotal<T> = { value: T | null; complete: boolean }
+export interface TaskUsageSummary {
+  attempts: number
+  duration_ms: number | null
+  metrics: Record<TokenMetric, UsageTotal<number>> & {
+    estimated_cost_usd: UsageTotal<string>
+  }
+}
 export interface Run extends RunSummary {
   result: {
     outcome?: string
@@ -68,6 +84,8 @@ export interface Run extends RunSummary {
   }
   log: string
   activity?: RunActivityItem[]
+  usage?: RunUsage | null
+  duration_ms?: number | null
   feedback: string
   cli_version: string
   review_fingerprint: string
@@ -184,6 +202,7 @@ export interface FlowNode {
   run_id: string | null
 }
 export interface TaskFlowData extends RunHistory {
+  usage_summary?: TaskUsageSummary
   actions: {
     action: TaskAction | 'cancel' | 'settings'
     label: string
