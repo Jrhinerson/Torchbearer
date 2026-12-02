@@ -6,14 +6,12 @@ from urllib.parse import parse_qs
 
 import pytest
 
+from .api import USER_URL, GitHubRequestError, NoRedirects
 from .oauth import (
     DEVICE_URL,
     TOKEN_URL,
-    USER_URL,
     VERIFICATION_URL,
     GitHubOAuthClient,
-    GitHubRequestError,
-    NoRedirects,
     Tokens,
 )
 
