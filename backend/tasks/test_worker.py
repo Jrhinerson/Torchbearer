@@ -4,9 +4,10 @@ from pathlib import Path
 import pytest
 from django.utils import timezone
 
+from . import worker as worker_module
 from .models import AgentRun, Task
 from .worker import Worker, WorkerLock, worker_status
-from .workflow import Conflict, act
+from .workflow import Conflict, act, cancel
 
 pytestmark = pytest.mark.django_db
 
@@ -217,3 +218,26 @@ def test_handoff_context_contains_human_rework_feedback(queued_task, fake_cli):
     run = task.runs.first()
     assert run.input_context["feedback"] == "Fix validation."
     assert "Fixture test report" in json.dumps(run.input_context["prior_runs"])
+
+
+def test_worker_cancellation_preserves_last_observed_activity(queued_task, fake_cli, monkeypatch):
+    fake_cli("codex", "activity_silent")
+    run = queued_task.runs.first()
+    execute = worker_module.execute
+
+    def cancel_after_activity(*args, on_activity, **kwargs):
+        def save_and_cancel(activity):
+            on_activity(activity)
+            run.refresh_from_db()
+            assert run.state == "running"
+            assert run.activity == activity
+            cancel(queued_task.id, run.id)
+
+        return execute(*args, on_activity=save_and_cancel, **kwargs)
+
+    monkeypatch.setattr(worker_module, "execute", cancel_after_activity)
+    assert Worker().run_once()
+    run.refresh_from_db()
+    assert run.state == "cancelled"
+    assert run.activity[0]["status"] == "running"
+    assert run.activity[0]["target"] == "python -m pytest -q"

@@ -110,6 +110,7 @@ class AgentRun(models.Model):
     state = models.CharField(max_length=20, choices=State.choices, default=State.QUEUED)
     feedback = models.TextField(blank=True)
     result = models.JSONField(default=dict)
+    activity = models.JSONField(default=list)
     log = models.TextField(blank=True)
     error = models.TextField(blank=True)
     review_fingerprint = models.CharField(max_length=64, blank=True)

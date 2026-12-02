@@ -33,6 +33,41 @@ if scenario == "browser":
         and not context.get("artifacts", {}).get("rework")
         else "implement"
     )
+if scenario == "activity_silent":
+    if agent == "codex":
+        record = {
+            "type": "item.started",
+            "item": {
+                "id": "cmd-silent",
+                "type": "command_execution",
+                "command": "python -m pytest -q",
+            },
+        }
+    elif agent == "claude":
+        record = {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "cmd-silent",
+                        "name": "Bash",
+                        "input": {"command": "python -m pytest -q"},
+                    }
+                ]
+            },
+        }
+    else:
+        record = {
+            "type": "tool_execution_start",
+            "toolCallId": "cmd-silent",
+            "toolName": "bash",
+            "args": {"command": "python -m pytest -q"},
+        }
+    print(json.dumps(record, ensure_ascii=False), flush=True)
+    Path("activity-started.txt").write_text("running\n", encoding="utf-8")
+    time.sleep(60)
+    sys.exit(0)
 if scenario == "hang":
     subprocess.Popen(
         [
@@ -129,6 +164,105 @@ if workflow.get("result_contract") == 2:
 text = json.dumps(result, ensure_ascii=False)
 if scenario == "verbose":
     print("diagnostic output\n" * 10000, file=sys.stderr, flush=True)
+if scenario == "activity_overlap":
+    long_path = "src/" + ("nested/" * 40) + "file\nname.py"
+    if agent == "codex":
+        prefix = [
+            {
+                "type": "item.started",
+                "item": {
+                    "id": "call-1",
+                    "type": "command_execution",
+                    "command": "pytest\tbackend",
+                },
+            },
+            {
+                "type": "item.started",
+                "item": {
+                    "id": "call-2",
+                    "type": "file_change",
+                    "changes": [{"path": long_path, "kind": "update"}],
+                },
+            },
+            {
+                "type": "item.completed",
+                "item": {
+                    "id": "call-2",
+                    "type": "file_change",
+                    "changes": [{"path": long_path, "kind": "update"}],
+                    "status": "failed",
+                },
+            },
+            {
+                "type": "item.completed",
+                "item": {
+                    "id": "call-1",
+                    "type": "command_execution",
+                    "command": "pytest\tbackend",
+                    "exit_code": 0,
+                },
+            },
+        ]
+    elif agent == "claude":
+        prefix = [
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "id": "call-1",
+                            "name": "Bash",
+                            "input": {"command": "pytest\tbackend"},
+                        },
+                        {
+                            "type": "tool_use",
+                            "id": "call-2",
+                            "name": "Read",
+                            "input": {"file_path": long_path},
+                        },
+                    ]
+                },
+            },
+            {
+                "type": "user",
+                "message": {
+                    "content": [
+                        {"type": "tool_result", "tool_use_id": "call-2", "is_error": True},
+                        {"type": "tool_result", "tool_use_id": "call-1", "is_error": False},
+                    ]
+                },
+            },
+        ]
+    else:
+        prefix = [
+            {
+                "type": "tool_execution_start",
+                "toolCallId": "call-1",
+                "toolName": "bash",
+                "args": {"command": "pytest\tbackend"},
+            },
+            {
+                "type": "tool_execution_start",
+                "toolCallId": "call-2",
+                "toolName": "read",
+                "args": {"path": long_path},
+            },
+            {
+                "type": "tool_execution_end",
+                "toolCallId": "call-2",
+                "toolName": "read",
+                "isError": True,
+            },
+            {
+                "type": "tool_execution_end",
+                "toolCallId": "call-1",
+                "toolName": "bash",
+                "isError": False,
+            },
+        ]
+    for record in prefix:
+        print(json.dumps(record, ensure_ascii=False), flush=True)
 if agent == "codex":
     records = [
         {"type": "item.completed", "item": {"type": "agent_message", "text": text}},

@@ -167,6 +167,9 @@ class Worker:
                 workspace,
                 settings.DATA_DIR / "run-artifacts" / str(run.id) / "result.schema.json",
                 on_log=lambda log: AgentRun.objects.filter(pk=run.pk).update(log=log),
+                on_activity=lambda activity: AgentRun.objects.filter(
+                    pk=run.pk, state="running", worker_id=self.id
+                ).update(activity=activity),
                 should_stop=should_stop,
                 on_started=lambda version: AgentRun.objects.filter(pk=run.pk).update(
                     cli_version=version

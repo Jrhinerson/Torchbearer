@@ -7,6 +7,7 @@ import re
 import subprocess
 import threading
 import time
+from datetime import UTC, datetime
 
 from .cli import LABELS, resolve_command
 from .execution import policy_for
@@ -40,6 +41,64 @@ MINIMUM_VERSIONS = {"codex": (0, 162, 0), "claude": (2, 1, 259), "pi": (0, 74, 0
 MAX_RECORD = 2 * 1024 * 1024
 MAX_OUTPUT = 20 * 1024 * 1024
 LOG_LIMIT = 128000
+MAX_ACTIVITY_ITEMS = 100
+LOG_FLUSH_SECONDS = 0.5
+ACTIVITY_FLUSH_SECONDS = 0.25
+
+
+def _safe_text(value, limit):
+    if not isinstance(value, str):
+        return ""
+    cleaned = " ".join(re.sub(r"[\x00-\x1f\x7f]+", " ", value).split())
+    if len(cleaned) <= limit:
+        return cleaned
+    return cleaned[: max(0, limit - 1)].rstrip() + "…"
+
+
+def _tool_target(args):
+    if not isinstance(args, dict):
+        return ""
+    for key in ("file_path", "path", "command", "cmd", "pattern", "query", "url", "target", "name"):
+        value = args.get(key)
+        if isinstance(value, str) and value.strip():
+            return _safe_text(value, 240)
+    return ""
+
+
+def _normalize_tool(name, args=None):
+    raw = _safe_text(name or "Tool", 48) or "Tool"
+    lowered = raw.lower()
+    if lowered in {"read", "read_file", "view_file"}:
+        kind, label = "read", "Read"
+    elif lowered in {"edit", "multiedit", "edit_file", "replace_file_content", "file_change"}:
+        kind, label = "edit", "Edit"
+    elif lowered in {"write", "write_file", "write_to_file"}:
+        kind, label = "write", "Write"
+    elif lowered in {"bash", "shell", "exec", "command_execution", "run_command"}:
+        kind, label = "bash", "Bash"
+    elif lowered in {"grep", "glob", "find", "ls", "search", "web_search", "websearch", "ripgrep"}:
+        kind = "search"
+        label = raw.capitalize() if raw.islower() else raw
+    else:
+        kind, label = "tool", raw
+    return kind, label, _tool_target(args)
+
+
+def _codex_file_change_target(item):
+    changes = item.get("changes")
+    if not isinstance(changes, list):
+        return ""
+    paths = [
+        _safe_text(entry.get("path"), 120)
+        for entry in changes
+        if isinstance(entry, dict) and isinstance(entry.get("path"), str)
+    ]
+    paths = [path for path in paths if path]
+    if not paths:
+        return ""
+    if len(paths) <= 3:
+        return _safe_text(", ".join(paths), 240)
+    return _safe_text(f"{', '.join(paths[:3])} (+{len(paths) - 3} more)", 240)
 
 
 class RunnerFailure(Exception):
@@ -178,6 +237,110 @@ class Events:
         self.complete = False
         self.failure = ""
         self.denied = False
+        self.activity = []
+        self._activity_index = {}
+        self._activity_started = {}
+        self._activity_seq = 0
+        self.activity_dirty = False
+
+    def activity_snapshot(self):
+        return [dict(item) for item in self.activity]
+
+    def _trim_activity(self):
+        if len(self.activity) <= MAX_ACTIVITY_ITEMS:
+            return
+        while len(self.activity) > MAX_ACTIVITY_ITEMS:
+            drop_at = next(
+                (i for i, item in enumerate(self.activity) if item["status"] != "running"), 0
+            )
+            removed = self.activity.pop(drop_at)
+            self._activity_started.pop(removed["id"], None)
+        self._activity_index = {item["id"]: index for index, item in enumerate(self.activity)}
+
+    def _start_activity(self, item_id, kind, label, target):
+        self._activity_seq += 1
+        key = _safe_text(str(item_id), 80) if item_id else f"step-{self._activity_seq}"
+        safe_label = _safe_text(label, 48) or "Tool"
+        safe_target = _safe_text(target, 240)
+        if key in self._activity_index:
+            entry = self.activity[self._activity_index[key]]
+            entry["kind"] = kind
+            entry["label"] = safe_label
+            if safe_target:
+                entry["target"] = safe_target
+            entry["status"] = "running"
+        else:
+            self._activity_started[key] = time.monotonic()
+            self.activity.append(
+                {
+                    "id": key,
+                    "kind": kind,
+                    "label": safe_label,
+                    "target": safe_target,
+                    "status": "running",
+                    "started_at": datetime.now(UTC).isoformat(),
+                    "duration_ms": None,
+                }
+            )
+            self._activity_index[key] = len(self.activity) - 1
+            self._trim_activity()
+        self.activity_dirty = True
+
+    def _finish_activity(self, item_id, status, kind="tool", label="Tool", target=""):
+        key = _safe_text(str(item_id), 80) if item_id else ""
+        if key and key in self._activity_index:
+            entry = self.activity[self._activity_index[key]]
+            entry["status"] = status
+            started = self._activity_started.pop(key, None)
+            if started is not None:
+                entry["duration_ms"] = max(0, round((time.monotonic() - started) * 1000))
+            if not entry["target"] and target:
+                entry["target"] = _safe_text(target, 240)
+        else:
+            self._activity_seq += 1
+            fallback = key or f"step-{self._activity_seq}"
+            self.activity.append(
+                {
+                    "id": fallback,
+                    "kind": kind,
+                    "label": _safe_text(label, 48) or "Tool",
+                    "target": _safe_text(target, 240),
+                    "status": status,
+                    "started_at": None,
+                    "duration_ms": None,
+                }
+            )
+            self._activity_index[fallback] = len(self.activity) - 1
+            self._trim_activity()
+        self.activity_dirty = True
+
+    def _feed_codex_item(self, kind, item):
+        if not isinstance(item, dict):
+            return
+        itype = item.get("type")
+        iid = item.get("id")
+        if itype == "agent_message":
+            if kind == "item.completed":
+                self.result = item.get("text", "")
+            return
+        failed = item.get("status") == "failed"
+        if itype == "command_execution":
+            tool_kind, label, target = "bash", "Bash", item.get("command", "")
+            failed = failed or item.get("exit_code") not in (None, 0)
+        elif itype == "file_change":
+            tool_kind, label, target = "edit", "Edit", _codex_file_change_target(item)
+        elif itype == "mcp_tool_call":
+            tool_kind, label, _ = _normalize_tool(item.get("tool"))
+            target = item.get("server") or item.get("tool") or ""
+            failed = failed or bool(item.get("error"))
+        elif itype == "web_search":
+            tool_kind, label, target = "search", "Search", item.get("query", "")
+        else:
+            return
+        if kind == "item.started":
+            self._start_activity(iid, tool_kind, label, target)
+        else:
+            self._finish_activity(iid, "failed" if failed else "complete", tool_kind, label, target)
 
     def feed(self, line):
         try:
@@ -190,8 +353,8 @@ class Events:
             raise RunnerFailure("The CLI returned an invalid protocol record.")
         kind = event.get("type")
         if self.agent == "codex":
-            if kind == "item.completed" and event.get("item", {}).get("type") == "agent_message":
-                self.result = event["item"].get("text", "")
+            if kind in {"item.started", "item.completed"}:
+                self._feed_codex_item(kind, event.get("item"))
             if kind == "turn.completed":
                 self.complete = True
             if kind in {"turn.failed", "error"}:
@@ -199,6 +362,22 @@ class Events:
                     :2000
                 ]
         elif self.agent == "claude":
+            if kind == "assistant":
+                content = (event.get("message") or {}).get("content", [])
+                if isinstance(content, list):
+                    for block in content:
+                        if isinstance(block, dict) and block.get("type") == "tool_use":
+                            tool_kind, tool_label, target = _normalize_tool(
+                                block.get("name"), block.get("input")
+                            )
+                            self._start_activity(block.get("id"), tool_kind, tool_label, target)
+            elif kind == "user":
+                content = (event.get("message") or {}).get("content", [])
+                if isinstance(content, list):
+                    for block in content:
+                        if isinstance(block, dict) and block.get("type") == "tool_result":
+                            status = "failed" if block.get("is_error") else "complete"
+                            self._finish_activity(block.get("tool_use_id"), status)
             if kind == "result":
                 self.complete = True
                 self.result = event.get("structured_output") or event.get("result", "")
@@ -210,6 +389,15 @@ class Events:
             if kind == "system" and event.get("subtype") == "permission_denied":
                 self.denied = True
         else:
+            if kind == "tool_execution_start":
+                tool_kind, tool_label, target = _normalize_tool(
+                    event.get("toolName"), event.get("args")
+                )
+                self._start_activity(event.get("toolCallId"), tool_kind, tool_label, target)
+            elif kind == "tool_execution_end":
+                status = "failed" if event.get("isError") else "complete"
+                tool_kind, tool_label, _ = _normalize_tool(event.get("toolName"), None)
+                self._finish_activity(event.get("toolCallId"), status, tool_kind, tool_label, "")
             message = event.get("message", {})
             if kind == "message_end" and message.get("role") == "assistant":
                 self.result = "".join(
@@ -238,6 +426,7 @@ def execute(
     on_started=lambda version: None,
     timeout=1800,
     workflow=None,
+    on_activity=lambda activity: None,
 ):
     command, version = preflight(agent)
     schema_path.parent.mkdir(parents=True, exist_ok=True)
@@ -247,10 +436,24 @@ def execute(
     log = ""
     total = 0
     started = time.monotonic()
-    last_update = started
+    last_log = started
+    last_activity = started
+    log_dirty = False
     # Do not inherit Git variables that could redirect operations into another repository.
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     tree = ProcessTree([*command, *arguments(agent, stage, schema_path, workflow)], cwd, env)
+
+    def flush(force=False):
+        nonlocal last_log, last_activity, log_dirty
+        now = time.monotonic()
+        if log_dirty and (force or now - last_log >= LOG_FLUSH_SECONDS):
+            on_log(log)
+            log_dirty = False
+            last_log = now
+        if parser.activity_dirty and (force or now - last_activity >= ACTIVITY_FLUSH_SECONDS):
+            on_activity(parser.activity_snapshot())
+            parser.activity_dirty = False
+            last_activity = now
 
     def read(stream, source):
         try:
@@ -297,22 +500,22 @@ def execute(
             try:
                 source, chunk = events.get(timeout=0.1)
             except queue.Empty:
+                flush()
                 continue
             if chunk is None:
                 closed.add(source)
+                flush()
                 continue
             total += len(chunk)
             if total > MAX_OUTPUT or len(chunk) > MAX_RECORD:
                 raise RunnerFailure("The agent exceeded the output limit.")
             text = chunk.decode("utf-8", errors="replace")
             log = (log + text)[-LOG_LIMIT:]
+            log_dirty = True
             if source == "stdout" and text.strip():
                 parser.feed(text)
-            if time.monotonic() - last_update >= 0.5:
-                on_log(log)
-                last_update = time.monotonic()
+            flush()
         code = tree.process.wait()
-        on_log(log)
         if parser.denied:
             raise RunnerFailure(
                 "A required tool was denied by the CLI permission policy. Review the log.",
@@ -340,4 +543,4 @@ def execute(
             for reader in readers:
                 reader.join(timeout=0.05)
         tree.close()
-        on_log(log)
+        flush(force=True)
