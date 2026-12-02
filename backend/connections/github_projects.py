@@ -105,14 +105,24 @@ def _page(container, field, connection, context):
 
 
 def project_owners(client, token, connection):
-    rows, _ = client.api_page("user/orgs", token, page=1, per_page=100)
-    if not isinstance(rows, list):
-        raise _invalid_response()
     owners = [connection.login]
-    for row in rows:
-        login = row.get("login") if isinstance(row, dict) else None
-        if isinstance(login, str) and LOGIN_PATTERN.fullmatch(login) and login not in owners:
-            owners.append(login)
+    seen = {connection.login.casefold()}
+    page = 1
+    has_next = True
+    while has_next:
+        rows, has_next = client.api_page("user/orgs", token, page=page, per_page=100)
+        if not isinstance(rows, list):
+            raise _invalid_response()
+        for row in rows:
+            login = row.get("login") if isinstance(row, dict) else None
+            if (
+                isinstance(login, str)
+                and LOGIN_PATTERN.fullmatch(login)
+                and login.casefold() not in seen
+            ):
+                owners.append(login)
+                seen.add(login.casefold())
+        page += 1
     return {"owners": owners}
 
 

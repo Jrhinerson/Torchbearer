@@ -141,8 +141,12 @@ test('filters a GitHub Projects board across repositories and imports the correc
   const picker = page.getByRole('dialog', { name: 'Pull from GitHub' })
   await picker.getByRole('button', { name: 'GitHub Projects' }).click()
   await expect(picker.getByLabel('Owner')).toHaveValue('octo')
-  await picker.getByLabel('Owner').fill('acme')
-  await picker.getByRole('button', { name: 'Find projects' }).click()
+  await expect(picker.getByLabel('Owner').getByRole('option')).toHaveText([
+    'octo',
+    'acme',
+    'Other owner...',
+  ])
+  await picker.getByLabel('Owner').selectOption('acme')
   await picker.getByRole('button', { name: 'Platform Roadmap' }).click()
   await expect(
     picker.getByRole('button', {

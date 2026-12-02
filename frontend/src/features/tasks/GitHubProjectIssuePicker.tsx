@@ -15,8 +15,10 @@ export default function GitHubProjectIssuePicker({
 }) {
   const [owners, setOwners] = useState<string[]>([])
   const [ownerInput, setOwnerInput] = useState('')
+  const [customOwner, setCustomOwner] = useState(false)
   const [owner, setOwner] = useState('')
   const [ownerError, setOwnerError] = useState<ApiError | null>(null)
+  const [ownerRetry, setOwnerRetry] = useState(0)
   const [board, setBoard] = useState<Board | null>(null)
   const [repositoryInput, setRepositoryInput] = useState('')
   const [repository, setRepository] = useState('')
@@ -38,14 +40,13 @@ export default function GitHubProjectIssuePicker({
       .then(({ owners: found }) => {
         if (controller.signal.aborted) return
         setOwners(found)
-        setOwnerInput((previous) => previous || (found[0] ?? ''))
         setOwner((previous) => previous || (found[0] ?? ''))
       })
       .catch((cause: ApiError) => {
         if (!controller.signal.aborted) setOwnerError(cause)
       })
     return () => controller.abort()
-  }, [])
+  }, [ownerRetry])
 
   useEffect(() => {
     if (!owner) return
@@ -139,7 +140,9 @@ export default function GitHubProjectIssuePicker({
             onSubmit={(event) => {
               event.preventDefault()
               if (ownerInput.trim()) {
-                setOwner(ownerInput.trim())
+                const entered = ownerInput.trim()
+                setOwner(entered)
+                setCustomOwner(!owners.includes(entered))
                 setOwnerError(null)
                 reloadPage()
               }
@@ -147,27 +150,48 @@ export default function GitHubProjectIssuePicker({
           >
             <label className="field-label">
               Owner
-              <input
+              <select
                 className="field"
-                value={ownerInput}
-                list="github-project-owners"
-                maxLength={39}
-                placeholder="GitHub user or organization"
-                onChange={(event) => setOwnerInput(event.target.value)}
-              />
-              <datalist id="github-project-owners">
+                value={customOwner ? '' : owner}
+                disabled={!owners.length}
+                onChange={(event) => {
+                  const selected = event.target.value
+                  setCustomOwner(!selected)
+                  if (selected) {
+                    setOwner(selected)
+                    reloadPage()
+                  }
+                }}
+              >
+                {!owners.length && <option value="">Loading owners...</option>}
                 {owners.map((login) => (
-                  <option value={login} key={login} />
+                  <option value={login} key={login}>
+                    {login}
+                  </option>
                 ))}
-              </datalist>
+                <option value="">Other owner...</option>
+              </select>
             </label>
-            <button
-              type="submit"
-              className="button button-secondary"
-              disabled={!ownerInput.trim()}
-            >
-              Find projects
-            </button>
+            {customOwner && (
+              <label className="field-label">
+                GitHub user or organization
+                <input
+                  className="field"
+                  value={ownerInput}
+                  maxLength={39}
+                  onChange={(event) => setOwnerInput(event.target.value)}
+                />
+              </label>
+            )}
+            {customOwner && (
+              <button
+                type="submit"
+                className="button button-secondary"
+                disabled={!ownerInput.trim()}
+              >
+                Find projects
+              </button>
+            )}
           </form>
           {owner && (
             <p className="composer-description">
@@ -191,11 +215,18 @@ export default function GitHubProjectIssuePicker({
               Open Settings
             </button>
           ) : (
-            error && (
+            (error || ownerError) && (
               <button
                 type="button"
                 className="button button-secondary"
-                onClick={() => reloadPage(cursors)}
+                onClick={() => {
+                  if (ownerError) {
+                    setOwnerError(null)
+                    setOwnerRetry((value) => value + 1)
+                  } else {
+                    reloadPage(cursors)
+                  }
+                }}
               >
                 Try again
               </button>

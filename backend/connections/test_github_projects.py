@@ -39,12 +39,12 @@ def test_board_browse_lists_personal_and_organization_owners(client, service, mo
     calls = []
 
     def api_page(path, token, **params):
-        assert (path, token, params) == (
-            "user/orgs",
-            "fixture_chosen",
-            {"page": 1, "per_page": 100},
-        )
-        return [{"login": "team"}], False
+        assert (path, token) == ("user/orgs", "fixture_chosen")
+        assert params["per_page"] == 100
+        if params["page"] == 1:
+            return [{"login": "team"}], True
+        assert params["page"] == 2
+        return [{"login": "TEAM"}, {"login": "second-team"}], False
 
     def graphql(token, query, **variables):
         assert (token, query) == ("fixture_chosen", PROJECTS_QUERY)
@@ -54,7 +54,9 @@ def test_board_browse_lists_personal_and_organization_owners(client, service, mo
 
     monkeypatch.setattr(service.client, "api_page", api_page, raising=False)
     monkeypatch.setattr(service.client, "graphql", graphql, raising=False)
-    assert write(client, "post", "github-project-owners").json() == {"owners": ["chosen", "team"]}
+    assert write(client, "post", "github-project-owners").json() == {
+        "owners": ["chosen", "team", "second-team"]
+    }
     first = write(client, "post", "github-projects", {"owner": "team"}).json()
     assert first["items"] == [{"id": "PVT_board", "title": "Roadmap", "number": 7}]
     assert first["next"] != "page-2"
