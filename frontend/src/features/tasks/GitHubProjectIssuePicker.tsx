@@ -3,6 +3,7 @@ import { ApiError } from '../../lib/api'
 import { navigateTo } from '../../lib/navigation'
 import { writeJson } from './api'
 import type { GitHubIssue } from './GitHubIssuePicker'
+import GitHubIssueRow from './GitHubIssueRow'
 
 type Board = { id: string; title: string; number: number }
 type IssueState = 'open' | 'closed'
@@ -243,13 +244,10 @@ export default function GitHubProjectIssuePicker({
                   <li key={`${item.repository}#${item.number}`}>
                     <button
                       type="button"
-                      className="button button-secondary github-project-issue"
+                      className="button button-secondary github-issue-row"
                       onClick={() => onSelect(item)}
                     >
-                      <span>
-                        #{item.number} {item.title}
-                      </span>
-                      <small>{item.repository}</small>
+                      <GitHubIssueRow issue={item} />
                     </button>
                   </li>
                 ) : (

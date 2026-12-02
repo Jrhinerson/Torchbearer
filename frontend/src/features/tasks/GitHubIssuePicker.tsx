@@ -3,12 +3,14 @@ import { ApiError } from '../../lib/api'
 import { navigateTo } from '../../lib/navigation'
 import { writeJson } from './api'
 import GitHubProjectIssuePicker from './GitHubProjectIssuePicker'
+import GitHubIssueRow from './GitHubIssueRow'
 
 export interface GitHubIssue {
   repository: string
   number: number
   title: string
   body: string
+  assignees?: { login: string; name: string; avatar_url: string }[]
 }
 
 type Repository = { name: string }
@@ -250,11 +252,15 @@ export default function GitHubIssuePicker({
                   return (
                     <li key={key}>
                       <button
-                        className="button button-secondary"
+                        className={`button button-secondary ${row.kind === 'issue' ? 'github-issue-row' : ''}`}
                         type="button"
                         onClick={() => select(row)}
                       >
-                        {label}
+                        {row.kind === 'issue' ? (
+                          <GitHubIssueRow issue={row.issue} />
+                        ) : (
+                          label
+                        )}
                       </button>
                     </li>
                   )

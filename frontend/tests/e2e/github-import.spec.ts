@@ -1,5 +1,17 @@
 import { expect, test } from '@playwright/test'
 
+test.beforeEach(async ({ page }) => {
+  await page.route('https://avatars.githubusercontent.com/**', (route) =>
+    route.fulfill({
+      contentType: 'image/png',
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+        'base64',
+      ),
+    }),
+  )
+})
+
 test('imports a GitHub issue into an editable task and keeps its card link', async ({
   page,
 }) => {
@@ -16,6 +28,13 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
               number: 42,
               title: 'Fix a timeout',
               body: 'Steps to reproduce.',
+              assignees: [
+                {
+                  login: 'maya',
+                  name: 'Maya Chen',
+                  avatar_url: 'https://avatars.githubusercontent.com/u/1',
+                },
+              ],
             },
           ]
       : [{ name: 'octo/project' }]
@@ -31,6 +50,7 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
   await picker.getByRole('button', { name: 'octo/project' }).click()
   await expect(picker.getByText('No issues on this page.')).toBeVisible()
   await picker.getByRole('button', { name: 'Next page' }).click()
+  await expect(picker.getByText('Maya Chen', { exact: true })).toBeVisible()
   await picker.getByRole('button', { name: '#42 Fix a timeout' }).click()
 
   const composer = page.getByRole('dialog', { name: 'New task' })
@@ -119,12 +139,25 @@ test('filters a GitHub Projects board across repositories and imports the correc
           number: 42,
           title: 'Fix platform timeout',
           body: 'Platform details',
+          assignees: [
+            {
+              login: 'maya',
+              name: 'Maya Chen',
+              avatar_url: 'https://avatars.githubusercontent.com/u/1',
+            },
+            {
+              login: 'alex',
+              name: 'Alex Morgan',
+              avatar_url: 'https://avatars.githubusercontent.com/u/2',
+            },
+          ],
         },
         {
           repository: 'acme/tools',
           number: 42,
           title: 'Fix tools timeout',
           body: 'Tools details',
+          assignees: [],
         },
       ].filter(
         (item) => !filters.repository || item.repository === filters.repository,
@@ -157,6 +190,15 @@ test('filters a GitHub Projects board across repositories and imports the correc
     name: /#42 Fix tools timeout.*acme\/tools/,
   })
   await expect(toolsIssue).toBeVisible()
+  await expect(picker.getByText('Maya Chen', { exact: true })).toBeVisible()
+  await expect(picker.getByText('Alex Morgan', { exact: true })).toBeVisible()
+  await expect(toolsIssue.getByText('Unassigned')).toBeVisible()
+  await expect(picker.locator('img.github-assignee-avatar')).toHaveCount(2)
+  expect(
+    await picker.evaluate(
+      (element) => element.scrollWidth <= element.clientWidth,
+    ),
+  ).toBe(true)
   await picker.getByLabel('Repository', { exact: true }).fill('acme/tools')
   await picker.getByRole('button', { name: 'Apply repository filter' }).click()
   await expect(

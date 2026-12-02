@@ -169,7 +169,15 @@ def test_issue_browse_uses_same_verified_token_and_filters_pull_requests(
     )
     assert response["Cache-Control"] == "no-store"
     assert response.json() == {
-        "items": [{"repository": "team/app", "number": 31, "title": "Fix it", "body": "Steps"}],
+        "items": [
+            {
+                "repository": "team/app",
+                "number": 31,
+                "title": "Fix it",
+                "body": "Steps",
+                "assignees": [],
+            }
+        ],
         "has_next": True,
     }
 

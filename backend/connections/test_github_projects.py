@@ -31,6 +31,15 @@ def project_item(repository, title, *, state="OPEN"):
             "repository": {"nameWithOwner": repository},
             "state": state,
             "createdAt": "2026-12-01T12:00:00Z",
+            "assignees": {
+                "nodes": [
+                    {
+                        "login": "maya",
+                        "name": "Maya Chen",
+                        "avatarUrl": "https://avatars.githubusercontent.com/u/1",
+                    }
+                ]
+            },
         }
     }
 
@@ -119,6 +128,13 @@ def test_board_filters_across_pages_and_preserves_cross_repository_issue_identit
     source = {"project": "PVT_board"}
     first = write(client, "post", "github-project-issues", source).json()
     assert first["items"][0]["title"] == "Newest"
+    assert first["items"][0]["assignees"] == [
+        {
+            "login": "maya",
+            "name": "Maya Chen",
+            "avatar_url": "https://avatars.githubusercontent.com/u/1",
+        }
+    ]
     assert first["items"][1]["title"] == "Issue 21"
     assert first["items"][0]["repository"] == "team/tools"
     assert first["items"][1]["repository"] == "team/platform"

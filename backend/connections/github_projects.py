@@ -33,7 +33,10 @@ query TorchbearerProjectIssues($id: ID!, $after: String, $filter: String!) {
         nodes {
           content {
             __typename
-            ... on Issue { number title body state createdAt repository { nameWithOwner } }
+            ... on Issue {
+              number title body state createdAt repository { nameWithOwner }
+              assignees(first: 100) { nodes { login name avatarUrl } }
+            }
           }
         }
         pageInfo { hasNextPage endCursor }
@@ -174,7 +177,11 @@ def project_issues(client, token, connection, project, repository, state, cursor
             and REPOSITORY_PATTERN.fullmatch(name)
             and (not repository or name.lower() == repository.lower())
             and issue.get("state") == state.upper()
-            and (item := issue_summary(name, issue))
+            and (
+                item := issue_summary(
+                    name, {**issue, "assignees": issue.get("assignees", {}).get("nodes", [])}
+                )
+            )
         ):
             try:
                 created = datetime.fromisoformat(issue["createdAt"])
