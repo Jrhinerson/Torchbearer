@@ -7,6 +7,31 @@ export type Agent = 'codex' | 'claude' | 'pi'
 export type Approach = 'frontier' | 'hybrid' | 'local_only'
 export type FrontierAgent = Exclude<Agent, 'pi'>
 export type WorkspaceMode = 'worktree' | 'local'
+export interface AgentModel {
+  id: string
+  label: string
+  thinking_levels: string[]
+  speeds: string[]
+}
+export const thinkingLabel = (level: string) =>
+  ({
+    default: 'Default',
+    off: 'Off',
+    minimal: 'Minimal',
+    low: 'Low',
+    medium: 'Medium',
+    high: 'High',
+    xhigh: 'Extra High',
+    max: 'Max',
+    ultra: 'Ultra',
+  })[level] ?? level
+export interface ChatSettings {
+  agent?: Agent
+  model?: string
+  thinking?: string
+  speed?: string
+  sandbox?: 'default' | 'read-only' | 'workspace-write'
+}
 export interface Repository {
   id: string
   name: string
@@ -19,6 +44,9 @@ export interface Routing {
     label: string
     kind: 'frontier' | 'local'
     available: boolean
+    models?: AgentModel[]
+    capability_note?: string
+    sandboxes?: string[]
   }[]
   approaches: { id: Approach; label: string }[]
   worker: {
@@ -69,6 +97,7 @@ export interface TaskUsageSummary {
   }
 }
 export interface Run extends RunSummary {
+  execution_settings?: ChatSettings & { effective_sandbox?: string }
   result: {
     outcome?: string
     summary?: string
@@ -140,6 +169,7 @@ export interface WorkflowSnapshot {
 }
 
 export interface Task {
+  chat_settings?: Partial<Record<Stage | SupportStage, ChatSettings>>
   id: string
   title: string
   description: string
@@ -346,6 +376,8 @@ export const addRepository = (path: string) =>
 export const updateTaskSettings = (
   task: Task,
   settings: {
+    chat_stage?: Stage | SupportStage
+    chat_settings?: ChatSettings
     repository?: string
     routing_mode?: Approach
     frontier_agent?: FrontierAgent | null

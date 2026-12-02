@@ -35,6 +35,7 @@ class Task(models.Model):
         "workflows.WorkType", null=True, blank=True, on_delete=models.PROTECT
     )
     workflow_snapshot = models.JSONField(default=dict)
+    chat_settings = models.JSONField(default=dict, blank=True)
     repository = models.ForeignKey(Repository, null=True, blank=True, on_delete=models.PROTECT)
     routing_mode = models.CharField(
         max_length=20, choices=Approach.choices, default=Approach.FRONTIER, null=True
@@ -117,6 +118,7 @@ class AgentRun(models.Model):
     review_fingerprint = models.CharField(max_length=64, blank=True)
     input_fingerprint = models.CharField(max_length=64, blank=True)
     input_context = models.JSONField(default=dict)
+    execution_settings = models.JSONField(default=dict, blank=True)
     cli_version = models.CharField(max_length=64, blank=True)
     worker_id = models.UUIDField(null=True, blank=True)
     cancel_requested = models.BooleanField(default=False)

@@ -49,6 +49,9 @@ def agent_for(task, stage):
     validate_routing(task.routing_mode, task.frontier_agent)
     if stage not in [*Stage.values, *SupportStage.values]:
         raise ValueError("Only working stages and optional support actions run agents.")
+    override = task.chat_settings.get(stage, {}).get("agent")
+    if override:
+        return override
     if task.routing_mode == Approach.LOCAL or (
         task.routing_mode == Approach.HYBRID and stage == Stage.INTEGRATE
     ):

@@ -165,10 +165,12 @@ if workflow.get("result_contract") == 2:
             "recommendation": "Retain a local queue for this deployment.",
             "limitations": "No production workload measurements were available.",
         }
+if scenario == "settings":
+    result["details"] = json.dumps({"arguments": sys.argv[3:], "context": context})
 text = json.dumps(result, ensure_ascii=False)
 if scenario == "verbose":
     print("diagnostic output\n" * 10000, file=sys.stderr, flush=True)
-if scenario == "activity_overlap":
+if scenario in {"activity_overlap", "settings"}:
     long_path = "src/" + ("nested/" * 40) + "file\nname.py"
     if agent == "codex":
         prefix = [
@@ -295,7 +297,7 @@ else:
         },
         {"type": "agent_end"},
     ]
-if scenario in {"usage", "usage_fails"}:
+if scenario in {"usage", "usage_fails", "settings"}:
     if agent == "codex":
         records[-1]["usage"] = {"input_tokens": 150, "cached_input_tokens": 50, "output_tokens": 30}
     elif agent == "claude":

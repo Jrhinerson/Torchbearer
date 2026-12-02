@@ -49,11 +49,15 @@ def resolve_command(agent):
 
 
 def agent_catalog():
+    from .capabilities import capabilities
+
     catalog = []
     for agent, label in LABELS.items():
         try:
-            available = resolve_command(agent) is not None
+            command = resolve_command(agent)
+            available = command is not None
         except ValueError:
+            command = None
             available = False
         catalog.append(
             {
@@ -61,6 +65,7 @@ def agent_catalog():
                 "label": label,
                 "kind": "local" if agent == Agent.PI else "frontier",
                 "available": available,
+                **capabilities(agent, command),
             }
         )
     return catalog

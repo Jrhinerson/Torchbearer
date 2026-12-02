@@ -9,7 +9,9 @@ from .routing import Approach, Stage, agent_for, validate_routing
 @pytest.mark.parametrize("mode", Approach.values)
 def test_task_policy_resolves_each_stage(mode, frontier):
     task = SimpleNamespace(
-        routing_mode=mode, frontier_agent=None if mode == "local_only" else frontier
+        routing_mode=mode,
+        frontier_agent=None if mode == "local_only" else frontier,
+        chat_settings={},
     )
     for stage in Stage:
         expected = (

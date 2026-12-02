@@ -31,6 +31,10 @@ test('shows live CLI activity and keeps it available after cancellation', async 
     timeout: 20000,
   })
   await expect(active.getByText('Running', { exact: true })).toBeVisible()
+  await expect(
+    workspace.getByRole('button', { name: /^Model and thinking:/ }),
+  ).toBeDisabled()
+  await expect(workspace.getByLabel('Sandbox', { exact: true })).toBeDisabled()
   await page.setViewportSize({ width: 320, height: 800 })
   await expect(active.getByText('Bash', { exact: true })).toBeVisible()
   expect(
@@ -41,6 +45,10 @@ test('shows live CLI activity and keeps it available after cancellation', async 
     workspace.getByText('Reply stopped.', { exact: true }),
   ).toBeVisible()
   await expect(active).toHaveCount(0)
+  await expect(
+    workspace.getByRole('button', { name: /^Model and thinking:/ }),
+  ).toBeEnabled()
+  await expect(workspace.getByLabel('Sandbox', { exact: true })).toBeEnabled()
   await workspace.getByText('Activity', { exact: true }).click()
   await expect(workspace.getByText('Completion unconfirmed')).toBeVisible()
   const diagnostics = workspace.getByText('Reply diagnostics', { exact: true })
@@ -97,6 +105,12 @@ for (const frontier of ['claude', 'codex'] as const) {
         .getByRole('group', { name: 'Run usage' })
     const plan = forStage('plan')
     await expect(plan).toContainText('150 input tokens', { timeout: 20000 })
+    await expect(
+      workspace.locator('.workflow-run[data-stage="plan"] .workflow-run-meta'),
+    ).toContainText('Provider default')
+    await expect(
+      workspace.locator('.workflow-run[data-stage="plan"] .workflow-run-meta'),
+    ).toContainText('read-only')
     const reportedCost = frontier === 'claude'
     await expect(plan).toContainText(
       reportedCost ? 'Estimated cost $0.00' : 'Cost unavailable',

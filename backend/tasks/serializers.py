@@ -141,6 +141,7 @@ class TaskSerializer(serializers.ModelSerializer):
             "github_issue_number",
             "work_type",
             "workflow_snapshot",
+            "chat_settings",
             "inherit_project_work_type",
             "project",
             "project_id",
@@ -162,6 +163,7 @@ class TaskSerializer(serializers.ModelSerializer):
             "base_commit",
         ]
         read_only_fields = [
+            "chat_settings",
             "workflow_snapshot",
             "id",
             "status",
@@ -291,6 +293,18 @@ class TaskSerializer(serializers.ModelSerializer):
 
 class TaskSettingsSerializer(serializers.Serializer):
     revision = serializers.IntegerField(min_value=0)
+    chat_stage = serializers.ChoiceField(
+        choices=[*Stage.values, *SupportStage.values], required=False
+    )
+    chat_settings = serializers.JSONField(required=False)
+
+    def validate(self, data):
+        if ("chat_stage" in data) != ("chat_settings" in data):
+            raise serializers.ValidationError("Provide both chat_stage and chat_settings.")
+        if "chat_stage" in data and set(data) != {"revision", "chat_stage", "chat_settings"}:
+            raise serializers.ValidationError("Save chat preferences separately from task routing.")
+        return data
+
     work_type = serializers.PrimaryKeyRelatedField(
         queryset=WorkType.objects.select_related("assigned_workflow"), required=False
     )

@@ -182,13 +182,14 @@ class Worker:
                 ),
                 timeout=settings.TORCHBEARER_RUN_TIMEOUT,
                 workflow=run.input_context.get("workflow"),
+                execution_settings=run.execution_settings,
                 on_usage=record_usage,
             )
             snapshot = fingerprint(run.task)
             if (
                 not policy_for(run.stage, run.input_context.get("workflow")).can_write
-                and snapshot != before
-            ):
+                or run.execution_settings.get("effective_sandbox") == "read-only"
+            ) and snapshot != before:
                 raise RunnerFailure(
                     f"The {run.stage.title()} agent changed workspace files. "
                     "Review them before requesting another run.",
