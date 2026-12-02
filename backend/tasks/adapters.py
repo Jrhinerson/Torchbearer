@@ -13,6 +13,7 @@ from .cli import LABELS, resolve_command
 from .execution import policy_for
 from .processes import ProcessTree
 from .results import profiled, result_schema, validate_workflow_report
+from .run_usage import RunUsage
 
 RESULT_SCHEMA = {
     "type": "object",
@@ -413,6 +414,7 @@ class Events:
                     self.failure = "Pi was aborted."
             if kind == "auto_retry_end" and not event.get("success"):
                 self.failure = str(event.get("finalError") or "Pi's request failed.")[:2000]
+        return event
 
 
 def execute(
@@ -427,11 +429,13 @@ def execute(
     timeout=1800,
     workflow=None,
     on_activity=lambda activity: None,
+    on_usage=lambda usage: None,
 ):
     command, version = preflight(agent)
     schema_path.parent.mkdir(parents=True, exist_ok=True)
     schema_path.write_text(json.dumps(result_schema(RESULT_SCHEMA, workflow)), encoding="utf-8")
     parser = Events(agent)
+    usage = RunUsage(agent)
     events = queue.Queue(maxsize=200)
     log = ""
     total = 0
@@ -482,6 +486,7 @@ def execute(
     writer = threading.Thread(target=send_prompt, daemon=True)
     writer.start()
     closed = set()
+    stream_complete = False
     try:
         on_started(version)
         while len(closed) < 2 or tree.process.poll() is None:
@@ -513,9 +518,10 @@ def execute(
             log = (log + text)[-LOG_LIMIT:]
             log_dirty = True
             if source == "stdout" and text.strip():
-                parser.feed(text)
+                usage.feed(parser.feed(text))
             flush()
         code = tree.process.wait()
+        stream_complete = code == 0 and parser.complete and not parser.failure
         if parser.denied:
             raise RunnerFailure(
                 "A required tool was denied by the CLI permission policy. Review the log.",
@@ -544,3 +550,4 @@ def execute(
                 reader.join(timeout=0.05)
         tree.close()
         flush(force=True)
+        on_usage(usage.snapshot(complete=stream_complete))

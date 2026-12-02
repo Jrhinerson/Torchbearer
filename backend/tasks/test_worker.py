@@ -241,3 +241,14 @@ def test_worker_cancellation_preserves_last_observed_activity(queued_task, fake_
     assert run.state == "cancelled"
     assert run.activity[0]["status"] == "running"
     assert run.activity[0]["target"] == "python -m pytest -q"
+
+
+def test_worker_persists_reported_usage_when_cli_exits_unsuccessfully(queued_task, fake_cli):
+    fake_cli("codex", "usage_fails")
+    assert Worker().run_once()
+    run = queued_task.runs.first()
+    assert run.state == "failed"
+    assert run.usage["input_tokens"] == 150
+    assert run.usage["cache_read_tokens"] == 50
+    assert "estimated_cost_usd" not in run.usage
+    assert run.duration_ms >= 0

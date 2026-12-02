@@ -106,7 +106,7 @@ class Worker:
         return run
 
     @transaction.atomic
-    def finish(self, run, state, result, error, snapshot):
+    def finish(self, run, state, result, error, snapshot, usage):
         # The final cancellation check shares the write lock with cancellation requests.
         AgentRun.objects.filter(pk=run.pk, state="running", worker_id=self.id).update(log=F("log"))
         current = AgentRun.objects.get(pk=run.pk)
@@ -119,6 +119,7 @@ class Worker:
             result=result,
             error=error[:4000],
             finished_at=timezone.now(),
+            usage=usage,
             review_fingerprint=snapshot if state == "succeeded" else "",
         )
         Task.objects.filter(pk=run.task_id).update(
@@ -132,6 +133,7 @@ class Worker:
             return False
         self.heartbeat(run, force=True)
         state, result, error, snapshot = "failed", {}, "", ""
+        usage = None
         last_check = 0
         cancelled = False
 
@@ -144,6 +146,10 @@ class Worker:
                 cancelled = AgentRun.objects.get(pk=run.pk).cancel_requested
                 last_check = time.monotonic()
             return "cancelled" if cancelled else None
+
+        def record_usage(observed):
+            nonlocal usage
+            usage = observed
 
         try:
             workspace = ensure_workspace(run.task)
@@ -176,6 +182,7 @@ class Worker:
                 ),
                 timeout=settings.TORCHBEARER_RUN_TIMEOUT,
                 workflow=run.input_context.get("workflow"),
+                on_usage=record_usage,
             )
             snapshot = fingerprint(run.task)
             if (
@@ -197,7 +204,7 @@ class Worker:
         except Exception as failure:
             state, error = "failed", f"{type(failure).__name__}: {failure}"
         finally:
-            self.finish(run, state, result, error, snapshot)
+            self.finish(run, state, result, error, snapshot, usage)
             self.heartbeat(force=True)
         return True
 

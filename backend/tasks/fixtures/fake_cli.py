@@ -23,6 +23,8 @@ if scenario == "browser":
         if "[cancel]" in title
         else "activity_silent"
         if "[activity]" in title and stage == "plan" and not context.get("feedback")
+        else "usage"
+        if "[usage]" in title
         else "questions"
         if "[refine]" in title and stage == "refine" and not context.get("feedback")
         else "conversation"
@@ -91,7 +93,7 @@ if scenario == "modify":
     Path(f"violation-{stage}.txt").write_text("Unexpected edit\n", encoding="utf-8")
 if (
     stage == "integrate"
-    and scenario in {"implement", "conversation"}
+    and scenario in {"implement", "conversation", "usage"}
     and context.get("workflow", {}).get("execution_mode") != "decision"
 ):
     Path("feature.txt").write_text("Implemented by the fixture\n", encoding="utf-8")
@@ -293,5 +295,35 @@ else:
         },
         {"type": "agent_end"},
     ]
+if scenario in {"usage", "usage_fails"}:
+    if agent == "codex":
+        records[-1]["usage"] = {"input_tokens": 150, "cached_input_tokens": 50, "output_tokens": 30}
+    elif agent == "claude":
+        records[-1].update(
+            total_cost_usd=0,
+            modelUsage={
+                "fixture-sonnet": {
+                    "inputTokens": 100,
+                    "outputTokens": 20,
+                    "cacheReadInputTokens": 50,
+                    "cacheCreationInputTokens": 0,
+                    "costBasis": "managed",
+                }
+            },
+        )
+    else:
+        records[0]["message"].update(
+            model="fixture-pi-model",
+            provider="fixture-provider",
+            usage={
+                "input": 80,
+                "output": 10,
+                "cacheRead": 10,
+                "cacheWrite": 0,
+                "cost": {"total": 0},
+            },
+        )
 for record in records:
     print(json.dumps(record, ensure_ascii=False), flush=True)
+if scenario == "usage_fails":
+    sys.exit(1)

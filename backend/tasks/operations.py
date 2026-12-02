@@ -13,6 +13,7 @@ from workflows.profiles import workflow_snapshot
 from .cli import agent_catalog
 from .models import AgentRun, Task
 from .routing import NEXT_STAGE, Stage, agent_for
+from .run_usage import summarize_usage
 from .serializers import DecisionSerializer, RunSerializer, TaskSerializer
 from .worker import worker_status
 
@@ -401,6 +402,7 @@ def flow(task):
         "nodes": nodes,
         "edges": edges,
         "runs": RunSerializer(runs, many=True).data,
+        "usage_summary": summarize_usage(runs),
         "decisions": DecisionSerializer(decisions, many=True).data,
         "operations": operation_state,
         "workflow": snapshot,
