@@ -13,7 +13,7 @@ Torchbearer runs on one developer's computer. React presents the task backlog, D
 - `backend/config/`: local settings, routing, health, and CSRF bootstrap.
 - `backend/tasks/`: task models, serializers, views, migrations, and API tests.
 - `backend/projects/`: stored projects, local directory and Git operations, serializers, views, migrations and API tests.
-- `backend/connections/`: native GitHub App OAuth, OS-backed credentials, token refresh, verified account identity, and connection APIs.
+- `backend/connections/`: local GitHub CLI account discovery, verified account identity, repository/Projects browsing, and connection APIs.
 - `backend/workflows/`: workflow definitions, bounded DAG validation, revision-checked graph and assignment saves, and catalogue migrations.
 - `scripts/`: setup, process management, verification, and isolated test services.
 
@@ -79,12 +79,15 @@ no worker. Demo workspace previews are synthetic and labeled as demo evidence.
 | GET/PATCH | `/api/v1/projects/<uuid>/` | Read a project or update its display name. |
 | DELETE | `/api/v1/projects/<uuid>/` | Archive the project; keep files and associated tasks. |
 | POST | `/api/v1/projects/folders/` | Browse visible child folders with repository markers, parent, breadcrumbs, and location shortcuts; defaults to the server user's home. |
-| GET | `/api/v1/connections/github/` | Saved GitHub account, app/keychain readiness, reauthorization requirement, and current pending authorization; never tokens. |
-| POST | `/api/v1/connections/github/connect/` | Start or resume native GitHub App device authorization. |
-| POST | `/api/v1/connections/github/poll/` | Poll the specified authorization UUID and save identity only after authenticated GitHub verification. |
-| POST | `/api/v1/connections/github/cancel/` | Invalidate the specified attempt and prevent late completion. |
-| POST | `/api/v1/connections/github/verify/` | Refresh expiring credentials, verify the selected numeric account identity, and report revoked or missing authorization. |
-| DELETE | `/api/v1/connections/github/` | Cancel pending login and remove Torchbearer's saved connection and OS-vault credential. |
+| GET | `/api/v1/connections/github/` | Saved account identity and integration availability. |
+| POST | `/api/v1/connections/github/scan/` | Discover saved GitHub CLI accounts. |
+| POST | `/api/v1/connections/github/connect/` | Verify and link the requested CLI login. |
+| POST | `/api/v1/connections/github/verify/` | Verify the saved numeric GitHub identity. |
+| DELETE | `/api/v1/connections/github/` | Remove the Torchbearer account link. |
+| POST | `/api/v1/connections/github/browse/` | Browse accessible repositories and repository issues. |
+| POST | `/api/v1/connections/github/project-owners/` | Suggest personal and organization board owners. |
+| POST | `/api/v1/connections/github/projects/` | List an owner's GitHub Projects boards. |
+| POST | `/api/v1/connections/github/project-issues/` | Browse a board's issues with repository and state filters. |
 
 A task contains a UUID, title, description, optional nested project, execution repository, routing mode, optional frontier agent, resolved stage agents, next stage, current stage, revision, workspace metadata, completion timestamp, and creation/update timestamps. Titles are limited to 200 characters and descriptions to 10,000. New tasks always begin in `backlog`; creating a task or choosing routing never starts execution. Clients cannot directly set stage, revision, workspace metadata, or completion. Existing tasks can remain without a repository until planning starts.
 
@@ -178,15 +181,32 @@ Planning prompts replay all planning turns in sequence through `plan_conversatio
 
 ## GitHub authorization
 
-`oauth.py` implements GitHub App device authorization, refresh, and authenticated user lookup over HTTPS using Python's standard HTTP client. It uses fixed GitHub endpoints, rejects redirects, bounds response sizes and timeouts, validates response fields, and sanitizes errors. The publisher registers a GitHub App and bundles its public Client ID; device-issued tokens and refreshes require no app secret/private key. See [publisher setup](github-app.md). React reserves a tab during the Connect click and navigates it to GitHub once the one-time code arrives, with a manual link for blocked popups and refreshed pages.
+`cli.py` discovers GitHub CLI 2.81.0+ and reads structured account status.
+Subprocesses use argument arrays, disabled prompts, a 15-second deadline, and
+sanitized errors. Token environment overrides and debug output are removed.
+The normal CLI configuration remains available, including GH_CONFIG_DIR.
 
-`credentials.py` selects Windows Credential Manager, macOS Keychain, or Linux Secret Service explicitly rather than accepting arbitrary keyring plugins or plaintext fallback. Its service names include the resolved data-directory namespace and generated credential UUID. The OS store contains the access/refresh tokens, expiry, client identity and numeric account binding. SQLite contains only the singleton account ID, login, display name, connection timestamp, GitHub App Client ID and credential UUID. Browser/API responses exclude tokens and GitHub's private device code. Environment-provided GitHub tokens and external CLI accounts are never consulted.
+`connection.py` links a named CLI account after verifying its numeric GitHub ID.
+For every read, it obtains that account's token and verifies identity using the
+same credential. Credentials exist in memory for the operation. SQLite stores
+account metadata, the CLI login, and a connection UUID. Relinking rotates the UUID.
+Disconnect and replacement fence in-flight results. The supported deployment uses
+one Django process per data directory.
 
-`device.py` owns one pending attempt in the existing local single-process deployment. A monotonic deadline enforces GitHub's code lifetime, and server-side scheduling honors the provider's polling interval, `slow_down`, and rate-limit delays regardless of browser poll frequency. No transaction or service lock spans GitHub network requests. Cancellation/disconnect invalidate attempt UUIDs; completion rechecks identity after network and vault operations so a stale response cannot restore a connection. Only verified, securely stored replacement credentials replace the previous account. Pending attempts end with Django; saved account metadata and OS credentials survive restart. Multiple Django processes against one data directory remain unsupported.
+`api.py` retains the fixed-host, bounded HTTPS client and rejects redirects.
+`repositories.py` shares authenticated repository discovery between Add Project and
+issue import. `github_projects.py` queries ProjectV2 boards and items with signed,
+account- and filter-bound cursors. GitHub applies issue-state and repository filters
+before pagination. Source issues retain their repository/number identity.
 
-Opening Settings checks saved authorization through the CSRF-protected verification endpoint. A separate single-flight lock prevents concurrent requests from rotating one refresh token twice while allowing disconnect to proceed during HTTPS. Refresh rotation is saved before another profile request, preserving it across a temporary outage. Account verification compares numeric GitHub IDs, allowing username changes without silently switching accounts; missing, mismatched, expired or revoked credentials require fresh consent. Disconnect deletes only Torchbearer's vault entry and metadata; remote grant revocation remains in GitHub's authorized GitHub Apps settings. Repository permissions belong to the GitHub App registration. Project-clone credentials and coding-agent authentication are separate integrations.
+Opening Settings verifies saved connections. Missing credentials require relinking,
+while transient failures preserve account metadata. Existing App connections migrate
+to an unlinked CLI state while preserving their identity. Historical migrations remain
+available. See [GitHub setup and migration](github-app.md).
 
-The Client ID migration marks older connections for reauthorization without importing their credentials. The cleanup migration renames the old configuration field to `credential_id` while preserving its UUID, including references created by native authorization before the rename. Historical migrations remain available for existing installations; the old CLI service and test executable are removed.
+Demo and browser-test instances disable CLI access. Automated authorization checks
+use fake credentials and mocked GitHub responses. GitHub CLI owns OAuth and storage.
+Git clones resolve credentials through the host's Git/SSH setup.
 
 ## Local persistence
 

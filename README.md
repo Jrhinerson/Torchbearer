@@ -59,15 +59,29 @@ Open **Project settings** from the sidebar or **Manage projects** to rename, pin
 
 ## GitHub connection
 
-Open **Settings → Connections** and choose **Connect GitHub**. Torchbearer requests a one-time code and opens GitHub in a new browser tab. Copy the code from Settings, enter it in GitHub, and sign in to the account you want to connect before approving access. Settings automatically displays the verified username after authorization. If your browser blocks the new tab, use **Continue on GitHub**. Sign-in codes expire after 15 minutes; **Cancel sign-in** stops the attempt.
+Install GitHub CLI 2.81.0 or newer on the machine running Torchbearer and run
+`gh auth login --hostname github.com`. In **Settings / Connections / GitHub**,
+choose **Rescan**, select a saved account, and choose **Connect**. GitHub CLI manages
+OAuth consent and credentials. **Change account** verifies the selected account before
+saving it. **Disconnect** removes the Torchbearer link.
 
-Sign-in uses Torchbearer's registered GitHub App directly over HTTPS. GitHub CLI is not required. The publisher supplies the app's public Client ID once before distributing a release; end users only authorize the app. See [publisher registration and configuration](docs/github-app.md). Device authorization requires no client secret or private key.
+On **Operations**, choose **Pull from GitHub**. Browse **Repositories** directly or
+choose **GitHub Projects**, select an owner and board, and browse issues across its
+repositories. The board picker supports repository and open/closed filters.
+Reading boards needs the `read:project` OAuth scope. The picker explains how to
+grant access if needed. Choose an issue to populate an editable task draft, then
+**Add to backlog** to save its source link. The draft's **Project** field chooses
+the local Torchbearer project.
 
-**Change account** starts a fresh browser authorization and replaces the connection only after successful verification and secure credential storage. Opening Settings or choosing **Check connection** verifies the saved account and automatically refreshes expiring tokens. **Reconnect GitHub** appears when authorization is missing, expired, or revoked. Earlier connections created through the CLI also require fresh consent for Torchbearer's app. **Disconnect** removes this app's saved credentials and connection; revoke the app's grant separately through GitHub's authorized GitHub Apps settings if desired.
+SQLite stores the selected account identity and CLI login. Torchbearer resolves
+credentials in memory and verifies the numeric account identity for GitHub reads.
+GitHub CLI owns credential storage and may use its configuration file when an OS
+credential store is unavailable. Existing GitHub App connections require an explicit
+CLI link after upgrading. See [GitHub setup and migration](docs/github-app.md).
 
-Account identity persists in SQLite; access and refresh tokens live only in Windows Credential Manager, macOS Keychain, or Linux Secret Service through the bundled `keyring` dependency. An unavailable/locked system store produces an actionable message; there is no plaintext fallback. Tokens and GitHub's private device code are never returned to the frontend. Moving the database to another machine requires a new sign-in. An unfinished login can survive navigating away or refreshing Settings while Django remains running; start a new sign-in after a backend restart.
-
-On **Operations**, choose **Pull from GitHub** and select an account, repository, and issue. Torchbearer copies the issue title and description into an editable task draft. Choose **Add to backlog** to save it with a link to the original issue on the card. The picker lists repositories available to both your account and the [GitHub App installation](docs/github-app.md#give-the-issue-picker-repository-access). The same connection supplies repository discovery for projects. Cloning and agent CLIs use their existing Git and provider authentication.
+Private HTTPS clones use Git's credential configuration. Run
+`gh auth setup-git --hostname github.com` to configure GitHub CLI as Git's helper.
+Git resolves clone credentials independently of the account chosen in Torchbearer.
 
 ## Configuration and data
 
@@ -77,7 +91,7 @@ On **Operations**, choose **Pull from GitHub** and select an account, repository
 | `DJANGO_DEBUG` | `1` | Django development diagnostics; use `0` to disable. |
 | `DJANGO_SECRET_KEY` | Local development value | Override Django's development signing key. |
 | `TORCHBEARER_RUN_TIMEOUT` | `1800` | Maximum CLI execution time in seconds for a single run. |
-| `TORCHBEARER_GITHUB_CLIENT_ID` | Bundled public GitHub App Client ID | Publisher/deployment override for native GitHub sign-in; see [registration](docs/github-app.md). |
+| `TORCHBEARER_GITHUB_CLI_ENABLED` | `1` | Set to `0` to disable GitHub CLI discovery and API access. |
 
 The backend listens at `127.0.0.1:8000`. Vite forwards `/api/` requests to it; its own port is fixed at `5173`. The service health endpoint is `/api/v1/health/`.
 

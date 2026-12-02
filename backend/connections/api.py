@@ -33,7 +33,7 @@ def secret_string(value):
 
 
 class NoRedirects(HTTPRedirectHandler):
-    # Never forward access tokens or refresh tokens through an HTTP redirect.
+    # Never forward credentials through an HTTP redirect.
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
@@ -49,8 +49,8 @@ class GitHubClient:
     def __init__(self, *, opener=None):
         self.opener = opener or build_opener(NoRedirects())
 
-    def _json(self, url, *, form=None, token=None):
-        data, _ = self._request_json(url, form=form, token=token)
+    def _json(self, url, *, token=None):
+        data, _ = self._request_json(url, token=token)
         return data
 
     def api_page(self, path, token, *, page, per_page, **query):
@@ -63,7 +63,6 @@ class GitHubClient:
         self,
         url,
         *,
-        form=None,
         json_body=None,
         token=None,
         paginated=False,
@@ -81,9 +80,6 @@ class GitHubClient:
         if json_body is not None:
             headers["Content-Type"] = "application/json"
             data = json.dumps(json_body).encode()
-        elif form is not None:
-            headers["Content-Type"] = "application/x-www-form-urlencoded"
-            data = urlencode(form).encode()
         request = Request(url, data=data, headers=headers)
         try:
             response = self.opener.open(request, timeout=15)
@@ -108,31 +104,25 @@ class GitHubClient:
                     self.repository_access_message,
                     code="repository_access",
                 ) from None
-            if form is not None and error.code in {400, 401, 403}:
-                response = error
-            else:
-                if paginated and (
-                    error.code in {404, 410}
-                    or (
-                        error.code == 403
-                        and not error.headers.get("Retry-After")
-                        and error.headers.get("X-RateLimit-Remaining") != "0"
-                    )
-                ):
-                    error.close()
-                    raise GitHubRequestError(
-                        self.list_access_message,
-                        code="access_denied",
-                    ) from None
-                retry = error.headers.get("Retry-After", "0")
-                retry_after = min(300, max(1, int(retry))) if retry.isdigit() else 60
-                code = "rate_limited" if error.code in {403, 429} else "unavailable"
+            if paginated and (
+                error.code in {404, 410}
+                or (
+                    error.code == 403
+                    and not error.headers.get("Retry-After")
+                    and error.headers.get("X-RateLimit-Remaining") != "0"
+                )
+            ):
                 error.close()
-                raise GitHubRequestError(
-                    "GitHub is temporarily unavailable. Please try again.",
-                    code=code,
-                    retry_after=retry_after,
-                ) from None
+                raise GitHubRequestError(self.list_access_message, code="access_denied") from None
+            retry = error.headers.get("Retry-After", "0")
+            retry_after = min(300, max(1, int(retry))) if retry.isdigit() else 60
+            code = "rate_limited" if error.code in {403, 429} else "unavailable"
+            error.close()
+            raise GitHubRequestError(
+                "GitHub is temporarily unavailable. Please try again.",
+                code=code,
+                retry_after=retry_after,
+            ) from None
         except OSError, URLError, TimeoutError:
             raise GitHubRequestError() from None
         try:

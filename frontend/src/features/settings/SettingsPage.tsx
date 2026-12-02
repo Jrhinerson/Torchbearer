@@ -149,7 +149,7 @@ export default function SettingsPage({
             </div>
           )}
 
-          {!connection && busy && <p role="status">Loading connections?</p>}
+          {!connection && busy && <p role="status">Loading connections...</p>}
           {account?.reauthorization_required && (
             <p className="feedback feedback-info">
               Choose a saved GitHub CLI account to reconnect.

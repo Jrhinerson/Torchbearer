@@ -123,7 +123,6 @@ class GitHubService:
                     **account,
                     "cli_login": login,
                     "connection_id": uuid.uuid4(),
-                    "client_id": "",
                 },
             )
             self.revision += 1

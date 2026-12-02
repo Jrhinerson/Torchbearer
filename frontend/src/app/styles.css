@@ -134,8 +134,7 @@
   max-width: 100%;
 }
 .connection-account,
-.connection-actions,
-.github-code-row {
+.connection-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -147,18 +146,6 @@
   height: var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--color-success);
-}
-.github-authorization {
-  margin-top: var(--space-4);
-}
-.github-authorization > .button {
-  margin-top: var(--space-3);
-  margin-right: var(--space-2);
-}
-.github-device-code {
-  font-size: var(--text-title);
-  font-weight: var(--weight-semibold);
-  user-select: all;
 }
 .app-header {
   display: flex;

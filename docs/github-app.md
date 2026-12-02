@@ -1,53 +1,64 @@
-# Publishing GitHub sign-in
+# GitHub CLI setup and migration
 
-Torchbearer owns its GitHub App authorization. End users need a browser and a GitHub account; they do not install GitHub CLI, register an app, or provide a token.
+Install GitHub CLI 2.81.0 or newer on the machine running Torchbearer's backend.
+Sign in with `gh auth login --hostname github.com`. Open Settings / Connections /
+GitHub, choose Rescan, select the saved account, and choose Connect. A remote
+Torchbearer backend uses the CLI login on that remote machine.
 
-## One-time publisher registration
+Torchbearer uses GitHub CLI's OAuth authorization and resolves the selected login
+with `gh auth token --hostname github.com --user LOGIN`. SQLite stores account
+metadata and a connection UUID. Tokens are used in memory for fixed-host GitHub
+HTTPS requests and numeric identity verification. Each relink changes the UUID,
+invalidating old repository and board cursors. Disconnect removes the local link.
 
-1. In the publishing account or organization's GitHub settings, open **Developer settings → GitHub Apps → New GitHub App**.
-2. Choose an available name identifying Torchbearer, supply the project's homepage/repository URL, and enable **Device Flow**. Leave **Request user authorization (OAuth) during installation** off; Torchbearer starts its own device authorization.
-3. Disable **Active** under webhooks for this local integration. A web authorization callback and hosted authentication service are not used by device flow.
-4. Set **Repository permissions → Issues** to **Read-only** for the issue picker. GitHub adds **Metadata: Read-only** for repository discovery. For public distribution, allow installation on **Any account**.
-5. Leave user access token expiration enabled. Copy the app's **Client ID**, not its numeric App ID. No client secret or app private key is needed for device authorization or refreshing device-issued user tokens.
-6. Set `GITHUB_CLIENT_ID` in `backend/config/github_app.py` to this public value before building/distributing a release. It is safe to commit this identifier. Users of that build do not need to configure it themselves.
+The CLI uses its normal configuration, including GH_CONFIG_DIR if configured.
+Inherited GH_TOKEN, GITHUB_TOKEN, enterprise tokens, GH_HOST, and GH_DEBUG are
+removed from Torchbearer's CLI subprocess environment to select the saved login.
+GitHub CLI manages its credential storage and refresh behavior. Depending on its
+configuration and OS availability, it can store credentials in its configuration file.
 
-For local development or a separately branded deployment, override the bundled ID in the launcher's environment:
+## GitHub Projects
 
-```powershell
-$env:TORCHBEARER_GITHUB_CLIENT_ID = 'YOUR_PUBLIC_GITHUB_APP_CLIENT_ID'
-python scripts/dev.py
-```
+Pull from GitHub offers Repositories and GitHub Projects. For boards, choose a
+personal or organization owner and select a board. Owner suggestions include the
+signed-in user and organizations. You can type another owner. Issues retain their
+repository and issue number across board pages.
 
-On macOS/Linux:
+Reading Projects requires `read:project` access, or the broader `project` scope.
+To add access, make the linked account active using
+`gh auth switch --hostname github.com --user LOGIN`, then run
+`gh auth refresh --hostname github.com --scopes read:project` and retry the picker.
+Organization policy and repository access also apply. Board imports support
+repository issues, with open/closed and optional repository filters.
 
-```sh
-TORCHBEARER_GITHUB_CLIENT_ID=YOUR_PUBLIC_GITHUB_APP_CLIENT_ID python scripts/dev.py
-```
+## Private clones
 
-If a build has no public Client ID, Settings explains that GitHub sign-in is unavailable. Do not substitute GitHub CLI's application identity or ask end users for secrets.
+Run `gh auth setup-git --hostname github.com` to configure Git's HTTPS credential
+helper. SSH clones use the machine's SSH configuration. Git chooses clone credentials
+independently of Torchbearer's selected API account.
 
-## Give the issue picker repository access
+## Upgrade from Torchbearer's GitHub App
 
-Install the GitHub App on the account or organization that owns the repositories and grant it access to the repositories you want in the picker. The signed-in user must also have access. For an existing installation, its owner must approve any newly requested Issues permission on GitHub.
+Existing account names and numeric IDs survive migration and appear as requiring
+a CLI link. Rescan and connect a saved account explicitly. The old App token cannot
+be converted into a GitHub CLI OAuth grant.
 
-## Repository access for Add Project
+After verifying the new connection, open GitHub Settings ? Applications ?
+Authorized GitHub Apps, select the old Torchbearer application, and revoke its
+authorization. If desired, remove its installation from Installed GitHub Apps.
 
-The GitHub source lists repositories accessible to the signed-in GitHub App user
-and looks up GitHub repositories by name or URL. GitHub requires the app’s
-[Metadata (read) repository permission](https://docs.github.com/en/rest/repos/repos#list-repositories-for-the-authenticated-user).
-Install the app on the accounts or organizations and repositories it should be
-able to discover, and ensure the signed-in user also has access. Private clones
-still use Git credentials configured on the machine running Torchbearer.
-
-## Secure local storage
-
-Install backend dependencies with `python scripts/setup.py`. The bundled `keyring` dependency uses Windows Credential Manager, macOS Keychain, or Linux Secret Service. Linux desktop sessions need an installed, unlocked Secret Service provider such as GNOME Keyring or a compatible KDE service. Headless Linux sessions without that service cannot persist a connection.
-
-Torchbearer selects these OS backends explicitly and never falls back to plaintext files, browser storage, or SQLite for tokens. Each credential is namespaced to the app data directory and connection UUID. A database backup alone cannot restore authorization on another machine; sign in again there.
+Old Torchbearer vault entries can be removed through the OS credential manager.
+Their service name is `Torchbearer:github:<namespace>:<uuid>`, with username `oauth`.
+The namespace is the first 24 hexadecimal characters of SHA-256 of the resolved
+Torchbearer data-directory path. The UUID is the old credential_id, renamed to
+connection_id during upgrade. Record that UUID from a database backup made before
+relinking. On Windows use Credential Manager, on macOS use Keychain Access, and
+on Linux use the credential manager for your Secret Service provider.
 
 ## References
 
-- [Register a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)
-- [GitHub App device authorization](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token)
-- [Refresh device-issued user access tokens](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens#refreshing-a-user-access-token-with-a-refresh-token)
-- [Python keyring](https://keyring.readthedocs.io/en/latest/)
+- [GitHub CLI login](https://cli.github.com/manual/gh_auth_login)
+- [GitHub CLI account selection](https://cli.github.com/manual/gh_auth_token)
+- [Git credential helper](https://cli.github.com/manual/gh_auth_setup-git)
+- [GitHub Projects API](https://docs.github.com/en/graphql/reference/projects)
+- [OAuth scopes](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)

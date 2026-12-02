@@ -143,7 +143,7 @@ export default function GitHubIssuePicker({
           aria-label="Close GitHub issue picker"
           onClick={onDismiss}
         >
-          Ã—
+          ×
         </button>
       </div>
       <div
@@ -207,7 +207,7 @@ export default function GitHubIssuePicker({
               ? 'Choose a repository.'
               : `Choose an issue from ${step.repository}.`}
           </p>
-          {loading && <p role="status">Loading from GitHubâ€¦</p>}
+          {loading && <p role="status">Loading from GitHub…</p>}
           {error && (
             <>
               <p className="feedback feedback-error" role="alert">
