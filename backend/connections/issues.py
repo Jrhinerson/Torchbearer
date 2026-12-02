@@ -12,26 +12,27 @@ def _entries(data):
     return data
 
 
+def issue_summary(repository, entry):
+    number, title, body = entry.get("number"), entry.get("title"), entry.get("body")
+    if (
+        "pull_request" not in entry
+        and type(number) is int
+        and 0 < number <= MAX_ISSUE_NUMBER
+        and isinstance(title, str)
+        and title.strip()
+    ):
+        return {
+            "repository": repository,
+            "number": number,
+            "title": title.strip()[:200],
+            "body": body[:10000] if isinstance(body, str) else "",
+        }
+    return None
+
+
 def repository_issues(client, token, repository, state, page):
     data, has_next = client.api_page(
         f"repos/{repository}/issues", token, page=page, per_page=20, state=state, sort="updated"
     )
-    items = []
-    for entry in _entries(data):
-        number, title, body = entry.get("number"), entry.get("title"), entry.get("body")
-        if (
-            "pull_request" not in entry
-            and type(number) is int
-            and 0 < number <= MAX_ISSUE_NUMBER
-            and isinstance(title, str)
-            and title.strip()
-        ):
-            items.append(
-                {
-                    "repository": repository,
-                    "number": number,
-                    "title": title.strip()[:200],
-                    "body": body[:10000] if isinstance(body, str) else "",
-                }
-            )
+    items = [item for entry in _entries(data) if (item := issue_summary(repository, entry))]
     return {"items": items, "has_next": has_next}

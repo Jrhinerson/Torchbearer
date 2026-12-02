@@ -60,7 +60,15 @@ class GitHubClient:
         return data, any('rel="next"' in entry for entry in link.split(","))
 
     def _request_json(
-        self, url, *, form=None, token=None, paginated=False, listing=False, repository=False
+        self,
+        url,
+        *,
+        form=None,
+        json_body=None,
+        token=None,
+        paginated=False,
+        listing=False,
+        repository=False,
     ):
         headers = {"Accept": "application/json", "User-Agent": "Torchbearer"}
         if token:
@@ -69,11 +77,14 @@ class GitHubClient:
                 Accept="application/vnd.github+json",
                 **{"X-GitHub-Api-Version": "2026-03-10"},
             )
-        if form is not None:
+        data = None
+        if json_body is not None:
+            headers["Content-Type"] = "application/json"
+            data = json.dumps(json_body).encode()
+        elif form is not None:
             headers["Content-Type"] = "application/x-www-form-urlencoded"
-        request = Request(
-            url, data=urlencode(form).encode() if form is not None else None, headers=headers
-        )
+            data = urlencode(form).encode()
+        request = Request(url, data=data, headers=headers)
         try:
             response = self.opener.open(request, timeout=15)
         except HTTPError as error:
@@ -126,7 +137,7 @@ class GitHubClient:
             raise GitHubRequestError() from None
         try:
             # Repository pages can include multiple full issue bodies.
-            limit = MAX_RESPONSE_BYTES * (64 if paginated else 8 if listing else 1)
+            limit = MAX_RESPONSE_BYTES * (64 if paginated or json_body else 8 if listing else 1)
             with response:
                 raw = response.read(limit + 1)
                 link = response.headers.get("Link", "") if paginated else ""
@@ -144,6 +155,12 @@ class GitHubClient:
     def repository_json(self, path, token, *, listing=False):
         data, _ = self._request_json(
             f"{API_URL}{path}", token=token, listing=listing, repository=True
+        )
+        return data
+
+    def graphql(self, token, query, **variables):
+        data, _ = self._request_json(
+            f"{API_URL}/graphql", token=token, json_body={"query": query, "variables": variables}
         )
         return data
 

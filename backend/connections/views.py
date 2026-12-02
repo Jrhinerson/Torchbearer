@@ -5,7 +5,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import issues
+from . import github_projects, issues
 from .api import LOGIN_PATTERN
 from .connection import github
 from .repositories import repository_page
@@ -81,3 +81,54 @@ class GitHubBrowseView(GitHubView):
             )
             result = {"items": [{"name": item["name"]} for item in items], "has_next": has_next}
         return Response(result)
+
+
+class GitHubProjectOwnersView(GitHubView):
+    http_method_names = ["post", "options"]
+
+    def post(self, request):
+        return Response(github.repository_query(github_projects.project_owners))
+
+
+class GitHubProjectsSerializer(serializers.Serializer):
+    owner = serializers.RegexField(LOGIN_PATTERN, max_length=39)
+    cursor = serializers.CharField(max_length=4096, allow_blank=True, default="")
+
+
+class GitHubProjectsView(GitHubView):
+    http_method_names = ["post", "options"]
+
+    def post(self, request):
+        serializer = GitHubProjectsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(
+            github.repository_query(
+                lambda client, token, connection: github_projects.list_projects(
+                    client, token, connection, **serializer.validated_data
+                )
+            )
+        )
+
+
+class GitHubProjectIssuesSerializer(serializers.Serializer):
+    project = serializers.RegexField(r"\A[A-Za-z0-9_+=/-]{1,255}\Z", max_length=255)
+    repository = serializers.RegexField(
+        issues.REPOSITORY_PATTERN, max_length=140, allow_blank=True, default=""
+    )
+    state = serializers.ChoiceField(choices=["open", "closed"], default="open")
+    cursor = serializers.CharField(max_length=4096, allow_blank=True, default="")
+
+
+class GitHubProjectIssuesView(GitHubView):
+    http_method_names = ["post", "options"]
+
+    def post(self, request):
+        serializer = GitHubProjectIssuesSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(
+            github.repository_query(
+                lambda client, token, connection: github_projects.project_issues(
+                    client, token, connection, **serializer.validated_data
+                )
+            )
+        )

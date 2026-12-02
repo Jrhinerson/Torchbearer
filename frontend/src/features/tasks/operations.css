@@ -63,6 +63,25 @@
   overflow-wrap: anywhere;
 }
 
+.github-browse-modes {
+  margin-block: var(--space-2) var(--space-4);
+}
+
+.github-browse-mode[aria-pressed='true'] {
+  border-color: var(--color-focus);
+  background: var(--color-surface-active);
+}
+
+.github-picker-list .github-project-issue {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.github-project-issue small {
+  color: var(--color-text-muted);
+}
+
 .task-issue-link {
   color: inherit;
   white-space: nowrap;
