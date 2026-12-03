@@ -313,10 +313,10 @@ for (const theme of ['dark', 'light'] as const) {
     await page.keyboard.press('Escape')
     const trigger = page.getByRole('button', { name: 'New Task', exact: true })
     await expect(trigger).toBeFocused()
-    await page.getByRole('region', { name: 'Operations columns' }).focus()
-    await expect(
-      page.getByRole('region', { name: 'Operations columns' }),
-    ).toHaveCSS('outline-style', 'solid')
+    await page.keyboard.press('Tab')
+    const board = page.getByRole('region', { name: 'Operations columns' })
+    await expect(board).toBeFocused()
+    await expect(board).toHaveCSS('outline-style', 'solid')
   })
 }
 
@@ -347,6 +347,22 @@ test('places the title above a wider description and a details column', async ({
   await expect(description).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(project).toBeFocused()
+
+  await project.click()
+  await expect(
+    dialog.getByRole('searchbox', { name: 'Search projects' }),
+  ).toBeVisible()
+  const expandedDetails = (await details.boundingBox())!
+  const expandedDescription = (await description.boundingBox())!
+  expect(expandedDetails.height).toBeGreaterThan(detailsBounds.height)
+  expect(expandedDescription.height).toBeGreaterThan(descriptionBounds.height)
+  expect(
+    Math.abs(
+      expandedDetails.y +
+        expandedDetails.height -
+        (expandedDescription.y + expandedDescription.height),
+    ),
+  ).toBeLessThanOrEqual(1)
 })
 
 test('stacks the dialog and keeps long content and error actions reachable at 320px', async ({

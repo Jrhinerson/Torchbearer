@@ -2,7 +2,7 @@ import { createContext, useContext, useState, type ReactNode } from 'react'
 import type { Approach, FrontierAgent, WorkspaceMode } from './api'
 import type { Project } from '../projects/api'
 
-interface TaskDraft {
+export interface TaskDraft {
   title: string
   description: string
   project: Project | null
@@ -26,14 +26,15 @@ const initial: TaskDraft = {
   fresh: true,
 }
 
-function useDraftState() {
-  const [draft, setDraft] = useState(initial)
+function useDraftState(initialDraft: TaskDraft) {
+  const [draft, setDraft] = useState(initialDraft)
   function update<K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) {
     setDraft((previous) => ({ ...previous, [key]: value, fresh: false }))
   }
   return {
     draft,
     update,
+    replace: setDraft,
     selectProject: (project: Project | null) =>
       setDraft((current) => ({
         ...current,
@@ -61,8 +62,14 @@ function useDraftState() {
 
 const Context = createContext<ReturnType<typeof useDraftState> | null>(null)
 
-export function TaskDraftProvider({ children }: { children: ReactNode }) {
-  const state = useDraftState()
+export function TaskDraftProvider({
+  children,
+  initialDraft = initial,
+}: {
+  children: ReactNode
+  initialDraft?: TaskDraft
+}) {
+  const state = useDraftState(initialDraft)
   return <Context.Provider value={state}>{children}</Context.Provider>
 }
 

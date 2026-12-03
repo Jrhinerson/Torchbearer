@@ -1,6 +1,5 @@
-export function projectUrl(project = '', view = 'board') {
+export function projectUrl(project = '') {
   const params = new URLSearchParams()
   if (project) params.set('project', project)
-  if (view === 'activity') params.set('view', view)
   return params.size ? `/?${params}` : '/'
 }

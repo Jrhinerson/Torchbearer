@@ -7,6 +7,7 @@ from django.urls import reverse
 from projects.models import Project
 
 from .conftest import csrf
+from .git import git
 from .models import Repository, Task
 
 pytestmark = pytest.mark.django_db
@@ -115,6 +116,90 @@ def test_backlog_repository_change_keeps_project_context_consistent(
     assert response.json()["revision"] == 1
     assert response.json()["routing_mode"] == "frontier"
     assert response.json()["frontier_agent"] == "codex"
+
+
+def test_backlog_edit_saves_details_and_checkout_at_one_revision(
+    local_client, repository, tmp_path
+):
+    old_project = Project.objects.create(name="Ordinary folder", path=str(tmp_path))
+    project = Project.objects.create(name="Git project", path=repository.path)
+    git(repository.path, "branch", "release")
+    task = Task.objects.create(title="Draft", project=old_project)
+    url = reverse("task-detail", args=[task.pk])
+    headers = csrf(local_client)
+    response = local_client.patch(
+        url,
+        {
+            "revision": 0,
+            "title": " Updated title ",
+            "description": "Updated description",
+            "project_id": str(project.pk),
+            "base_branch": "release",
+            "routing_mode": "hybrid",
+            "frontier_agent": "claude",
+            "work_type": "bug",
+        },
+        format="json",
+        **headers,
+    )
+    assert response.status_code == 200
+    task.refresh_from_db()
+    assert task.revision == 1
+    assert task.title == "Updated title" and task.description == "Updated description"
+    assert task.project == project and task.repository == repository
+    assert task.base_branch == "release" and task.workspace_mode == "worktree"
+    assert task.routing_mode == "hybrid" and task.frontier_agent == "claude"
+    assert task.work_type_id == "bug" and task.workflow_snapshot["key"] == "diagnose-regression"
+    assert not task.runs.exists()
+
+    for settings in (
+        {"base_branch": "missing"},
+        {"workspace_mode": "local", "base_branch": "release"},
+        {"project_id": None, "workspace_mode": "local"},
+    ):
+        response = local_client.patch(
+            url, {"revision": 1, "title": "Rejected", **settings}, format="json", **headers
+        )
+        assert response.status_code == 400
+    response = local_client.patch(url, {"revision": 0, "title": "Stale"}, format="json", **headers)
+    assert response.status_code == 409
+    task.refresh_from_db()
+    assert task.revision == 1 and task.title == "Updated title"
+    assert task.project == project and task.base_branch == "release"
+
+    response = local_client.patch(
+        url, {"revision": 1, "workspace_mode": "local"}, format="json", **headers
+    )
+    assert response.status_code == 200
+    assert response.json()["base_branch"] == ""
+    response = local_client.patch(
+        url, {"revision": 2, "project_id": None}, format="json", **headers
+    )
+    assert response.status_code == 200
+    task.refresh_from_db()
+    assert task.revision == 3 and task.project is None and task.repository is None
+    assert task.workspace_mode == "worktree" and task.base_branch == ""
+
+
+def test_text_edit_preserves_legacy_repository_and_source_issue(local_client, repository):
+    task = Task.objects.create(
+        title="Legacy task",
+        repository=repository,
+        github_repository="owner/repo",
+        github_issue_number=17,
+        description="Remove this description",
+    )
+    response = local_client.patch(
+        reverse("task-detail", args=[task.pk]),
+        {"revision": 0, "description": ""},
+        format="json",
+        **csrf(local_client),
+    )
+    assert response.status_code == 200
+    task.refresh_from_db()
+    assert task.description == "" and task.project is None and task.repository == repository
+    assert task.github_repository == "owner/repo" and task.github_issue_number == 17
+    assert task.work_type is None and task.workflow_snapshot == {}
 
 
 @pytest.mark.django_db(transaction=True)

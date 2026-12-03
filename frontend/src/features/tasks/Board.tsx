@@ -1,34 +1,26 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
 import {
-  createTask,
   deleteTask,
-  getRouting,
-  listRepositories,
   getOperations,
+  getRouting,
+  getTask,
+  githubIssueUrl,
+  listRepositories,
 } from './api'
-import type { Repository, Routing, Task } from './api'
-import type { OperationsOverview } from './api'
+import type { OperationsOverview, Repository, Routing, Task } from './api'
 import { OperationsSummaryContext } from './operationsSummary'
 import TaskRoute from './TaskRoute'
-import { OperationsActivity } from './OperationsActivity'
-import { WorkflowChoice } from './WorkflowChoice'
-import { RoutingFields } from './TaskRouting'
 import { TaskAgent } from './TaskAgent'
-import { taskCardStatus } from './taskCardStatus'
-import { CardWorkflow, TaskSettingsDialog } from './TaskWorkflow'
+import { canEditBacklogTask, taskCardStatus } from './taskCardStatus'
+import TaskComposer from './TaskComposer'
+import type { TaskComposerMode } from './TaskComposer'
+import { CardWorkflow } from './TaskWorkflow'
 import { workspaceUrl } from './workspaceUrl'
 import CloneStatus from '../projects/CloneStatus'
-import ProjectPicker from '../projects/ProjectPicker'
 import GitHubIssuePicker from './GitHubIssuePicker'
 import type { GitHubIssue } from './GitHubIssuePicker'
-import {
-  getProjectBranches,
-  isActiveProject,
-  type ProjectBranches,
-} from '../projects/api'
+import { isActiveProject } from '../projects/api'
 import { useProjects } from '../projects/projectState'
-import { projectUrl } from '../projects/projectUrl'
 import { navigateTo } from '../../lib/navigation'
 import { useTaskDraft } from './taskDraft'
 
@@ -60,24 +52,13 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
   day: 'numeric',
 })
 
-function githubIssueUrl(repository: string, number: number) {
-  const path = repository.split('/').map(encodeURIComponent).join('/')
-  return `https://github.com/${path}/issues/${number}`
-}
-
-function opensTaskSettings(task: Task, readOnly?: boolean) {
-  return task.status === 'backlog' && !task.latest_run && !readOnly
-}
-
 export default function Board({
   scope,
-  view,
   expandedTasks,
   onToggleTask,
   returningTaskId,
 }: {
   scope: string
-  view: 'board' | 'activity'
   expandedTasks: Set<string>
   onToggleTask: (id: string) => void
   returningTaskId?: string
@@ -104,75 +85,33 @@ export default function Board({
       !projectsLoading &&
       !projectsError,
     )
-  const { draft, update, reset, inherit, prefill, selectProject } =
-    useTaskDraft()
-  const { title, description } = draft
-  const project =
-    projects.find((item) => item.id === draft.project?.id) ?? draft.project
-  const projectId = project?.id
-  const cloneState = clones.find(
-    (clone) => clone.project_id === projectId,
-  )?.state
-  const routingMode =
-    draft.routingMode ?? project?.default_routing_mode ?? 'frontier'
-  const frontier = draft.frontier ?? project?.default_frontier_agent ?? 'codex'
-  const workType = draft.workType ?? project?.default_work_type ?? 'maintenance'
-  const overridden = Boolean(
-    draft.routingMode || draft.frontier || draft.workType,
-  )
+  const { draft, prefill } = useTaskDraft()
   const publishSummary = useContext(OperationsSummaryContext)
   const [overview, setOverview] = useState<OperationsOverview | null>(null)
   const [tasks, setTasks] = useState<Task[]>([])
   const restoreTaskFocus = useRef(returningTaskId)
   const [routing, setRouting] = useState<Routing | null>(null)
   const [repositories, setRepositories] = useState<Repository[]>([])
-  const selectionTrigger = useRef<HTMLElement | null>(null)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [selectedFallback, setSelectedFallback] = useState<Task | null>(null)
+  const [pendingTaskActions, setPendingTaskActions] = useState(
+    new Set<string>(),
+  )
+  const composerTrigger = useRef<HTMLElement | null>(null)
+  const openingTask = useRef<AbortController | null>(null)
   const [syncError, setSyncError] = useState('')
   const mutation = useRef(0)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [reload, setReload] = useState(0)
   const [githubPickerOpen, setGitHubPickerOpen] = useState(false)
-  const [issueDraft, setIssueDraft] = useState<GitHubIssue | null>(null)
-  const [projectBusy, setProjectBusy] = useState(false)
-  const [composerOpen, setComposerOpen] = useState(false)
-  const [branchLookup, setBranchLookup] = useState<{
-    projectId: string
-    info?: ProjectBranches
-  }>()
-  const [workflowReady, setWorkflowReady] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState('')
+  const [composer, setComposer] = useState<TaskComposerMode | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<{
     id: string
     message: string
   } | null>(null)
   const [announcement, setAnnouncement] = useState('')
-  const titleInput = useRef<HTMLInputElement>(null)
   const newTaskButton = useRef<HTMLButtonElement>(null)
   const githubPickerButton = useRef<HTMLButtonElement>(null)
-  const composer = useRef<HTMLDialogElement>(null)
-  const selectedTask =
-    tasks.find((task) => task.id === selectedId) ??
-    (selectedFallback?.id === selectedId ? selectedFallback : undefined)
-  const settingsTask =
-    selectedTask && opensTaskSettings(selectedTask, overview?.read_only)
-      ? selectedTask
-      : undefined
-  const formBusy = saving || projectBusy
-  const branches =
-    branchLookup?.projectId === projectId ? branchLookup?.info : undefined
-  const localCheckout = draft.workspaceMode === 'local'
-  const baseBranch = localCheckout ? '' : draft.baseBranch
-  const branchUnavailable = Boolean(
-    baseBranch && !branches?.branches.includes(baseBranch),
-  )
-  const workspaceReady =
-    !projectId ||
-    (localCheckout ? branches?.ready === true : !branchUnavailable)
   const currentScope = overview?.filters.project === scope
   const taskCreationDisabled =
     loading ||
@@ -184,57 +123,41 @@ export default function Board({
   const updateTask = useCallback(
     (task: Task) => {
       mutation.current++
-      setTasks((current) =>
-        current.map((item) =>
+      setTasks((current) => {
+        if (scope && (task.project?.id ?? 'none') !== scope) {
+          return current.filter((item) => item.id !== task.id)
+        }
+        return current.map((item) =>
           item.id === task.id
             ? { ...task, operations: task.operations ?? item.operations }
             : item,
-        ),
-      )
-      if (task.id === selectedId)
-        setSelectedFallback((current) => ({
-          ...task,
-          operations: task.operations ?? current?.operations,
-        }))
+        )
+      })
       setReload((value) => value + 1)
     },
-    [selectedId],
+    [scope],
   )
 
-  function selectTask(task: Task) {
-    if (!opensTaskSettings(task, overview?.read_only)) {
+  async function selectTask(task: Task, trigger?: HTMLElement) {
+    openingTask.current?.abort()
+    if (!canEditBacklogTask(task) || overview?.read_only) {
       navigateTo(workspaceUrl(task.id, scope))
       return
     }
-    selectionTrigger.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null
-    setSelectedFallback(task)
-    setSelectedId(task.id)
+    const controller = new AbortController()
+    openingTask.current = controller
+    const latest = await getTask(task.id, controller.signal).catch(() => task)
+    if (controller.signal.aborted) return
+    openingTask.current = null
+    if (!canEditBacklogTask(latest)) {
+      navigateTo(workspaceUrl(latest.id, scope))
+      return
+    }
+    composerTrigger.current = trigger ?? null
+    setComposer({ kind: 'edit', task: latest })
   }
 
-  function closeTask() {
-    const id = selectedId
-    const trigger = selectionTrigger.current
-    setSelectedId(null)
-    requestAnimationFrame(() => {
-      if (trigger?.isConnected) trigger.focus()
-      else if (id)
-        document
-          .querySelector<HTMLElement>(
-            `.task-title-button[data-task-id="${id}"]`,
-          )
-          ?.focus()
-    })
-  }
-
-  function repositoryAdded(added: Repository) {
-    setRepositories((current) => [
-      ...current.filter((item) => item.id !== added.id),
-      added,
-    ])
-  }
+  useEffect(() => () => openingTask.current?.abort(), [scope])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -250,10 +173,6 @@ export default function Board({
         ])
         if (!controller.signal.aborted && version === mutation.current) {
           setTasks(updated.tasks)
-          setSelectedFallback(
-            (current) =>
-              updated.tasks.find((task) => task.id === current?.id) ?? current,
-          )
           setOverview(updated)
           publishSummary?.(updated)
           if (configuration) setRouting(configuration)
@@ -292,13 +211,8 @@ export default function Board({
   }, [reload, publishSummary, scope, knownScope])
 
   useEffect(() => {
-    if (selectedTask && !settingsTask)
-      navigateTo(workspaceUrl(selectedTask.id, scope))
-  }, [selectedTask, settingsTask, scope])
-
-  useEffect(() => {
     const id = restoreTaskFocus.current
-    if (!id || !currentScope || view !== 'board') return
+    if (!id || !currentScope) return
     restoreTaskFocus.current = undefined
     if (
       document.activeElement === document.body ||
@@ -308,85 +222,58 @@ export default function Board({
         .querySelector<HTMLElement>(`.task-title-button[data-task-id="${id}"]`)
         ?.focus()
     }
-  }, [currentScope, view])
+  }, [currentScope])
 
-  useEffect(() => {
-    if (!composerOpen || !projectId) return
-    const controller = new AbortController()
-    void getProjectBranches(projectId, controller.signal).then(
-      (info) => {
-        if (!controller.signal.aborted) setBranchLookup({ projectId, info })
-      },
-      () => {
-        if (!controller.signal.aborted) setBranchLookup({ projectId })
-      },
-    )
-    return () => controller.abort()
-  }, [composerOpen, projectId, cloneState])
-
-  function openComposer() {
-    setSaveError('')
+  function openComposer(issue?: GitHubIssue) {
+    openingTask.current?.abort()
     if (draft.fresh) {
+      const project =
+        projects.find((item) => item.id === draft.project?.id) ?? draft.project
       if (scope) prefill(scopedProject ?? null)
       else if (project && !isActiveProject(project)) prefill(null)
     }
-    composer.current?.showModal()
-    setComposerOpen(true)
-    titleInput.current?.focus()
+    composerTrigger.current = issue
+      ? githubPickerButton.current
+      : newTaskButton.current
+    setComposer({ kind: 'create', issue })
   }
 
   function importIssue(issue: GitHubIssue) {
     setGitHubPickerOpen(false)
-    setIssueDraft(issue)
-    openComposer()
+    openComposer(issue)
   }
 
   function closeComposer() {
-    setComposerOpen(false)
-    setBranchLookup(undefined)
-    if (issueDraft) {
-      setIssueDraft(null)
-      githubPickerButton.current?.focus()
-    } else {
-      newTaskButton.current?.focus()
-    }
+    const trigger = composerTrigger.current
+    setComposer(null)
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return
+      if (trigger?.isConnected) trigger.focus()
+      if (document.activeElement === document.body)
+        newTaskButton.current?.focus()
+    })
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (formBusy || !workflowReady || !workspaceReady) return
-    setSaving(true)
-    setSaveError('')
-    setAnnouncement('')
-    try {
-      const task = await createTask({
-        title: issueDraft?.title ?? title,
-        description: issueDraft?.body ?? description,
-        projectId: project?.id ?? null,
-        routingMode: draft.routingMode ?? undefined,
-        frontier:
-          routingMode === 'local_only'
-            ? undefined
-            : (draft.frontier ?? undefined),
-        workType: draft.workType ?? undefined,
-        workspaceMode: projectId ? draft.workspaceMode : undefined,
-        baseBranch: projectId ? baseBranch || undefined : undefined,
-        githubIssue: issueDraft ?? undefined,
-      })
+  function saveComposer(task: Task) {
+    if (composer?.kind === 'edit') {
+      updateTask(task)
+      setAnnouncement(`Saved changes to ${task.title}.`)
+    } else {
       mutation.current++
       if (!scope || (task.project?.id ?? 'none') === scope)
         setTasks((current) => [task, ...current])
       setReload((value) => value + 1)
-      if (!issueDraft) reset(project)
       setAnnouncement(`Added ${task.title} to the backlog.`)
-      composer.current?.close()
-    } catch (error) {
-      setSaveError(
-        error instanceof Error ? error.message : 'Could not save your task.',
-      )
-    } finally {
-      setSaving(false)
     }
+  }
+
+  function setTaskActionPending(taskId: string, pending: boolean) {
+    setPendingTaskActions((current) => {
+      const next = new Set(current)
+      if (pending) next.add(taskId)
+      else next.delete(taskId)
+      return next
+    })
   }
 
   async function handleDelete(task: Task) {
@@ -422,32 +309,15 @@ export default function Board({
           {scopedProject?.name ??
             (scope === 'none' ? 'No project' : 'Operations')}
         </h1>
-        <div
-          className="operations-view-switch"
-          role="tablist"
-          aria-label="Operations views"
-        >
-          {(['board', 'activity'] as const).map((mode) => (
-            <button
-              className="button button-quiet"
-              id={`operations-${mode}-tab`}
-              aria-controls={`operations-${mode}-panel`}
-              type="button"
-              role="tab"
-              aria-selected={view === mode}
-              onClick={() => navigateTo(projectUrl(scope, mode))}
-              key={mode}
-            >
-              {mode === 'board' ? 'Board' : 'Activity'}
-            </button>
-          ))}
-        </div>
         <div className="operations-task-actions">
           <button
             type="button"
             className="button button-secondary"
             ref={githubPickerButton}
-            onClick={() => setGitHubPickerOpen(true)}
+            onClick={() => {
+              openingTask.current?.abort()
+              setGitHubPickerOpen(true)
+            }}
             disabled={taskCreationDisabled}
           >
             <svg
@@ -466,7 +336,7 @@ export default function Board({
             className="button button-primary new-task-button"
             aria-busy={loading}
             ref={newTaskButton}
-            onClick={openComposer}
+            onClick={() => openComposer()}
             disabled={taskCreationDisabled}
           >
             <span aria-hidden="true">+</span> New Task
@@ -519,14 +389,8 @@ export default function Board({
         </p>
       )}
       <div
-        hidden={
-          view !== 'board' ||
-          (overview !== null && !currentScope) ||
-          invalidScope
-        }
-        id="operations-board-panel"
-        role="tabpanel"
-        aria-labelledby="operations-board-tab"
+        className="operations-board-panel"
+        hidden={(overview !== null && !currentScope) || invalidScope}
       >
         <div
           className="board-scroll"
@@ -600,7 +464,10 @@ export default function Board({
                                 : taskCardStatus(task).activity
                             }
                             aria-label={task.title}
-                            data-selected={selectedId === task.id}
+                            data-selected={
+                              composer?.kind === 'edit' &&
+                              composer.task.id === task.id
+                            }
                           >
                             <div className="task-card-heading">
                               <p className="task-project">
@@ -639,7 +506,10 @@ export default function Board({
                                   className="task-title-button"
                                   data-task-id={task.id}
                                   aria-label={`Open ${task.title}`}
-                                  onClick={() => selectTask(task)}
+                                  disabled={pendingTaskActions.has(task.id)}
+                                  onClick={(event) =>
+                                    selectTask(task, event.currentTarget)
+                                  }
                                 >
                                   {task.title}
                                 </button>
@@ -668,7 +538,8 @@ export default function Board({
                               hidden={!expandedTasks.has(task.id)}
                             >
                               <p className="task-workflow-label">
-                                {task.operations?.workflow_name ??
+                                {task.workflow_snapshot?.name ??
+                                  task.operations?.workflow_name ??
                                   'Engineering workflow'}
                               </p>
                               <p
@@ -693,8 +564,12 @@ export default function Board({
                                 <CardWorkflow
                                   task={task}
                                   expanded={expandedTasks.has(task.id)}
+                                  busy={pendingTaskActions.has(task.id)}
                                   repositories={repositories}
                                   routing={routing}
+                                  onBusyChange={(busy) =>
+                                    setTaskActionPending(task.id, busy)
+                                  }
                                   onTask={updateTask}
                                   onReview={selectTask}
                                 />
@@ -756,22 +631,6 @@ export default function Board({
           </div>
         </div>
       </div>
-      {view === 'activity' && !invalidScope && (
-        <div
-          id="operations-activity-panel"
-          role="tabpanel"
-          aria-labelledby="operations-activity-tab"
-        >
-          <OperationsActivity
-            query=""
-            project={scope}
-            refreshToken={overview?.observed_at}
-            onSelect={(taskId, runId) =>
-              navigateTo(workspaceUrl(taskId, scope, runId))
-            }
-          />
-        </div>
-      )}
 
       {githubPickerOpen && (
         <GitHubIssuePicker
@@ -782,251 +641,23 @@ export default function Board({
           onSelect={importIssue}
         />
       )}
-      <dialog
-        ref={composer}
-        className="surface surface-overlay task-dialog task-composer"
-        aria-labelledby="new-task-heading"
-        aria-describedby={issueDraft ? 'new-task-issue' : undefined}
-        onCancel={(event) => {
-          if (formBusy) event.preventDefault()
-        }}
-        onClose={closeComposer}
-      >
-        <div className="dialog-heading">
-          <h2 id="new-task-heading">New task</h2>
-          <button
-            type="button"
-            className="button button-quiet button-icon close-dialog-button"
-            aria-label="Close new task"
-            onClick={() => composer.current?.close()}
-            disabled={formBusy}
-          >
-            ×
-          </button>
-        </div>
-        <form
-          className="task-composer-form"
-          onSubmit={handleSubmit}
-          aria-labelledby="new-task-heading"
-        >
-          <label className="field-label" htmlFor="task-title">
-            Title <span className="required-mark">*</span>
-          </label>
-          <div className="task-composer-title">
-            <input
-              id="task-title"
-              className="field"
-              ref={titleInput}
-              value={issueDraft?.title ?? title}
-              onChange={(event) => {
-                if (issueDraft)
-                  setIssueDraft({ ...issueDraft, title: event.target.value })
-                else update('title', event.target.value)
-              }}
-              placeholder="What needs to happen?"
-              maxLength={200}
-              required
-              disabled={formBusy}
-            />
-            {issueDraft && (
-              <a
-                id="new-task-issue"
-                className="button button-link"
-                aria-label={`Open GitHub issue ${issueDraft.repository}#${issueDraft.number}`}
-                href={githubIssueUrl(issueDraft.repository, issueDraft.number)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                #{issueDraft.number}
-              </a>
-            )}
-          </div>
-          <div className="task-composer-body">
-            <div className="task-composer-description">
-              <label className="field-label" htmlFor="task-description">
-                Description <span className="optional">optional</span>
-              </label>
-              <textarea
-                id="task-description"
-                className="field"
-                value={issueDraft?.body ?? description}
-                onChange={(event) => {
-                  if (issueDraft)
-                    setIssueDraft({ ...issueDraft, body: event.target.value })
-                  else update('description', event.target.value)
-                }}
-                placeholder="Describe the goal, context, or a useful starting point."
-                rows={8}
-                maxLength={10000}
-                disabled={formBusy}
-              />
-            </div>
-            <section
-              className="task-composer-details"
-              aria-label="Task details"
-            >
-              <ProjectPicker
-                selected={project}
-                onSelect={(next) => {
-                  if (next?.id !== projectId) setBranchLookup(undefined)
-                  selectProject(next)
-                }}
-                disabled={formBusy}
-                onBusyChange={setProjectBusy}
-                onProjectChange={(updated) => {
-                  mutation.current++
-                  setTasks((current) =>
-                    current.map((task) =>
-                      task.project?.id === updated.id
-                        ? { ...task, project: updated }
-                        : task,
-                    ),
-                  )
-                }}
-              />
-              {projectId && (
-                <div className="task-workspace-fields">
-                  <div>
-                    <label
-                      className="field-label"
-                      htmlFor="task-workspace-mode"
-                    >
-                      Checkout
-                    </label>
-                    <select
-                      id="task-workspace-mode"
-                      className="field"
-                      value={draft.workspaceMode}
-                      onChange={(event) =>
-                        update(
-                          'workspaceMode',
-                          event.target.value === 'local' ? 'local' : 'worktree',
-                        )
-                      }
-                      disabled={formBusy}
-                    >
-                      <option value="worktree">New worktree</option>
-                      <option value="local" disabled={!branches?.ready}>
-                        Local checkout
-                      </option>
-                    </select>
-                  </div>
-                  {!localCheckout && (
-                    <div>
-                      <label className="field-label" htmlFor="task-base-branch">
-                        Base branch
-                      </label>
-                      <select
-                        id="task-base-branch"
-                        className="field"
-                        value={baseBranch}
-                        onChange={(event) =>
-                          update('baseBranch', event.target.value)
-                        }
-                        disabled={formBusy || (!branches?.ready && !baseBranch)}
-                      >
-                        <option value="">
-                          {branches?.current_branch
-                            ? `Current checkout (${branches.current_branch})`
-                            : 'Current checkout (HEAD)'}
-                        </option>
-                        {branchUnavailable && (
-                          <option value={baseBranch}>
-                            {baseBranch} (unavailable)
-                          </option>
-                        )}
-                        {branches?.branches.map((branch) => (
-                          <option value={branch} key={branch}>
-                            {branch}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                  {localCheckout && (
-                    <p className="workflow-hint">
-                      Agents work directly in the project folder, including
-                      local changes. Current branch:{' '}
-                      {branches?.current_branch ?? 'detached HEAD'}.
-                    </p>
-                  )}
-                  {branchLookup?.projectId === projectId && !branches && (
-                    <p className="workflow-hint" role="status">
-                      Could not load local Git branches.
-                    </p>
-                  )}
-                </div>
-              )}
-              {project && (
-                <div className="project-default-hint">
-                  <p className="workflow-hint">
-                    {overridden
-                      ? 'Changed fields override project defaults.'
-                      : `Using task defaults for ${project.name}.`}
-                  </p>
-                  {overridden && (
-                    <button
-                      type="button"
-                      className="button button-link"
-                      disabled={formBusy}
-                      onClick={inherit}
-                    >
-                      Use project defaults
-                    </button>
-                  )}
-                </div>
-              )}
-              <RoutingFields
-                mode={routingMode}
-                frontier={frontier}
-                routing={routing}
-                disabled={formBusy}
-                onMode={(value) => update('routingMode', value)}
-                onFrontier={(value) => update('frontier', value)}
-              />
-              <WorkflowChoice
-                value={workType}
-                onChange={(value) => update('workType', value)}
-                disabled={formBusy}
-                onReady={setWorkflowReady}
-              />
-            </section>
-          </div>
-          {saveError && (
-            <p className="feedback feedback-error form-error" role="alert">
-              {saveError}
-            </p>
-          )}
-          <div className="dialog-actions">
-            <button
-              type="button"
-              className="button button-secondary"
-              onClick={() => composer.current?.close()}
-              disabled={formBusy}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="button button-primary"
-              aria-busy={saving}
-              disabled={formBusy || !workflowReady || !workspaceReady}
-            >
-              {saving ? 'Adding task…' : 'Add to backlog'}
-              <span aria-hidden="true">↗</span>
-            </button>
-          </div>
-        </form>
-      </dialog>
-      {settingsTask && (
-        <TaskSettingsDialog
-          key={settingsTask.id}
-          task={settingsTask}
-          repositories={repositories}
+      {composer && (
+        <TaskComposer
+          mode={composer}
           routing={routing}
-          onTask={updateTask}
-          onAdded={repositoryAdded}
-          onClose={closeTask}
+          repositories={repositories}
+          onClose={closeComposer}
+          onSave={saveComposer}
+          onProjectChange={(updated) => {
+            mutation.current++
+            setTasks((current) =>
+              current.map((task) =>
+                task.project?.id === updated.id
+                  ? { ...task, project: updated }
+                  : task,
+              ),
+            )
+          }}
         />
       )}
       <p className="sr-only" aria-live="polite">

@@ -77,6 +77,12 @@ async function browseFrom(page: Page, home: string) {
 test('saves the checkout and base branch chosen in New Task', async ({
   page,
 }) => {
+  await page.route('**/api/v1/projects/*/branches/', (route) =>
+    route.fulfill({
+      status: 503,
+      json: { detail: 'Git branches unavailable' },
+    }),
+  )
   const dialog = await openTask(page, 'Worktree from a different branch')
   await projectTrigger(dialog).click()
   await dialog
@@ -85,6 +91,11 @@ test('saves the checkout and base branch chosen in New Task', async ({
   const checkout = dialog.getByLabel('Checkout', { exact: true })
   const baseBranch = dialog.getByLabel('Base branch', { exact: true })
   await expect(checkout).toHaveValue('worktree')
+  const retry = dialog.getByRole('button', { name: 'Retry branches' })
+  await expect(retry).toBeVisible()
+  await expect(checkout.locator('option[value="local"]')).toBeDisabled()
+  await page.unroute('**/api/v1/projects/*/branches/')
+  await retry.click()
   await expect(
     baseBranch.locator('option', { hasText: 'Current checkout (main)' }),
   ).toHaveCount(1)
@@ -661,8 +672,26 @@ test('adds from the sidebar and scopes the board with saved defaults', async ({
   await expect(task.getByLabel('Approach')).toHaveValue('local_only')
   await expect(task.getByLabel('Work type')).toHaveValue('bug')
   await expect(projectTrigger(task)).toContainText('Scoped project')
+  await expect(task.getByLabel('Frontier agent')).toHaveCount(0)
+  await task.getByLabel('Approach').selectOption('hybrid')
+  await task.getByLabel('Frontier agent').selectOption('claude')
+  await task.getByLabel('Work type').selectOption('maintenance')
+  await task.getByRole('button', { name: 'Use project defaults' }).click()
+  await expect(task.getByLabel('Approach')).toHaveValue('local_only')
+  await expect(task.getByLabel('Frontier agent')).toHaveCount(0)
+  await expect(task.getByLabel('Work type')).toHaveValue('bug')
   await task.getByLabel('Title').fill('Project-scoped task')
+  const created = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/v1/tasks/') &&
+      response.request().method() === 'POST',
+  )
   await task.getByRole('button', { name: 'Add to backlog' }).click()
+  expect(await (await created).json()).toMatchObject({
+    routing_mode: 'local_only',
+    frontier_agent: null,
+    work_type: 'bug',
+  })
   await expect(
     page.getByRole('article', { name: 'Project-scoped task', exact: true }),
   ).toBeVisible()
