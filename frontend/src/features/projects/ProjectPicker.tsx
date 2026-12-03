@@ -197,6 +197,7 @@ export default function ProjectPicker({
                     disabled={blocked}
                     onClick={() => select(project)}
                   >
+                    <ProjectIcon project={project} />
                     <span className="project-summary">
                       <span>{project.name}</span>
                       <span className="project-path">{project.path}</span>

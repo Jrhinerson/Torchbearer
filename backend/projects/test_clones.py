@@ -35,6 +35,8 @@ def test_clone_reserves_project_and_supports_cancel_and_idempotency(client, tmp_
     assert response.status_code == 202
     accepted = response.json()
     assert accepted["operation"]["state"] == "queued"
+    emblem = accepted["project"]["emblem"]
+    assert emblem["monogram"] == "CE"
     assert queue_clone(client, target, key).json() == accepted
     assert queue_clone(client, target).status_code == 409
     assert not target.exists()
@@ -43,6 +45,7 @@ def test_clone_reserves_project_and_supports_cancel_and_idempotency(client, tmp_
     operation = reverse("project-clone", kwargs={"pk": accepted["operation"]["id"]})
     assert write(client, "post", operation, {"action": "cancel"}).json()["state"] == "cancelled"
     assert write(client, "post", operation, {"action": "retry"}).json()["attempt"] == 2
+    assert client.get(detail).json()["emblem"] == emblem
     assert Project.objects.count() == ProjectOperation.objects.count() == 1
 
 

@@ -86,8 +86,9 @@ export default function ManageProjects({
           {projects.map((project) => (
             <div className="managed-project" key={project.id}>
               <div className="project-summary">
-                <strong>
-                  <ProjectIcon project={project} /> {project.name}
+                <strong className="project-name">
+                  <ProjectIcon project={project} />
+                  <span>{project.name}</span>
                 </strong>
                 <span className="project-path">{project.path}</span>
                 {project.removed ? (

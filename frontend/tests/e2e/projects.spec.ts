@@ -315,7 +315,7 @@ test('browses and adds a project, retains the draft, and saves a reusable associ
   projectFolder,
 }) => {
   const title = `Project task ${Date.now()}`
-  const name = `Browsable project ${Date.now()}`
+  const name = `Browsable ${Date.now()} project`
   const dialog = await openTask(page, title)
   await dialog
     .getByLabel('Description', { exact: false })
@@ -345,6 +345,9 @@ test('browses and adds a project, retains the draft, and saves a reusable associ
   await dialog.getByLabel('Project name', { exact: false }).fill(name)
   await dialog.getByRole('button', { name: 'Add and select project' }).click()
   await expect(projectTrigger(dialog)).toContainText(name)
+  await expect(projectTrigger(dialog).locator('.project-emblem')).toHaveText(
+    'BP',
+  )
   await expect(dialog.getByLabel('Title', { exact: false })).toHaveValue(title)
   await expect(dialog.getByLabel('Description', { exact: false })).toHaveValue(
     'Keep this context while adding a project.',
@@ -363,9 +366,11 @@ test('browses and adds a project, retains the draft, and saves a reusable associ
   const search = dialog.getByRole('searchbox', { name: 'Search projects' })
   await expect(search).toBeFocused()
   await search.fill(projectFolder)
-  await expect(
-    dialog.getByRole('button', { name: `Select ${name}`, exact: true }),
-  ).toBeVisible()
+  const savedProject = dialog.getByRole('button', {
+    name: `Select ${name}`,
+    exact: true,
+  })
+  await expect(savedProject.locator('.project-emblem')).toHaveText('BP')
   await search.fill('no-such-project-xyz')
   await expect(dialog.getByText('No projects match your search.')).toBeVisible()
   await search.fill(name.toUpperCase())
@@ -571,6 +576,7 @@ test('validates the URL and returns to an editable draft while cloning', async (
   const project = {
     id: 'b90a5c3e-0059-4c43-b953-9f4327212ca8',
     name: 'Cloned project',
+    emblem: { monogram: 'CP', color: '#0369a1' },
     path: path.join(projectFolder, 'clone'),
     archived: false,
     removed: false,
@@ -616,6 +622,9 @@ test('validates the URL and returns to an editable draft while cloning', async (
   await expect(dialog).toBeVisible()
   finishClone()
   await expect(projectTrigger(dialog)).toContainText('Cloned project')
+  await expect(projectTrigger(dialog).locator('.project-emblem')).toHaveText(
+    'CP',
+  )
   await expect(
     dialog.getByRole('progressbar', { name: 'Clone progress' }),
   ).toHaveAttribute('value', '30')
@@ -657,11 +666,22 @@ test('adds from the sidebar and scopes the board with saved defaults', async ({
   ).toBeVisible()
   const scopedBoard = page.url()
   await projects.getByRole('button', { name: 'Projects', exact: true }).click()
+  await expect(
+    projects
+      .locator('.project-sidebar-row')
+      .filter({ hasText: 'Scoped project' })
+      .locator('.project-emblem'),
+  ).toHaveText('SP')
   await projects.getByLabel('Actions for Scoped project').click()
   await projects
     .getByRole('button', { name: 'Project settings', exact: true })
     .click()
   await expect(page).toHaveURL(/settings\?project=/)
+  const form = page.getByRole('form', { name: 'Project defaults' })
+  await expect(form.locator('.project-emblem')).toHaveText('SP')
+  await expect(
+    form.getByText('Automatic emblem', { exact: true }),
+  ).toBeVisible()
   await page.getByLabel('Default approach').selectOption('local_only')
   await page.getByLabel('Default work type').selectOption('bug')
   await page.getByRole('button', { name: 'Save project defaults' }).click()
@@ -680,6 +700,7 @@ test('adds from the sidebar and scopes the board with saved defaults', async ({
   await expect(task.getByLabel('Approach')).toHaveValue('local_only')
   await expect(task.getByLabel('Frontier agent')).toHaveCount(0)
   await expect(task.getByLabel('Work type')).toHaveValue('bug')
+  await expect(projectTrigger(task).locator('.project-emblem')).toHaveText('SP')
   await task.getByLabel('Title').fill('Project-scoped task')
   const created = page.waitForResponse(
     (response) =>
@@ -710,6 +731,127 @@ test('adds from the sidebar and scopes the board with saved defaults', async ({
   await expect(
     page.getByRole('article', { name: 'Project-scoped task', exact: true }),
   ).toBeVisible()
+})
+
+test('shows a generated emblem when creating a managed project', async ({
+  page,
+}) => {
+  const dialog = await openTask(page, 'Task for a new project')
+  await openAdd(dialog)
+  await dialog
+    .getByRole('region', { name: 'Browse local folders' })
+    .getByRole('button', { name: 'New project', exact: true })
+    .click()
+  await dialog.getByLabel('Project name').fill('Release Tools')
+  await dialog
+    .getByRole('button', { name: 'Create project', exact: true })
+    .click()
+  await expect(projectTrigger(dialog).locator('.project-emblem')).toHaveText(
+    'RT',
+  )
+})
+
+test('shows an emblem as soon as a GitHub clone is queued', async ({
+  page,
+  projectFolder,
+}) => {
+  await page.route('**/api/v1/connections/github/', (route) =>
+    route.fulfill({
+      json: {
+        available: true,
+        account: { login: 'fixture', reauthorization_required: false },
+      },
+    }),
+  )
+  const url = 'https://github.com/fixture/release-tools.git'
+  await page.route('**/api/v1/projects/github/', (route) =>
+    route.fulfill({
+      json: {
+        repositories: [{ name: 'fixture/release-tools', clone_url: url }],
+        next: null,
+      },
+    }),
+  )
+  const destination = path.join(projectFolder, 'release-tools')
+  const project = {
+    id: '24308195-6cea-4aa6-8c3a-8138a9557b92',
+    name: 'Release Tools',
+    path: destination,
+    emblem: { monogram: 'RT', color: '#0369a1' },
+  }
+  const operation = {
+    id: '3fa4c174-e4c3-4cb3-9d7e-7c8106f15ba8',
+    project_id: project.id,
+    state: 'queued',
+    stage: 'queued',
+    progress: null,
+  }
+  await page.route('**/api/v1/projects/clones/', (route) => {
+    if (route.request().method() === 'GET') {
+      return route.fulfill({ json: [operation] })
+    }
+    expect(route.request().postDataJSON()).toMatchObject({
+      url,
+      path: destination,
+      name: project.name,
+    })
+    return route.fulfill({ status: 202, json: { project, operation } })
+  })
+  const dialog = await openTask(page, 'Task for a GitHub project')
+  await openAdd(dialog)
+  await dialog
+    .getByRole('region', { name: 'Browse local folders' })
+    .getByRole('button', { name: 'GitHub', exact: true })
+    .click()
+  await dialog.getByRole('button', { name: 'Browse repositories' }).click()
+  await dialog.getByRole('button', { name: 'fixture/release-tools' }).click()
+  await dialog.getByLabel('Clone destination').fill(destination)
+  await dialog.getByLabel('Project name').fill(project.name)
+  await dialog.getByRole('button', { name: 'Clone and select project' }).click()
+  await expect(projectTrigger(dialog).locator('.project-emblem')).toHaveText(
+    'RT',
+  )
+  await expect(dialog.getByText('Clone queued')).toBeVisible()
+})
+
+test('switches a saved custom emblem to automatic without saving draft defaults', async ({
+  page,
+  projectFolder,
+}) => {
+  const { csrfToken } = await (await page.request.get('/api/v1/csrf/')).json()
+  const headers = { 'X-CSRFToken': csrfToken }
+  const added = await page.request.post('/api/v1/projects/', {
+    headers,
+    data: { path: projectFolder, name: 'Custom emblem' },
+  })
+  expect(added.ok()).toBeTruthy()
+  const project = await added.json()
+  const projectApi = `/api/v1/projects/${project.id}/`
+  const updated = await page.request.patch(projectApi, {
+    headers,
+    data: { revision: project.revision, icon: 'tool', color: 'purple' },
+  })
+  expect(updated.ok()).toBeTruthy()
+
+  await page.goto(`/settings?project=${project.id}`)
+  const form = page.getByRole('form', { name: 'Project defaults' })
+  await expect(form.locator('.project-icon')).toHaveAttribute(
+    'data-color',
+    'purple',
+  )
+  await form.getByLabel('Default approach').selectOption('local_only')
+  await form.getByRole('button', { name: 'Use automatic emblem' }).click()
+  await expect(form.locator('.project-emblem')).toHaveText('CE')
+  await expect(form.getByLabel('Default approach')).toHaveValue('local_only')
+  expect(await (await page.request.get(projectApi)).json()).toMatchObject({
+    default_routing_mode: null,
+    emblem: { monogram: 'CE' },
+  })
+  await form.getByRole('button', { name: 'Save project defaults' }).click()
+  await expect(form.getByText('Project settings saved.')).toBeVisible()
+  await page.reload()
+  await expect(form.locator('.project-emblem')).toHaveText('CE')
+  await expect(form.getByLabel('Default approach')).toHaveValue('local_only')
 })
 
 test('keeps the folder and clone flows within a narrow viewport', async ({

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { navigateTo } from '../../lib/navigation'
 import {
   getRouting,
@@ -20,9 +20,6 @@ import { projectUrl } from './projectUrl'
 import { useProjects } from './projectState'
 import { useProjectReadiness } from './useProjectReadiness'
 
-const icons = ['folder', 'code', 'book', 'tool'] as const
-const colors = ['gold', 'blue', 'green', 'purple'] as const
-
 function Defaults({ project }: { project: Project }) {
   const { upsert, refresh } = useProjects()
   const [base, setBase] = useState(project)
@@ -37,6 +34,8 @@ function Defaults({ project }: { project: Project }) {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const id = useId()
+  const stale = base.revision !== project.revision
+  const disabled = busy || !catalogue || Boolean(catalogue.routing.read_only)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -66,18 +65,21 @@ function Defaults({ project }: { project: Project }) {
     setError('')
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (busy || !catalogue || base.revision !== project.revision) return
+  async function save(changes: ProjectUpdate, section: 'defaults' | 'emblem') {
+    if (disabled || stale) return
     setBusy(true)
     setMessage('')
     setError('')
     try {
-      const updated = await updateProject(base, defaults)
+      const updated = await updateProject(base, changes)
       setBase(updated)
-      setDefaults(readDefaults(updated))
+      if (section === 'defaults') setDefaults(readDefaults(updated))
       upsert(updated)
-      setMessage('Project settings saved.')
+      setMessage(
+        section === 'defaults'
+          ? 'Project settings saved.'
+          : 'Automatic project emblem applied.',
+      )
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -90,12 +92,13 @@ function Defaults({ project }: { project: Project }) {
     }
   }
 
-  const stale = base.revision !== project.revision
-  const disabled = busy || !catalogue || Boolean(catalogue.routing.read_only)
   return (
     <form
       className="project-add"
-      onSubmit={save}
+      onSubmit={(event) => {
+        event.preventDefault()
+        void save(defaults, 'defaults')
+      }}
       aria-label="Project defaults"
       aria-busy={busy}
     >
@@ -170,50 +173,21 @@ function Defaults({ project }: { project: Project }) {
           </option>
         ))}
       </select>
-      <div className="project-icon-fields">
-        <ProjectIcon project={defaults} />
-        <div>
-          <label htmlFor={`${id}-icon`}>Icon</label>
-          <select
-            id={`${id}-icon`}
-            className="field"
-            value={defaults.icon}
-            disabled={disabled}
-            onChange={(event) =>
-              setDefaults({
-                ...defaults,
-                icon: event.target.value as Project['icon'],
-              })
+      <div className="project-emblem-preview">
+        <ProjectIcon project={project} />
+        <span>{project.emblem ? 'Automatic emblem' : 'Saved emblem'}</span>
+        {project.emblem === null && (
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={disabled || stale}
+            onClick={() =>
+              void save({ icon: 'folder', color: 'gold' }, 'emblem')
             }
           >
-            {icons.map((icon) => (
-              <option key={icon} value={icon}>
-                {icon}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label htmlFor={`${id}-color`}>Color</label>
-          <select
-            id={`${id}-color`}
-            className="field"
-            value={defaults.color}
-            disabled={disabled}
-            onChange={(event) =>
-              setDefaults({
-                ...defaults,
-                color: event.target.value as Project['color'],
-              })
-            }
-          >
-            {colors.map((color) => (
-              <option key={color} value={color}>
-                {color}
-              </option>
-            ))}
-          </select>
-        </div>
+            Use automatic emblem
+          </button>
+        )}
       </div>
       {catalogueError && (
         <p role="alert">
@@ -281,19 +255,13 @@ function readDefaults(
 ): Required<
   Pick<
     ProjectUpdate,
-    | 'default_routing_mode'
-    | 'default_frontier_agent'
-    | 'default_work_type'
-    | 'icon'
-    | 'color'
+    'default_routing_mode' | 'default_frontier_agent' | 'default_work_type'
   >
 > {
   return {
     default_routing_mode: project.default_routing_mode,
     default_frontier_agent: project.default_frontier_agent,
     default_work_type: project.default_work_type,
-    icon: project.icon,
-    color: project.color,
   }
 }
 

@@ -21,6 +21,8 @@ Open **http://127.0.0.1:5173**. Operations groups tasks into **Backlog**, **Acti
 
 Use the left sidebar to navigate between **Operations** (`/`), **Workflows** (`/workflows`), and **Settings** (`/settings`). The Operations header includes **GitHub** and **New Task** actions. On desktop, the columns fill the available window height and scroll independently. Select a started task to open its workspace in the Operations content area. The workspace shows the current workflow step, conversation, and **Task details and actions**, with **Usage & cost** collapsed below recent activity. Open **Browser** alongside the conversation to inspect a site while composing a message. **Back to Board** returns to the Operations board with the same project filter. Agent rows show CLI availability and queued/running task counts. Each URL supports refresh and browser Back/Forward navigation.
 
+Open **Settings → Themes** to switch between Light and Dark. Torchbearer starts in Neutral Dark, and Grove Green restores the original green palette. Your browser remembers a palette for each mode.
+
 Setup creates `.venv/`, installs the pinned Python requirements, Chromium, and the frontend lockfile, and applies migrations without replacing existing data. Startup checks ports and unapplied migrations, then starts Django, the agent worker, and Vite together. After a schema change, rerun setup or apply migrations explicitly. Use `--backend-port` and `--frontend-port` with the launcher when the default ports are occupied; separate app instances also need separate data directories.
 
 Open **Browser** in the task header to show the pane beside the conversation. Drag its header grip or choose **Pop out** to move it to a separate window. Choose **Dock browser** or close that window to bring it back with the current page.
@@ -55,7 +57,7 @@ Alternatively, choose **Clone a Git URL**, enter an HTTPS or SSH clone URL and t
 
 Project names default to the folder name. Adding a project selects it while keeping the task title and description. **New project** creates a local Git repository under the data directory’s `projects/` folder or a parent you choose. You can save tasks before the first commit, and agent work becomes available once the repository has one.
 
-Open **Project settings** from the sidebar or **Manage projects** to rename, pin, archive, restore, remove, and set the project’s icon and task defaults. Changes to defaults apply when creating future tasks, and a draft can override them. Removing or archiving a project preserves its files, tasks, and worktrees. Re-adding the same folder restores its saved name and task associations. A project association does not execute any work.
+Torchbearer generates a colored monogram from each project's name. Open **Project settings** from the sidebar or **Manage projects** to rename, pin, archive, restore, remove, and set task defaults. If a project has a saved custom icon, choose **Use automatic emblem** to switch it to a monogram. Changes to defaults apply when creating future tasks, and a draft can override them. Removing or archiving a project preserves its files, tasks, and worktrees. Re-adding the same folder restores its saved name and task associations. A project association does not execute any work.
 
 ## GitHub connection
 

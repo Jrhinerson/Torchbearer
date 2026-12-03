@@ -1,9 +1,28 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-palette="neutral">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" />
+    <script>
+      // Restore the saved colors before the stylesheet can paint the page.
+      try {
+        const saved = JSON.parse(localStorage.getItem('torchbearer:theme'))
+        if (saved) {
+          const { dataset } = document.documentElement
+          dataset.theme = saved.mode === 'light' ? 'light' : 'dark'
+          if (typeof saved.dark === 'string') dataset.darkPalette = saved.dark
+          if (typeof saved.light === 'string')
+            dataset.lightPalette = saved.light
+          dataset.palette =
+            (dataset.theme === 'light'
+              ? dataset.lightPalette
+              : dataset.darkPalette) ?? 'neutral'
+        }
+      } catch {
+        // The document defaults also cover unavailable or invalid storage.
+      }
+    </script>
     <link rel="stylesheet" href="/src/app/styles.css" />
     <meta
       name="description"

@@ -10,6 +10,7 @@ import {
 } from './api'
 import ManageProjects from '../projects/ManageProjects'
 import ProjectSettings from '../projects/ProjectSettings'
+import ThemeSettings from './ThemeSettings'
 
 export default function SettingsPage({
   projectId = '',
@@ -95,6 +96,7 @@ export default function SettingsPage({
     <section className="settings-page" aria-labelledby="settings-heading">
       <h1 id="settings-heading">Settings</h1>
       {projectId && <ProjectSettings projectId={projectId} />}
+      <ThemeSettings />
       <section
         className="connections-section"
         aria-labelledby="connections-heading"

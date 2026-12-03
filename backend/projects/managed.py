@@ -6,6 +6,7 @@ from django.conf import settings
 from rest_framework.exceptions import ValidationError
 from tasks.git import git
 
+from .emblems import project_emblem_svg
 from .identity import path_key
 from .models import Project
 from .registry import register_project
@@ -75,13 +76,7 @@ def create_managed_project(name, parent=None):
         (folder / "README.md").write_text(f"# {name}\n", encoding="utf-8")
         assets = folder / "assets"
         assets.mkdir()
-        color = f"#{(int.from_bytes(name.encode(), 'little') ^ 0x28704E) & 0xFFFFFF:06x}"
-        (assets / "icon.svg").write_text(
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
-            f'<rect width="64" height="64" rx="12" fill="{color}"/>'
-            '<path fill="white" d="M16 22h12l5 5h15v19H16z"/></svg>\n',
-            encoding="utf-8",
-        )
+        (assets / "icon.svg").write_text(project_emblem_svg(name), encoding="utf-8")
         git(
             folder,
             *git_options,

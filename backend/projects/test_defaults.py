@@ -22,7 +22,16 @@ def test_project_defaults_are_inherited_with_explicit_overrides_and_legacy_suppo
     }
     updated = write(client, "patch", detail, defaults)
     assert updated.status_code == 200
+    assert updated.json()["emblem"] is None
     assert write(client, "patch", detail, defaults).status_code == 409
+    reset = write(
+        client,
+        "patch",
+        detail,
+        {"revision": updated.json()["revision"], "icon": "folder", "color": "gold"},
+    )
+    assert reset.status_code == 200
+    assert reset.json()["emblem"] == project["emblem"]
     assert write(client, "patch", detail, {"default_routing_mode": "local_only"}).status_code == 400
     assert write(client, "patch", detail, {"icon": "../../not-an-icon"}).status_code == 400
     task_url = reverse("task-list")

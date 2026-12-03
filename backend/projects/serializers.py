@@ -2,14 +2,23 @@ from rest_framework import serializers
 from tasks.routing import FRONTIER_AGENTS, Approach
 from workflows.models import WorkType
 
+from .emblems import project_emblem
 from .identity import path_key
-from .models import PROJECT_COLORS, PROJECT_ICONS, Project, ProjectOperation
+from .models import (
+    DEFAULT_PROJECT_COLOR,
+    DEFAULT_PROJECT_ICON,
+    PROJECT_COLORS,
+    PROJECT_ICONS,
+    Project,
+    ProjectOperation,
+)
 from .registry import register_project
 from .services import clone_repository, resolve_folder, validate_git_url
 
 
 class ProjectSerializer(serializers.ModelSerializer):
     archived = serializers.BooleanField(source="removed", read_only=True)
+    emblem = serializers.SerializerMethodField()
 
     class Meta:
         model = Project
@@ -29,8 +38,14 @@ class ProjectSerializer(serializers.ModelSerializer):
             "default_work_type",
             "icon",
             "color",
+            "emblem",
         ]
         read_only_fields = fields
+
+    def get_emblem(self, project):
+        if (project.icon, project.color) == (DEFAULT_PROJECT_ICON, DEFAULT_PROJECT_COLOR):
+            return project_emblem(project.name)
+        return None
 
 
 class ProjectUpdateSerializer(serializers.Serializer):

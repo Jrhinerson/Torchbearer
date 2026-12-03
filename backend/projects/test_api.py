@@ -31,6 +31,9 @@ def test_register_rename_remove_and_restore_project(client, tmp_path):
     response = write(client, "patch", detail, {"name": "Renamed project"})
     assert response.status_code == 200
     assert response.json()["name"] == "Renamed project"
+    renamed_emblem = response.json()["emblem"]
+    assert renamed_emblem["monogram"] == "RP"
+    assert renamed_emblem != saved["emblem"]
 
     response = write(
         client,
@@ -74,6 +77,7 @@ def test_register_rename_remove_and_restore_project(client, tmp_path):
     assert response.status_code == 200
     assert response.json()["id"] == saved["id"]
     assert response.json()["archived"] is False
+    assert response.json()["emblem"] == renamed_emblem
     assert client.get(reverse("task-list")).json()[0]["project"]["name"] == "Renamed project"
 
 
@@ -348,6 +352,7 @@ def test_clone_registers_checkout_after_git_success(client, tmp_path, monkeypatc
     )
     assert response.status_code == 201
     assert response.json()["name"] == "My clone"
+    assert response.json()["emblem"]["monogram"] == "MC"
     assert response.json()["path"] == str(destination)
     assert (destination / "README.md").read_text() == "Cloned files"
     assert sorted(path.name for path in tmp_path.iterdir()) == ["checkout"]

@@ -1,3 +1,5 @@
+from xml.etree import ElementTree
+
 import pytest
 from django.urls import reverse
 from tasks.git import git
@@ -29,4 +31,11 @@ def test_managed_project_claims_free_folder_and_scaffolds_git(client, tmp_path, 
     assert first.json()["project"]["path"] == str(path)
     assert second.json()["project"]["path"] == str(tmp_path / "new-project-2")
     assert (path / "README.md").read_text(encoding="utf-8") == "# New project\n"
+    emblem = first.json()["project"]["emblem"]
+    assert emblem["monogram"] == "NP"
+    assert second.json()["project"]["emblem"] == emblem
+    svg = ElementTree.parse(path / "assets" / "icon.svg")
+    namespace = {"svg": "http://www.w3.org/2000/svg"}
+    assert svg.find("svg:text", namespace).text == emblem["monogram"]
+    assert svg.find("svg:rect", namespace).get("fill") == emblem["color"]
     assert git(path, "log", "-1", "--format=%s") == "Initial commit"
