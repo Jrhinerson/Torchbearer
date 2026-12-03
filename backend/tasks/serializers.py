@@ -1,13 +1,13 @@
 from connections.issues import MAX_ISSUE_NUMBER, REPOSITORY_PATTERN
 from django.db import transaction
 from projects.identity import path_key
-from projects.models import Project, ProjectOperation
+from projects.models import Project
 from projects.serializers import ProjectSerializer
 from rest_framework import serializers
 from workflows.models import WorkType
 from workflows.profiles import LEGACY_SNAPSHOT, snapshot_for, workflow_snapshot
 
-from .git import branch_commit, repository_path
+from .git import repository_path
 from .models import AgentRun, Decision, Repository, Task
 from .routing import (
     FRONTIER_AGENTS,
@@ -19,6 +19,7 @@ from .routing import (
     agent_for,
     validate_routing,
 )
+from .workspaces import repository_for_project, validate_base_branch
 
 
 class RunSerializer(serializers.ModelSerializer):
@@ -226,18 +227,7 @@ class TaskSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"routing_mode": str(error)}) from error
         data.update(routing_mode=mode, frontier_agent=frontier)
         if project and "repository" not in data:
-            try:
-                operation = getattr(project, "clone_operation", None)
-                if operation and operation.state != ProjectOperation.State.SUCCEEDED:
-                    raise ValueError("The clone has not succeeded.")
-                path = repository_path(project.path)
-            except ValueError:
-                # Ordinary folders are valid projects; execution still needs a Git repository.
-                data["repository"] = None
-            else:
-                data["repository"] = Repository.objects.get_or_create(
-                    path=path, defaults={"name": project.name}
-                )[0]
+            data["repository"] = repository_for_project(project)
         elif "repository" in data:
             repository = data["repository"]
             if project and (not repository or path_key(repository.path) != project.path_key):
@@ -250,21 +240,9 @@ class TaskSerializer(serializers.ModelSerializer):
                     if repository
                     else None
                 )
-        base_branch = data.get("base_branch")
-        if base_branch:
-            repository = data.get("repository")
-            if data.get("workspace_mode") == Task.WorkspaceMode.LOCAL:
-                raise serializers.ValidationError(
-                    {"base_branch": "A base branch applies only to a new worktree."}
-                )
-            if not repository:
-                raise serializers.ValidationError(
-                    {"base_branch": "Choose a Git repository before selecting a base branch."}
-                )
-            try:
-                branch_commit(repository_path(repository.path), base_branch)
-            except ValueError as error:
-                raise serializers.ValidationError({"base_branch": str(error)}) from error
+        validate_base_branch(
+            data.get("repository"), data.get("workspace_mode"), data.get("base_branch")
+        )
         return data
 
     def to_internal_value(self, data):
@@ -293,6 +271,15 @@ class TaskSerializer(serializers.ModelSerializer):
 
 class TaskSettingsSerializer(serializers.Serializer):
     revision = serializers.IntegerField(min_value=0)
+    title = serializers.CharField(max_length=200, required=False)
+    description = serializers.CharField(max_length=10000, required=False, allow_blank=True)
+    project_id = serializers.PrimaryKeyRelatedField(
+        source="project", queryset=Project.objects.active(), required=False, allow_null=True
+    )
+    workspace_mode = serializers.ChoiceField(choices=Task.WorkspaceMode.choices, required=False)
+    base_branch = serializers.CharField(
+        max_length=1024, required=False, allow_blank=True, trim_whitespace=False
+    )
     chat_stage = serializers.ChoiceField(
         choices=[*Stage.values, *SupportStage.values], required=False
     )
@@ -303,6 +290,10 @@ class TaskSettingsSerializer(serializers.Serializer):
             raise serializers.ValidationError("Provide both chat_stage and chat_settings.")
         if "chat_stage" in data and set(data) != {"revision", "chat_stage", "chat_settings"}:
             raise serializers.ValidationError("Save chat preferences separately from task routing.")
+        if "project" in data and "repository" in data:
+            raise serializers.ValidationError(
+                {"project_id": "Choose either a project or a repository."}
+            )
         return data
 
     work_type = serializers.PrimaryKeyRelatedField(
@@ -321,7 +312,5 @@ class TaskSettingsSerializer(serializers.Serializer):
         if not isinstance(data, dict):
             return super().to_internal_value(data)
         if set(data) - self.fields.keys() or not (set(data) - {"revision"}):
-            raise serializers.ValidationError(
-                "Choose repository or task routing settings to update."
-            )
+            raise serializers.ValidationError("Choose task details to update.")
         return super().to_internal_value(data)

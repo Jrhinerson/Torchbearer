@@ -44,6 +44,24 @@ def test_started_task_cannot_change_repository_even_after_run_finishes(local_cli
     assert task.repository == repository and task.revision == 0
 
 
+def test_backlog_task_with_agent_history_only_accepts_legacy_routing_choice(
+    local_client, repository
+):
+    task = Task.objects.create(
+        title="Refined legacy task", repository=repository, routing_mode=None, frontier_agent=None
+    )
+    AgentRun.objects.create(task=task, stage="refine", agent="codex", sequence=1, state="succeeded")
+    url = f"/api/v1/tasks/{task.id}/"
+    routing = {"revision": 0, "routing_mode": "frontier", "frontier_agent": "claude"}
+    headers = csrf(local_client)
+    response = local_client.patch(url, {**routing, "title": "Locked"}, format="json", **headers)
+    assert response.status_code == 409
+    response = local_client.patch(url, routing, format="json", **headers)
+    assert response.status_code == 200
+    assert response.json()["title"] == "Refined legacy task"
+    assert response.json()["frontier_agent"] == "claude"
+
+
 def test_catalog_classifies_agents_without_global_assignments(local_client):
     response = local_client.get("/api/v1/routing/").json()
     assert "assignments" not in response

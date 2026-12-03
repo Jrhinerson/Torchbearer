@@ -345,18 +345,20 @@ export const listRepositories = (signal?: AbortSignal) =>
   requestJson<Repository[]>('repositories/', { signal })
 export const addRepository = (path: string) =>
   writeJson<Repository>('repositories/', 'POST', { path })
-export const updateTaskSettings = (
-  task: Task,
-  settings: {
-    chat_stage?: Stage | SupportStage
-    chat_settings?: ChatSettings
-    repository?: string
-    routing_mode?: Approach
-    frontier_agent?: FrontierAgent | null
-    work_type?: string
-    refresh_workflow?: boolean
-  },
-) =>
+export type TaskSettingsUpdate = Partial<
+  Pick<Task, 'title' | 'description' | 'workspace_mode' | 'base_branch'>
+> & {
+  project_id?: string | null
+  chat_stage?: Stage | SupportStage
+  chat_settings?: ChatSettings
+  repository?: string | null
+  routing_mode?: Approach
+  frontier_agent?: FrontierAgent | null
+  work_type?: string
+  refresh_workflow?: boolean
+}
+
+export const updateTaskSettings = (task: Task, settings: TaskSettingsUpdate) =>
   writeJson<Task>(`tasks/${task.id}/`, 'PATCH', {
     revision: task.revision,
     ...settings,
