@@ -37,7 +37,10 @@ test('shows live CLI activity and keeps it available after cancellation', async 
   await expect(
     workspace.getByRole('button', { name: /^Model and thinking:/ }),
   ).toBeDisabled()
-  await expect(workspace.getByLabel('Sandbox', { exact: true })).toBeDisabled()
+  const settings = workspace.getByRole('dialog', {
+    name: 'Agent chat settings',
+  })
+  await expect(settings).toBeHidden()
   await page.setViewportSize({ width: 320, height: 800 })
   await expect(active.getByText('Bash', { exact: true })).toBeVisible()
   expect(
@@ -51,7 +54,9 @@ test('shows live CLI activity and keeps it available after cancellation', async 
   await expect(
     workspace.getByRole('button', { name: /^Model and thinking:/ }),
   ).toBeEnabled()
-  await expect(workspace.getByLabel('Sandbox', { exact: true })).toBeEnabled()
+  await workspace.getByRole('button', { name: /^Model and thinking:/ }).click()
+  await expect(settings.getByLabel('Sandbox', { exact: true })).toBeEnabled()
+  await page.keyboard.press('Escape')
   await workspace.getByText('Activity', { exact: true }).click()
   await expect(workspace.getByText('Completion unconfirmed')).toBeVisible()
   const diagnostics = workspace.getByText('Reply diagnostics', { exact: true })

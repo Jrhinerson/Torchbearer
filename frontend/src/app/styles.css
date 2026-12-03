@@ -1101,7 +1101,29 @@ main {
   margin-inline: auto;
   padding: var(--space-3) var(--space-5);
 }
+.planning-workspace-context {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 var(--space-3) calc(-1 * var(--space-1));
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-bottom: 0;
+  border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: var(--text-meta);
+}
+.planning-workspace-branch {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
 .planning-composer {
+  position: relative;
+  container-type: inline-size;
   padding: var(--space-2);
   border: 1px solid var(--color-border);
   border-radius: 1rem;
@@ -1112,7 +1134,7 @@ main {
   border-color: var(--color-focus);
 }
 .planning-composer textarea.field {
-  min-height: 4.25rem;
+  min-height: 3.25rem;
   max-height: min(11rem, 22dvh);
   border: 0;
   padding: var(--space-2);
@@ -1122,13 +1144,13 @@ main {
   outline: none;
 }
 .planning-composer-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content) auto;
   align-items: center;
   gap: var(--space-2);
 }
 .planning-composer-context {
   display: flex;
-  flex: 1;
   min-width: 0;
   flex-wrap: wrap;
   align-items: center;
@@ -1138,22 +1160,18 @@ main {
   font-size: var(--text-meta);
 }
 .planning-mode {
-  padding: 2px var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  font-weight: var(--weight-medium);
   line-height: 1.5;
 }
-.planning-agent {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-.planning-agent .task-agent-logo,
 .workflow-run-meta .task-agent-logo {
   width: 1rem;
   height: 1rem;
 }
 .planning-send {
+  grid-column: 3;
+  grid-row: 1;
   width: var(--control-size);
   height: var(--control-size);
   border-radius: 50%;
@@ -1173,6 +1191,27 @@ main {
 }
 .planning-retry {
   font-size: var(--text-meta);
+}
+@container (max-width: 19rem) {
+  .planning-composer-actions {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+    gap: var(--space-1);
+  }
+  .planning-composer-context {
+    padding-left: 0;
+  }
+}
+@container (max-width: 15rem) {
+  .planning-composer-actions {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .planning-composer-context {
+    grid-column: 1 / -1;
+  }
+  .planning-send {
+    grid-column: 2;
+    grid-row: 2;
+  }
 }
 .planning-composer-hint {
   margin: var(--space-2) 0 0;

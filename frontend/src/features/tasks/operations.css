@@ -332,6 +332,10 @@
   padding-inline: var(--space-4);
   border-bottom: 1px solid var(--color-border);
 }
+.browser-docked .workspace-flow {
+  max-height: max(var(--control-size), 40%);
+  overflow: auto;
+}
 .task-workspace .workspace-flow {
   margin: 0;
 }
@@ -502,6 +506,10 @@
   .selected-task-layout {
     display: flex;
     flex-direction: column;
+  }
+  .task-workspace .workspace-flow {
+    max-height: max(var(--control-size), 40%);
+    overflow: auto;
   }
   .workspace-inspector {
     order: -1;
