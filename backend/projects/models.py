@@ -14,6 +14,8 @@ class ProjectQuerySet(models.QuerySet):
 
 PROJECT_ICONS = ("folder", "code", "book", "tool")
 PROJECT_COLORS = ("gold", "blue", "green", "purple")
+DEFAULT_PROJECT_ICON = "folder"
+DEFAULT_PROJECT_COLOR = "gold"
 
 
 class Project(models.Model):
@@ -39,10 +41,14 @@ class Project(models.Model):
         "workflows.WorkType", null=True, blank=True, on_delete=models.SET_NULL
     )
     icon = models.CharField(
-        max_length=12, choices=[(item, item) for item in PROJECT_ICONS], default="folder"
+        max_length=12,
+        choices=[(item, item) for item in PROJECT_ICONS],
+        default=DEFAULT_PROJECT_ICON,
     )
     color = models.CharField(
-        max_length=12, choices=[(item, item) for item in PROJECT_COLORS], default="gold"
+        max_length=12,
+        choices=[(item, item) for item in PROJECT_COLORS],
+        default=DEFAULT_PROJECT_COLOR,
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
