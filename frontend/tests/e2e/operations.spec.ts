@@ -390,7 +390,7 @@ test('ignores delayed flow responses after selecting another task', async ({
   await expect(selected).not.toContainText(tasks[0].title)
 })
 
-test('shows operations groups and a compact header with board and activity tabs', async ({
+test('shows the Operations board with a compact header and task actions', async ({
   page,
 }) => {
   await page.goto('/')
@@ -413,15 +413,11 @@ test('shows operations groups and a compact header with board and activity tabs'
     page.getByText('Agent work, handoffs, and decisions.', { exact: true }),
   ).toHaveCount(0)
   const header = page.locator('.operations-heading')
-  await expect(header.getByRole('tab')).toHaveText(['Board', 'Activity'])
+  await expect(header.getByRole('tab')).toHaveCount(0)
+  await expect(header.getByRole('button', { name: 'New Task' })).toBeVisible()
+  await expect(header.getByRole('button', { name: 'GitHub' })).toBeVisible()
   const bounds = (await header.boundingBox())!
   expect(bounds.height).toBeLessThan(70)
-  await header.getByRole('tab', { name: 'Activity', exact: true }).click()
-  await expect(
-    page.getByRole('region', { name: 'Operations activity' }),
-  ).toBeVisible()
-  await header.getByRole('tab', { name: 'Board', exact: true }).click()
-  await expect(board).toBeVisible()
   await page.setViewportSize({ width: 320, height: 800 })
   await expect(
     page.getByRole('heading', { name: 'Operations', exact: true }),
@@ -679,23 +675,23 @@ for (const height of [850, 1100]) {
     const project = task.project!.id
     const activityUrl = `/?project=${project}&view=activity`
     await page.goto(activityUrl)
-    const activity = page.getByRole('region', { name: 'Operations activity' })
-    await activity
-      .getByRole('button', { name: task.title, exact: true })
-      .first()
-      .click()
-    await expect(page).toHaveURL(
-      new RegExp(
-        `/tasks/${task.id}/workspace\\?project=${project}&run=[\\w-]+$`,
-      ),
-    )
+    await expect(board).toBeVisible()
+    await expect(
+      page.getByRole('region', { name: 'Operations activity' }),
+    ).toHaveCount(0)
+    await trigger.click()
+    await expect(page).toHaveURL(`${workspaceUrl}?project=${project}`)
     await expect(workspace).toBeVisible()
+    const flow = await page.request.get(`/api/v1/tasks/${task.id}/flow/`)
+    const { latest_run_id: runId } = await flow.json()
+    expect(runId).toBeTruthy()
+    await page.goto(`${workspaceUrl}?project=${project}&run=${runId}`)
     await toggleProjects.click()
     await expect(
       projects.getByRole('link', { name: 'Browser fixture repository' }),
     ).toHaveAttribute('aria-current', 'page')
     await page.goBack()
-    await expect(page).toHaveURL(activityUrl)
+    await expect(page).toHaveURL(`${workspaceUrl}?project=${project}`)
     await page.goForward()
     await workspace.getByRole('button', { name: 'Back to Board' }).click()
     await expect(page).toHaveURL(`/?project=${project}`)

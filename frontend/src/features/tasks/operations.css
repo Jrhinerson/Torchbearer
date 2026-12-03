@@ -142,11 +142,6 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.task-workflow-settings {
-  margin-block: var(--space-4);
-  border-top: 1px solid var(--color-border);
-  padding-top: var(--space-3);
-}
 .workflow-choice {
   margin-block: var(--space-3);
 }
@@ -597,61 +592,12 @@
   }
 }
 
-.operations-view-switch {
-  display: flex;
-  gap: var(--space-2);
-  margin: 0 0 0 auto;
-}
-.operations-view-switch [aria-selected='true'] {
-  color: var(--color-primary);
-  border-color: var(--color-primary);
-  background: var(--color-surface-active);
-}
-.operations-activity {
-  padding: var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
-}
-.activity-feed {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-.activity-feed > li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--space-3);
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--color-border);
-}
-.activity-feed p {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-compact);
-}
-.activity-feed time {
-  color: var(--color-text-muted);
-  font-size: var(--text-meta);
-}
-.activity-feed .activity-dot {
-  margin-top: var(--space-4);
-}
 .inspector-activity {
   padding-left: var(--space-4);
 }
 .inspector-activity .button {
   text-align: left;
   white-space: normal;
-}
-@media (max-width: 520px) {
-  .activity-feed > li {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .activity-feed time {
-    grid-column: 2;
-  }
 }
 
 .flow-map {
@@ -693,25 +639,20 @@
   }
   .operations-heading,
   .operations-counts,
-  .operations-view-switch,
   main[aria-label='Operations'] > .feedback {
     flex-shrink: 0;
   }
-  #operations-board-panel:not([hidden]) {
+  .operations-board-panel:not([hidden]) {
     display: flex;
     flex-direction: column;
     flex: 1;
     min-height: 0;
   }
-  #operations-board-panel .board-scroll {
+  .operations-board-panel .board-scroll {
     min-height: 0;
   }
   .kanban-board.operations-board {
     min-height: 0;
-  }
-  #operations-activity-panel {
-    min-height: 0;
-    overflow: auto;
   }
 }
 
@@ -727,9 +668,6 @@
   .operations-heading h1 {
     flex-basis: 100%;
     font-size: var(--text-title);
-  }
-  .operations-view-switch {
-    margin-left: 0;
   }
   .operations-heading .operations-task-actions {
     margin-left: auto;

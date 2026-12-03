@@ -5,7 +5,7 @@ Torchbearer runs on one developer's computer. React presents the task backlog, D
 ## Boundaries
 
 - `frontend/src/app/`: application shell, theme-color synchronization, and layered shared styling. See the [styling system](styling.md) for font, token, and control conventions.
-- `frontend/src/features/tasks/`: Operations board, selected flow/conversation/changes workspace, evidence inspector, activity feed, and task-specific API operations.
+- `frontend/src/features/tasks/`: Operations board, selected flow/conversation/changes workspace, evidence inspector, and task-specific API operations.
 - `frontend/src/features/projects/`: searchable project selection, local-folder browser, cloning and project management inside task creation.
 - `frontend/src/features/settings/`: account Connections, GitHub browser authorization handoff, and pending-login polling.
 - `frontend/src/features/workflows/`: searchable work-type assignments and a lazy-loaded DAG viewer/editor with node requirements, ordered steps, and revision conflict recovery.
@@ -25,7 +25,7 @@ Selecting a started task opens an embedded workspace with Flow, Conversation, Ch
 
 The Activity view combines persisted queued, started, finished, and human decision events in a bounded SQL union. Signed cursors encode a snapshot cutoff and a total ordering of timestamp, event kind, and source ID. Search/project filters match the board, and selecting an activity event opens its task and source attempt. The worker still executes one attempt at a time.
 
-Task cards contain read-only task context and workflow actions. Clicking an unstarted Backlog task's title opens its routing and repository settings in a native dialog; titles on started tasks open the review dialog. Legacy tasks that still need an initial routing choice configure it inside that review dialog. Routing fields and repository selection/registration controls are kept off the cards, and dismissing settings returns keyboard focus to the task title.
+Task cards contain task context and workflow actions. An editable Backlog task opens the same native dialog as New Task, prefilled with the saved details. Saving applies the edits at the revision opened by the user. Dismissing the dialog returns keyboard focus to the task title. Started tasks open the task workspace, where inactive legacy tasks can set their initial routing.
 
 Each card has an independent expand/collapse button with `aria-expanded` and `aria-controls`. Cards start collapsed, retaining the title, project, workflow, current stage, attention reason, agent, and expected route. Descriptions, routing details, actions, footer, and errors expand on demand. Hidden details remain mounted to retain pending state. Expansion survives polling and group transitions; a page reload collapses cards again. On phones, Operations moves navigation above the content and stacks board groups vertically. The inspector stacks below the flow on narrower screens.
 
@@ -63,7 +63,7 @@ no worker. Demo workspace previews are synthetic and labeled as demo evidence.
 | GET | `/api/v1/tasks/` | All tasks, newest first. |
 | POST | `/api/v1/tasks/` | Validate and create a backlog task. |
 | DELETE | `/api/v1/tasks/<uuid>/` | Delete a backlog task; return 204, 404 if missing, or 409 if already started. |
-| GET/PATCH | `/api/v1/tasks/<uuid>/` | Read a task; revision-checked PATCH of repository and routing in Backlog, or an initial routing choice for an inactive legacy task. |
+| GET/PATCH | `/api/v1/tasks/<uuid>/` | Read a task and save revision-checked changes to title, description, project, checkout, routing, and workflow before agent work starts. Supports an initial routing choice for inactive legacy tasks. |
 | GET | `/api/v1/routing/` | Agent classifications, supported task approaches, and worker availability. |
 | GET | `/api/v1/workflows/` | Ordered built-in workflow definitions, steps, outputs, validation, and approval points. |
 | GET/PATCH | `/api/v1/workflows/<key>/graph/` | Read an authored graph or normal unmapped response; save a full graph with its expected revision. |
@@ -92,7 +92,7 @@ no worker. Demo workspace previews are synthetic and labeled as demo evidence.
 
 A task contains a UUID, title, description, optional nested project, execution repository, routing mode, optional frontier agent, resolved stage agents, next stage, current stage, revision, workspace metadata, completion timestamp, and creation/update timestamps. Titles are limited to 200 characters and descriptions to 10,000. New tasks always begin in `backlog`; creating a task or choosing routing never starts execution. Clients cannot directly set stage, revision, workspace metadata, or completion. Existing tasks can remain without a repository until planning starts.
 
-Creation accepts an optional `project_id`; selecting a project whose folder is a validated Git repository root with a commit registers or reuses its execution repository. Ordinary folders remain valid projects, with execution requiring a repository before planning starts. Legacy repository requests remain supported; an explicit repository must match an explicitly selected project. Backlog repository changes also update or clear the saved-project association to keep the task context consistent.
+Creation and Backlog edits accept an optional `project_id`. Selecting a project whose folder is a validated Git repository root with a commit registers or reuses its execution repository. Ordinary folders remain valid projects, with execution requiring a repository before planning starts. Legacy repository requests remain supported and update or clear the saved-project association when the repository changes. On creation, an explicit repository must match any selected project. A Backlog edit can clear its project and return to the default worktree settings.
 
 A project has a UUID, a display name of up to 200 characters, a unique canonical absolute folder path, an archive flag and timestamps. Local registration accepts `path`, an optional `name`, and `source: "local"` (the default). Cloning accepts `source: "clone"`, `url`, a new destination `path` with an existing parent, and optional `name`. Folders may be ordinary workspaces or Git repositories. Filesystem operations run on the backend machine. Renaming only changes the display name, and PATCH cannot change the folder. DELETE archives the row; associated task responses keep the project details and archive flag. Re-registering an archived folder restores the same project ID. New tasks cannot select archived projects.
 

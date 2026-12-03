@@ -271,36 +271,20 @@ export const getWorkspaceFingerprint = (id: string, signal: AbortSignal) =>
     cache: 'no-store',
   })
 
-export interface ActivityEvent {
-  id: string
-  created_at: string
-  kind: string
-  task_id: string
-  task_title: string
-  actor: Agent | 'human'
-  run_id: string | null
-  stage: string
-  action: string
-  revision: number
-}
-export interface ActivityPage {
-  events: ActivityEvent[]
-  next_cursor: string | null
-  observed_at: string
-}
-export const getActivity = (
-  signal: AbortSignal,
-  query: string,
-  project: string,
-  cursor = '',
-) =>
-  requestJson<ActivityPage>(
-    `operations/activity/?${new URLSearchParams({ q: query, project, cursor })}`,
-    { signal },
-  )
-
 export function listTasks(signal?: AbortSignal) {
   return requestJson<Task[]>('tasks/', { signal })
+}
+
+export function getTask(id: string, signal?: AbortSignal) {
+  return requestJson<Task>(`tasks/${encodeURIComponent(id)}/`, {
+    signal,
+    cache: 'no-store',
+  })
+}
+
+export function githubIssueUrl(repository: string, number: number) {
+  const path = repository.split('/').map(encodeURIComponent).join('/')
+  return `https://github.com/${path}/issues/${number}`
 }
 
 export async function writeJson<T>(
@@ -371,20 +355,20 @@ export const agentLabel = (agent: Agent, routing: Routing | null) =>
   routing?.agents.find((entry) => entry.id === agent)?.label ?? agent
 export const listRepositories = (signal?: AbortSignal) =>
   requestJson<Repository[]>('repositories/', { signal })
-export const addRepository = (path: string) =>
-  writeJson<Repository>('repositories/', 'POST', { path })
-export const updateTaskSettings = (
-  task: Task,
-  settings: {
-    chat_stage?: Stage | SupportStage
-    chat_settings?: ChatSettings
-    repository?: string
-    routing_mode?: Approach
-    frontier_agent?: FrontierAgent | null
-    work_type?: string
-    refresh_workflow?: boolean
-  },
-) =>
+export type TaskSettingsUpdate = Partial<
+  Pick<Task, 'title' | 'description' | 'workspace_mode' | 'base_branch'>
+> & {
+  project_id?: string | null
+  chat_stage?: Stage | SupportStage
+  chat_settings?: ChatSettings
+  repository?: string | null
+  routing_mode?: Approach
+  frontier_agent?: FrontierAgent | null
+  work_type?: string
+  refresh_workflow?: boolean
+}
+
+export const updateTaskSettings = (task: Task, settings: TaskSettingsUpdate) =>
   writeJson<Task>(`tasks/${task.id}/`, 'PATCH', {
     revision: task.revision,
     ...settings,
