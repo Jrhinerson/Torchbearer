@@ -186,12 +186,21 @@ for (const width of [1280, 390]) {
       fullPage: true,
     })
 
-    await card
-      .getByRole('button', { name: `Open ${title}`, exact: true })
-      .click()
-    const settings = page.getByRole('dialog', { name: title, exact: true })
-    await expect(settings.getByLabel('Approach', { exact: true })).toBeVisible()
-    await settings.getByRole('button', { name: 'Close task settings' }).click()
+    const edit = card.getByRole('button', {
+      name: `Open ${title}`,
+      exact: true,
+    })
+    const editor = page.getByRole('dialog', { name: 'Edit task', exact: true })
+    for (const dismiss of ['Cancel', 'Escape', 'Close task editor']) {
+      await edit.click()
+      await expect(editor.getByLabel('Description')).toHaveValue(description)
+      await editor.getByLabel('Description').fill('Discard this change')
+      if (dismiss === 'Escape') await page.keyboard.press('Escape')
+      else
+        await editor.getByRole('button', { name: dismiss, exact: true }).click()
+      await expect(editor).toHaveCount(0)
+      await expect(edit).toBeFocused()
+    }
     await expect(expand).toHaveAttribute('aria-expanded', 'false')
     await expand.press('Space')
     await expect(

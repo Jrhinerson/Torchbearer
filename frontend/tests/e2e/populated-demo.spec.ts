@@ -91,4 +91,11 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
   await expect(
     page.getByRole('region', { name: 'Agent task activity' }),
   ).toBeVisible()
+  await page
+    .getByRole('region', { name: 'Backlog', exact: true })
+    .getByRole('button', { name: /^Open / })
+    .first()
+    .click()
+  await expect(page.getByRole('main', { name: 'Task workspace' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 })

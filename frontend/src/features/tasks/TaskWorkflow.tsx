@@ -22,13 +22,11 @@ import type {
   WorkspaceChanges,
 } from './api'
 import { useProjectReadiness } from '../projects/useProjectReadiness'
-import { RepositoryPicker } from './RepositoryPicker'
 import { TaskRoutingEditor } from './TaskRouting'
 import { WorkflowConversation } from './WorkflowConversation'
 import { taskStageLabel } from './workflowLabels'
 import { TaskFlow } from './TaskFlow'
 import { DecisionInspector } from './DecisionInspector'
-import { TaskWorkflowEditor } from './WorkflowChoice'
 import { TaskBrowserPane } from './TaskBrowserPane'
 import { BrowserDivider } from './BrowserDivider'
 import type { BrowserAnnotation } from './browserApi'
@@ -53,19 +51,22 @@ const isActive = (task: Task) =>
 export function CardWorkflow({
   task,
   expanded,
+  busy,
   repositories,
   routing,
+  onBusyChange,
   onTask,
   onReview,
 }: {
   task: Task
   expanded: boolean
+  busy: boolean
   repositories: Repository[]
   routing: Routing | null
+  onBusyChange: (busy: boolean) => void
   onTask: (task: Task) => void
   onReview: (task: Task) => void
 }) {
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const run = task.latest_run
   const readiness = useProjectReadiness(
@@ -77,7 +78,7 @@ export function CardWorkflow({
     : Boolean(task.repository)
   const repository = repositories.find((item) => item.id === task.repository)
   async function change(operation: () => Promise<Task>) {
-    setBusy(true)
+    onBusyChange(true)
     setError('')
     try {
       onTask(await operation())
@@ -86,7 +87,7 @@ export function CardWorkflow({
         cause instanceof Error ? cause.message : 'Could not update task.',
       )
     } finally {
-      setBusy(false)
+      onBusyChange(false)
     }
   }
   return (
@@ -166,7 +167,7 @@ export function CardWorkflow({
           {!canExecute && (
             <p className="workflow-hint">
               {readiness?.message ??
-                'Open the task title to choose a repository.'}
+                'Open the task title to choose a Git project.'}
             </p>
           )}
         </>
@@ -213,92 +214,6 @@ export function CardWorkflow({
         </p>
       )}
     </div>
-  )
-}
-
-export function TaskSettingsDialog({
-  task,
-  repositories,
-  routing,
-  onTask,
-  onAdded,
-  onClose,
-}: {
-  task: Task
-  repositories: Repository[]
-  routing: Routing | null
-  onTask: (task: Task) => void
-  onAdded: (repository: Repository) => void
-  onClose: () => void
-}) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const closeButton = useRef<HTMLButtonElement>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    dialog.current?.showModal()
-    closeButton.current?.focus()
-  }, [])
-
-  async function chooseRepository(id: string) {
-    if (!id) return
-    setBusy(true)
-    setError('')
-    try {
-      onTask(await updateTaskSettings(task, { repository: id }))
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : 'Could not update task.',
-      )
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <dialog
-      ref={dialog}
-      className="surface surface-overlay task-dialog"
-      aria-labelledby="task-settings-heading"
-      onClose={onClose}
-    >
-      <div className="dialog-heading">
-        <div>
-          <p className="eyebrow">Task settings</p>
-          <h2 id="task-settings-heading">{task.title}</h2>
-        </div>
-        <button
-          ref={closeButton}
-          type="button"
-          className="button button-quiet button-icon close-dialog-button"
-          aria-label="Close task settings"
-          onClick={() => dialog.current?.close()}
-        >
-          ×
-        </button>
-      </div>
-      <TaskRoutingEditor
-        key={`${task.id}:${task.routing_mode}:${task.frontier_agent}`}
-        task={task}
-        routing={routing}
-        disabled={busy || Boolean(task.latest_run)}
-        onTask={onTask}
-      />
-      <TaskWorkflowEditor task={task} onTask={onTask} />
-      <RepositoryPicker
-        repositories={repositories}
-        value={task.repository ?? ''}
-        onChange={(id) => void chooseRepository(id)}
-        onAdded={onAdded}
-        disabled={busy || Boolean(task.latest_run) || !task.routing_mode}
-      />
-      {error && (
-        <p role="alert" className="feedback feedback-error form-error">
-          {error}
-        </p>
-      )}
-    </dialog>
   )
 }
 

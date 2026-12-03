@@ -275,6 +275,18 @@ export function listTasks(signal?: AbortSignal) {
   return requestJson<Task[]>('tasks/', { signal })
 }
 
+export function getTask(id: string, signal?: AbortSignal) {
+  return requestJson<Task>(`tasks/${encodeURIComponent(id)}/`, {
+    signal,
+    cache: 'no-store',
+  })
+}
+
+export function githubIssueUrl(repository: string, number: number) {
+  const path = repository.split('/').map(encodeURIComponent).join('/')
+  return `https://github.com/${path}/issues/${number}`
+}
+
 export async function writeJson<T>(
   path: string,
   method: string,
@@ -343,8 +355,6 @@ export const agentLabel = (agent: Agent, routing: Routing | null) =>
   routing?.agents.find((entry) => entry.id === agent)?.label ?? agent
 export const listRepositories = (signal?: AbortSignal) =>
   requestJson<Repository[]>('repositories/', { signal })
-export const addRepository = (path: string) =>
-  writeJson<Repository>('repositories/', 'POST', { path })
 export type TaskSettingsUpdate = Partial<
   Pick<Task, 'title' | 'description' | 'workspace_mode' | 'base_branch'>
 > & {

@@ -1,5 +1,9 @@
 import type { Agent, Task } from './api'
 
+export function canEditBacklogTask(task: Task) {
+  return task.status === 'backlog' && !task.latest_run && !task.completed_at
+}
+
 const labels = {
   ready: 'Ready',
   routing_needed: 'Routing needed',

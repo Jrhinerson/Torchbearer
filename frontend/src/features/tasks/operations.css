@@ -142,11 +142,6 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.task-workflow-settings {
-  margin-block: var(--space-4);
-  border-top: 1px solid var(--color-border);
-  padding-top: var(--space-3);
-}
 .workflow-choice {
   margin-block: var(--space-3);
 }
