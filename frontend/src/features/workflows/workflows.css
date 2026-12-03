@@ -3,7 +3,6 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
   width: 100%;
-  max-width: 80rem;
   min-width: 0;
   overflow-wrap: anywhere;
   container-type: inline-size;
@@ -47,15 +46,22 @@
 .workflows-toolbar > p {
   font-size: var(--text-compact);
 }
-.work-types-list {
+.workflow-skills-library {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: var(--space-5);
+}
+.work-types-list,
+.workflow-skills-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
   gap: var(--space-3);
   padding: 0;
   margin: 0;
   list-style: none;
 }
-.work-type-card {
+.work-type-card,
+.workflow-skill-card {
   padding: var(--space-5);
   min-width: 0;
   height: 100%;
@@ -71,12 +77,14 @@
   font-size: var(--text-meta);
   font-weight: var(--weight-medium);
 }
-.work-type-card h2 {
+.work-type-card h2,
+.workflow-skill-card h2 {
   margin: var(--space-1) 0 var(--space-2);
   font-size: var(--text-body);
   font-weight: var(--weight-semibold);
 }
-.work-type-description {
+.work-type-description,
+.workflow-skill-card p {
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--text-compact);
@@ -109,18 +117,9 @@
 .work-type-assignment .feedback {
   margin-top: var(--space-3);
 }
-@container (min-width: 56rem) {
-  .work-types-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@container (min-width: 72rem) {
-  .work-types-list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
 @media (max-width: 30rem) {
-  .work-type-card {
+  .work-type-card,
+  .workflow-skill-card {
     padding: var(--space-3);
   }
 }

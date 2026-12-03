@@ -109,6 +109,19 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
     .click()
   await expect(card).toContainText(description)
 
+  await card.getByRole('button', { name: `Open ${title}`, exact: true }).click()
+  const editor = page.getByRole('dialog', { name: 'Edit task', exact: true })
+  await expect(
+    editor.getByRole('link', { name: 'Open GitHub issue octo/project#42' }),
+  ).toHaveAttribute('href', 'https://github.com/octo/project/issues/42')
+  await editor.getByLabel('Description').fill('Check the request timeout logs.')
+  await editor.getByRole('button', { name: 'Save changes' }).click()
+  await expect(editor).toHaveCount(0)
+  await expect(issue).toHaveAttribute(
+    'href',
+    'https://github.com/octo/project/issues/42',
+  )
+
   await page.getByRole('button', { name: 'New Task', exact: true }).click()
   await expect(
     composer.getByRole('link', { name: /^Open GitHub issue/ }),

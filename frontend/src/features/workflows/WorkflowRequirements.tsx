@@ -28,14 +28,39 @@ export function RequirementList({
   )
 }
 
+export function StepSkillList({
+  skillIds,
+  skillNames,
+  nested = false,
+}: {
+  skillIds?: string[]
+  skillNames: ReadonlyMap<string, string>
+  nested?: boolean
+}) {
+  if (!skillIds?.length) return null
+  const Heading = nested ? 'h4' : 'h3'
+  return (
+    <>
+      <Heading>Step skills</Heading>
+      <ul aria-label="Step skills">
+        {skillIds.map((id) => (
+          <li key={id}>{skillNames.get(id) ?? id}</li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
 export function NodeRequirements({
   node,
   graph,
+  skillNames,
   onSelect,
   nested = false,
 }: {
   node: WorkflowNode
   graph: WorkflowGraph
+  skillNames: ReadonlyMap<string, string>
   onSelect: (id: string) => void
   nested?: boolean
 }) {
@@ -44,6 +69,11 @@ export function NodeRequirements({
   return (
     <>
       <p>{node.description}</p>
+      <StepSkillList
+        skillIds={node.skill_ids}
+        skillNames={skillNames}
+        nested={nested}
+      />
       <Heading>Before moving on</Heading>
       <RequirementList requirements={node.requirements} />
       <Heading>Expected outputs</Heading>

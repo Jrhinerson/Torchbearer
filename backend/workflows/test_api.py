@@ -1,5 +1,6 @@
 import pytest
 from django.urls import reverse
+from tasks.practices import CATALOG
 
 from .models import WorkType
 
@@ -15,6 +16,25 @@ def write(client, key, data, **headers):
         HTTP_X_CSRFTOKEN=token,
         **headers,
     )
+
+
+def test_lists_all_built_in_skills_with_descriptions(client):
+    response = client.get(reverse("workflow-skill-list"))
+    assert response.status_code == 200
+    skills = response.json()
+    assert len(skills) == len(CATALOG)
+    assert {skill["id"] for skill in skills} == CATALOG.keys()
+    assert all(skill["name"].strip() and skill["description"].strip() for skill in skills)
+    assert [skill["name"].casefold() for skill in skills] == sorted(
+        skill["name"].casefold() for skill in skills
+    )
+    assert next(skill for skill in skills if skill["id"] == "tdd") == {
+        "id": "tdd",
+        "name": "Test-driven development",
+        "description": (
+            "Drive behavior changes with a failing test at a public interface, then make it pass."
+        ),
+    }
 
 
 def test_lists_catalogue_and_assignment_details(client):

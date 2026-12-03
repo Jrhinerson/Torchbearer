@@ -11,6 +11,16 @@ export interface WorkflowDefinition {
   has_graph: boolean
 }
 
+export interface WorkflowSkill {
+  id: string
+  name: string
+  description: string
+}
+
+export function listWorkflowSkills(signal?: AbortSignal) {
+  return requestJson<WorkflowSkill[]>('workflows/skills/', { signal })
+}
+
 export interface WorkflowRequirement {
   id: string
   description: string
@@ -25,6 +35,7 @@ export interface WorkflowNode {
   description: string
   requirements: WorkflowRequirement[]
   outputs: string[]
+  skill_ids?: string[]
   iteration_note?: string
   position: { x: number; y: number }
 }
@@ -48,6 +59,7 @@ export interface WorkflowGraphDetail {
   name: string
   description: string
   graph: WorkflowGraph | null
+  skill_ids: string[]
   revision: number
   updated_at: string | null
 }
@@ -63,6 +75,7 @@ export async function saveWorkflowGraph(
   key: string,
   graph: WorkflowGraph,
   revision: number,
+  skillIds?: string[],
 ) {
   const { csrfToken } = await requestJson<{ csrfToken: string }>('csrf/')
   return requestJson<WorkflowGraphDetail>(
@@ -70,7 +83,7 @@ export async function saveWorkflowGraph(
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
-      body: JSON.stringify({ graph, revision }),
+      body: JSON.stringify({ graph, revision, skill_ids: skillIds }),
     },
   )
 }
