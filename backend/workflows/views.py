@@ -7,6 +7,7 @@ from django.views.decorators.csrf import csrf_protect
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from tasks.practices import CATALOG
 
 from .models import WorkflowDefinition, WorkType
 from .serializers import (
@@ -28,6 +29,17 @@ class WorkflowListView(LocalView):
     def get(self, request):
         return Response(
             WorkflowDefinitionSerializer(WorkflowDefinition.objects.all(), many=True).data
+        )
+
+
+class WorkflowSkillListView(LocalView):
+    def get(self, request):
+        skills = sorted(CATALOG.items(), key=lambda item: item[1].name.casefold())
+        return Response(
+            [
+                {"id": skill_id, "name": skill.name, "description": skill.description}
+                for skill_id, skill in skills
+            ]
         )
 
 

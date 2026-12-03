@@ -11,6 +11,16 @@ export interface WorkflowDefinition {
   has_graph: boolean
 }
 
+export interface WorkflowSkill {
+  id: string
+  name: string
+  description: string
+}
+
+export function listWorkflowSkills(signal?: AbortSignal) {
+  return requestJson<WorkflowSkill[]>('workflows/skills/', { signal })
+}
+
 export interface WorkflowRequirement {
   id: string
   description: string

@@ -3,14 +3,23 @@ import { locationChanged, navigateTo } from '../../lib/navigation'
 import { listWorkflows, listWorkTypes } from './api'
 import type { WorkflowDefinition, WorkType } from './api'
 import { WorkTypeCard } from './WorkTypeCard'
+import { WorkflowSkillsLibrary } from './WorkflowSkillsLibrary'
+import { useSkillsCatalogue } from './useSkillsCatalogue'
 import './workflow-map.css'
 
 const WorkflowMap = lazy(() => import('./WorkflowMap'))
+const tabs = [
+  { id: 'assignments', label: 'Assignments' },
+  { id: 'map', label: 'Workflow map' },
+  { id: 'skills', label: 'Skills' },
+] as const
+type WorkflowTab = (typeof tabs)[number]['id']
 
 function workflowLocation() {
   const params = new URLSearchParams(window.location.search)
+  const tab = tabs.find((item) => item.id === params.get('tab'))
   return {
-    tab: params.get('tab') === 'map' ? 'map' : 'assignments',
+    tab: tab?.id ?? 'assignments',
     workflow: params.get('workflow') ?? 'plan-execute',
   }
 }
@@ -23,9 +32,10 @@ interface Catalogue {
 export default function WorkflowsPage() {
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null)
   const [error, setError] = useState('')
-  const [attempt, setAttempt] = useState(0)
   const [query, setQuery] = useState('')
   const [location, setLocation] = useState(workflowLocation)
+  const showWorkflowCatalogue = location.tab !== 'skills'
+  const skillsCatalogue = useSkillsCatalogue(location.tab === 'skills')
 
   useEffect(() => {
     const update = () => setLocation(workflowLocation())
@@ -33,14 +43,16 @@ export default function WorkflowsPage() {
     return () => window.removeEventListener(locationChanged, update)
   }, [])
 
-  function navigate(tab: string, workflow = location.workflow) {
+  function navigate(tab: WorkflowTab, workflow = location.workflow) {
     const url = new URL(window.location.href)
     url.searchParams.set('tab', tab)
     url.searchParams.set('workflow', workflow)
     navigateTo(url)
+    return window.location.href === url.href
   }
 
   useEffect(() => {
+    if (!showWorkflowCatalogue || catalogue || error) return
     const controller = new AbortController()
     Promise.all([
       listWorkflows(controller.signal),
@@ -58,7 +70,7 @@ export default function WorkflowsPage() {
           )
       })
     return () => controller.abort()
-  }, [attempt])
+  }, [showWorkflowCatalogue, catalogue, error])
 
   const workflows = new Map(
     catalogue?.workflows.map((workflow) => [workflow.key, workflow]),
@@ -90,57 +102,46 @@ export default function WorkflowsPage() {
           <span className="badge">{catalogue.workflows.length} workflows</span>
         )}
       </header>
-      <p className="workflows-scope">
-        Manage defaults for each work type. New selections use the saved
-        assignment; existing tasks keep their workflow snapshot. Refresh an
-        unstarted task's workflow explicitly to adopt a changed default.
-      </p>
       <div className="workflows-tabs" role="tablist" aria-label="Workflows">
-        {['assignments', 'map'].map((tab) => (
+        {tabs.map(({ id, label }, index) => (
           <button
-            key={tab}
-            id={`workflows-tab-${tab}`}
+            key={id}
+            id={`workflows-tab-${id}`}
             type="button"
             role="tab"
-            aria-selected={location.tab === tab}
-            aria-controls={`workflows-panel-${tab}`}
-            tabIndex={location.tab === tab ? 0 : -1}
-            onClick={() => navigate(tab)}
+            aria-selected={location.tab === id}
+            aria-controls={`workflows-panel-${id}`}
+            tabIndex={location.tab === id ? 0 : -1}
+            onClick={() => navigate(id)}
             onKeyDown={(event) => {
               if (
                 !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)
               )
                 return
               event.preventDefault()
-              const next =
-                event.key === 'Home'
-                  ? 'assignments'
-                  : event.key === 'End'
-                    ? 'map'
-                    : tab === 'map'
-                      ? 'assignments'
-                      : 'map'
-              navigate(next)
-              document.getElementById(`workflows-tab-${next}`)?.focus()
+              const direction = event.key === 'ArrowLeft' ? -1 : 1
+              let nextIndex = (index + direction + tabs.length) % tabs.length
+              if (event.key === 'Home') nextIndex = 0
+              if (event.key === 'End') nextIndex = tabs.length - 1
+              const next = tabs[nextIndex].id
+              if (navigate(next))
+                document.getElementById(`workflows-tab-${next}`)?.focus()
             }}
           >
-            {tab === 'map' ? 'Workflow map' : 'Assignments'}
+            {label}
           </button>
         ))}
       </div>
-      {!catalogue && !error && (
+      {showWorkflowCatalogue && !catalogue && !error && (
         <p role="status">Loading work types and workflows…</p>
       )}
-      {error && (
+      {showWorkflowCatalogue && error && (
         <div className="feedback feedback-error" role="alert">
           <p>{error}</p>
           <button
             type="button"
             className="button button-secondary"
-            onClick={() => {
-              setError('')
-              setAttempt((value) => value + 1)
-            }}
+            onClick={() => setError('')}
           >
             Try again
           </button>
@@ -154,6 +155,11 @@ export default function WorkflowsPage() {
           hidden={location.tab !== 'assignments'}
           className="workflow-assignments"
         >
+          <p className="workflows-scope">
+            Manage defaults for each work type. New selections use the saved
+            assignment; existing tasks keep their workflow snapshot. Refresh an
+            unstarted task's workflow explicitly to adopt a changed default.
+          </p>
           <div className="workflows-toolbar">
             <div className="workflows-search">
               <label className="field-label" htmlFor="work-type-search">
@@ -225,6 +231,14 @@ export default function WorkflowsPage() {
           </Suspense>
         </div>
       )}
+      <div
+        id="workflows-panel-skills"
+        role="tabpanel"
+        aria-labelledby="workflows-tab-skills"
+        hidden={location.tab !== 'skills'}
+      >
+        <WorkflowSkillsLibrary {...skillsCatalogue} />
+      </div>
     </section>
   )
 }
