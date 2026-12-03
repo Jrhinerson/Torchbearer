@@ -57,7 +57,7 @@ Alternatively, choose **Clone a Git URL**, enter an HTTPS or SSH clone URL and t
 
 Project names default to the folder name. Adding a project selects it while keeping the task title and description. **New project** creates a local Git repository under the data directory’s `projects/` folder or a parent you choose. You can save tasks before the first commit, and agent work becomes available once the repository has one.
 
-Open **Project settings** from the sidebar or **Manage projects** to rename, pin, archive, restore, remove, and set the project’s icon and task defaults. Changes to defaults apply when creating future tasks, and a draft can override them. Removing or archiving a project preserves its files, tasks, and worktrees. Re-adding the same folder restores its saved name and task associations. A project association does not execute any work.
+Torchbearer generates a colored monogram from each project's name. Open **Project settings** from the sidebar or **Manage projects** to rename, pin, archive, restore, remove, and set task defaults. If a project has a saved custom icon, choose **Use automatic emblem** to switch it to a monogram. Changes to defaults apply when creating future tasks, and a draft can override them. Removing or archiving a project preserves its files, tasks, and worktrees. Re-adding the same folder restores its saved name and task associations. A project association does not execute any work.
 
 ## GitHub connection
 

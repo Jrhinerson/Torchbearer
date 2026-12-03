@@ -15,6 +15,7 @@ export interface Project {
   default_work_type: string | null
   icon: 'folder' | 'code' | 'book' | 'tool'
   color: 'gold' | 'blue' | 'green' | 'purple'
+  emblem: { monogram: string; color: string } | null
   created_at: string
   updated_at: string
 }
