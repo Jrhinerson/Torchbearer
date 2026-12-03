@@ -226,6 +226,7 @@ export interface FlowNode {
   id: string
   label: string
   kind: 'stage' | 'gate' | 'procedure'
+  stage?: Stage
   agent: Agent | 'human' | null
   state: string
   accepted?: boolean
@@ -244,6 +245,10 @@ export interface TaskFlowData extends RunHistory {
   task_id: string
   revision: number
   latest_run_id: string | null
+  current_step: {
+    stage: Stage | SupportStage | 'final_approval'
+    node_id: string | null
+  } | null
   nodes: FlowNode[]
   edges: {
     source: string

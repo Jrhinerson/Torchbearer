@@ -724,6 +724,11 @@ export function TaskWorkspacePage({
                 <summary>Workflow</summary>
                 <TaskFlow
                   flow={history}
+                  currentStep={
+                    history.revision === task.revision
+                      ? history.current_step
+                      : null
+                  }
                   routing={routing}
                   onRun={(id) => {
                     setInspectedRunId(id)

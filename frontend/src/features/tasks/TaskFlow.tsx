@@ -2,6 +2,7 @@ import { agentLabel } from './api'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { Routing, TaskFlowData } from './api'
 import { AgentLogo } from './TaskAgent'
+import { taskStageLabel } from './workflowLabels'
 
 const stateLabel = (state: string) =>
   ({
@@ -13,10 +14,12 @@ const stateLabel = (state: string) =>
 
 export function TaskFlow({
   flow,
+  currentStep,
   routing,
   onRun,
 }: {
   flow: TaskFlowData
+  currentStep: TaskFlowData['current_step']
   routing: Routing | null
   onRun: (id: string | null) => void
 }) {
@@ -83,9 +86,17 @@ export function TaskFlow({
   }, [flow.nodes, flow.edges])
   return (
     <div className="task-flow" aria-label="Execution flow">
+      {currentStep && currentStep.node_id === null && (
+        <p className="flow-current-stage" aria-current="step">
+          Current · {taskStageLabel(flow.task, currentStep.stage)}
+        </p>
+      )}
       <div className="flow-map">
         <ol className="flow-nodes" ref={list}>
           {flow.nodes.map((node) => {
+            const current = currentStep?.node_id === node.id
+            const inCurrentStage =
+              currentStep?.node_id === null && currentStep.stage === node.stage
             const agent = node.agent === 'human' ? null : node.agent
             const owner = agent
               ? agentLabel(agent, routing)
@@ -98,6 +109,7 @@ export function TaskFlow({
                 className="flow-node"
                 data-state={node.state}
                 data-kind={node.kind}
+                data-current={current || inCurrentStage || undefined}
                 data-flow-id={node.id}
               >
                 <button
@@ -106,7 +118,11 @@ export function TaskFlow({
                   onClick={() => onRun(node.run_id)}
                   aria-label={`${node.label}: ${stateLabel(node.state)}`}
                   aria-description={`Responsible: ${owner}`}
+                  aria-current={current ? 'step' : undefined}
                 >
+                  {current && (
+                    <span className="flow-current-label">Current</span>
+                  )}
                   <span className="flow-node-title">
                     {node.state === 'accepted' || node.state === 'succeeded'
                       ? '✓ '

@@ -262,6 +262,20 @@ def overview(params):
     }
 
 
+def current_flow_step(task, run, nodes):
+    stage = task.status
+    if task.completed_at:
+        return {"stage": "retro", "node_id": None} if run and run.stage == "retro" else None
+    if stage == "backlog":
+        return {"stage": "refine", "node_id": None} if run and run.stage == "refine" else None
+    if stage == "final_approval":
+        return {"stage": stage, "node_id": stage}
+    if run and run.stage == stage and run.state == "succeeded":
+        return {"stage": stage, "node_id": f"approve_{stage}"}
+    stage_nodes = [node for node in nodes if node.get("stage") == stage]
+    return {"stage": stage, "node_id": stage_nodes[0]["id"] if len(stage_nodes) == 1 else None}
+
+
 def flow(task):
     snapshot = workflow_snapshot(task)
     runs = list(task.runs.all())
@@ -310,6 +324,7 @@ def flow(task):
                     "id": stage,
                     "label": STAGE_LABELS[stage],
                     "kind": "stage",
+                    "stage": stage,
                     "agent": run.agent if run else owner_for(task, stage),
                     "state": run.state if run else "planned",
                     "accepted": accepted,
@@ -399,6 +414,7 @@ def flow(task):
         "task_id": str(task.id),
         "revision": task.revision,
         "latest_run_id": str(runs[0].id) if runs else None,
+        "current_step": current_flow_step(task, runs[0] if runs else None, nodes),
         "nodes": nodes,
         "edges": edges,
         "runs": RunSerializer(runs, many=True).data,

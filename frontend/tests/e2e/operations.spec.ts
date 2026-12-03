@@ -32,6 +32,9 @@ test('shows live CLI activity and keeps it available after cancellation', async 
   })
   await expect(active.getByText('Running', { exact: true })).toBeVisible()
   await expect(
+    workspace.getByRole('button', { name: /^Plan:/ }),
+  ).toHaveAttribute('aria-current', 'step')
+  await expect(
     workspace.getByRole('button', { name: /^Model and thinking:/ }),
   ).toBeDisabled()
   await expect(workspace.getByLabel('Sandbox', { exact: true })).toBeDisabled()
@@ -190,11 +193,21 @@ test('uses a selected discovery workflow through decision acceptance', async ({
   const investigationEmblem = investigation.locator('[data-agent="pi"]')
   await expect(investigationEmblem).toBeVisible()
   await expect(approval).toHaveAccessibleDescription('Responsible: You')
+  await expect(approval).toHaveAttribute('aria-current', 'step')
   await expect(approval.locator('.flow-node-owner')).toHaveText('You')
   await approve('Approve plan & start investigation').click()
   await expect(approve('Approve findings & start decision review')).toBeEnabled(
     { timeout: 20000 },
   )
+  const findings = workspace.getByRole('button', { name: /^Approve findings:/ })
+  await plan.click()
+  await expect(
+    workspace.getByRole('heading', { name: 'Historical attempt' }),
+  ).toBeVisible()
+  await expect(findings).toHaveAttribute('aria-current', 'step')
+  await workspace
+    .getByRole('button', { name: 'Return to latest attempt' })
+    .click()
   await expect(
     workspace.getByRole('region', { name: 'Decision artifact' }),
   ).toContainText('Local queue')
@@ -229,7 +242,13 @@ test('uses a selected discovery workflow through decision acceptance', async ({
   })
   await approve('Approve decision review & continue').click()
   await expect(approve('Accept decision')).toBeEnabled({ timeout: 20000 })
+  await expect(
+    workspace.getByRole('button', { name: /^Accept decision: waiting/i }),
+  ).toHaveAttribute('aria-current', 'step')
   await approve('Accept decision').click()
+  await expect(
+    workspace.locator('.task-flow [aria-current="step"]'),
+  ).toHaveCount(0)
   await workspace.getByRole('button', { name: 'Back to Board' }).click()
   await expect(
     page

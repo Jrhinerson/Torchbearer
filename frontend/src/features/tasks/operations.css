@@ -511,6 +511,20 @@
 .flow-node[data-kind='gate'] {
   border-style: dashed;
 }
+.flow-node[data-current] {
+  border-color: var(--color-info);
+  border-style: solid;
+  background: var(--color-info-surface);
+}
+.flow-current-stage,
+.flow-current-label {
+  color: var(--color-info);
+  font-size: var(--text-meta);
+  font-weight: var(--weight-semibold);
+}
+.flow-current-stage {
+  margin: var(--space-2) 0 0;
+}
 .flow-rework {
   border-bottom: 1px dashed var(--color-border);
   padding-bottom: var(--space-2);
