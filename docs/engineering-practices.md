@@ -38,8 +38,9 @@ assignment. The Workflow map tab has an editable graph for each of the 15 workfl
 Nodes describe requirements before continuing,
 conditional checks, handoff outputs, and human approval points. These are catalogue
 definitions; the task execution engine continues to enforce its existing stage workflow
-independently. Overlapping procedures share a definition, with applicable checks and outputs
-retained in that definition:
+independently. Built-in maps attach skills to the steps where those practices apply
+and include `handoff` across the workflow. Overlapping procedures share a definition
+that retains their applicable checks and outputs.
 
 - **Plan and execute** includes documentation work: identify the audience, review accuracy
   and clarity, verify examples, commands, links, and documentation builds, and use repository review.

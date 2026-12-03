@@ -73,11 +73,12 @@ test('adds and removes skills independently across workflows', async ({
   await page.goto(planMap)
   const workflow = page.getByRole('combobox', { name: 'Workflow', exact: true })
   const section = skillSection(page)
-  await expect(section.getByText('No skills attached.')).toBeVisible()
+  const attached = section.getByRole('list', { name: 'Attached skills' })
+  await expect(attached).toHaveText('handoff')
   await addSkill(page, skillName, 'failing test at a public interface')
   await saveWorkflow(page)
   await workflow.selectOption('spec-driven')
-  await expect(section.getByText('No skills attached.')).toBeVisible()
+  await expect(attached).toHaveText('handoff')
   await addSkill(page, skillName, 'tdd')
   await saveWorkflow(page)
 
@@ -88,7 +89,7 @@ test('adds and removes skills independently across workflows', async ({
     .click()
   await saveWorkflow(page)
   await page.reload()
-  await expect(section.getByText('No skills attached.')).toBeVisible()
+  await expect(attached).toHaveText('handoff')
 
   await workflow.selectOption('spec-driven')
   await expect(section.getByText(skillName, { exact: true })).toBeVisible()
@@ -155,16 +156,24 @@ test('compares conflicting workflow skills before keeping a draft', async ({
     const comparedSkills = other
       .locator('.workflow-comparison')
       .getByRole('list', { name: 'Attached skills' })
-    await expect(comparedSkills.nth(0)).toHaveText('research')
-    await expect(comparedSkills.nth(1)).toHaveText(skillName)
+    await expect(comparedSkills.nth(0).getByRole('listitem')).toHaveText([
+      'handoff',
+      'research',
+    ])
+    await expect(comparedSkills.nth(1).getByRole('listitem')).toHaveText([
+      'handoff',
+      skillName,
+    ])
     await other
       .getByRole('button', { name: 'Keep draft against latest revision' })
       .click()
     await saveWorkflow(other)
     await other.reload()
     await expect(
-      skillSection(other).getByRole('list', { name: 'Attached skills' }),
-    ).toHaveText(skillName)
+      skillSection(other)
+        .getByRole('list', { name: 'Attached skills' })
+        .getByRole('listitem'),
+    ).toHaveText(['handoff', skillName])
   } finally {
     await other.close()
   }
