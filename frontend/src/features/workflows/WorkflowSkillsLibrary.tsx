@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { WorkflowSkill } from './api'
+import { searchWorkflowSkills } from './skills'
 
 export function WorkflowSkillsLibrary({
   skills,
@@ -29,12 +30,7 @@ export function WorkflowSkillsLibrary({
 
   if (!skills) return <p role="status">Loading skills…</p>
 
-  const search = query.trim().toLocaleLowerCase()
-  const visible = skills.filter((skill) =>
-    [skill.name, skill.id, skill.description].some((text) =>
-      text.toLocaleLowerCase().includes(search),
-    ),
-  )
+  const visible = searchWorkflowSkills(skills, query)
 
   return (
     <div className="workflow-skills-library">

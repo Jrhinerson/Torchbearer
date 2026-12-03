@@ -35,7 +35,7 @@ export default function WorkflowsPage() {
   const [query, setQuery] = useState('')
   const [location, setLocation] = useState(workflowLocation)
   const showWorkflowCatalogue = location.tab !== 'skills'
-  const skillsCatalogue = useSkillsCatalogue(location.tab === 'skills')
+  const skillsCatalogue = useSkillsCatalogue(location.tab !== 'assignments')
 
   useEffect(() => {
     const update = () => setLocation(workflowLocation())
@@ -219,6 +219,7 @@ export default function WorkflowsPage() {
             <WorkflowMap
               key={location.workflow}
               workflows={catalogue.workflows}
+              skillsCatalogue={skillsCatalogue}
               workflowKey={
                 catalogue.workflows.some(
                   (item) => item.key === location.workflow,

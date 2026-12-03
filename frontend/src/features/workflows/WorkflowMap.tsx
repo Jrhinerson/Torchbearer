@@ -11,17 +11,21 @@ import { useWorkflowEditor } from './useWorkflowEditor'
 import { WorkflowDecision } from './WorkflowDecision'
 import { WorkflowNodeEditor } from './WorkflowNodeEditor'
 import { WorkflowComparison } from './WorkflowComparison'
+import { WorkflowSkills } from './WorkflowSkills'
 import { arrangeGraph } from './layout'
+import type { useSkillsCatalogue } from './useSkillsCatalogue'
 import './workflow-map.css'
 
 const WorkflowCanvas = lazy(() => import('./WorkflowCanvas'))
 
 export default function WorkflowMap({
   workflows,
+  skillsCatalogue,
   workflowKey,
   onChoose,
 }: {
   workflows: WorkflowDefinition[]
+  skillsCatalogue: ReturnType<typeof useSkillsCatalogue>
   workflowKey: string
   onChoose: (key: string) => void
 }) {
@@ -281,8 +285,15 @@ export default function WorkflowMap({
             you save.
           </p>
           <WorkflowComparison
-            latest={editor.latest.graph}
-            draft={editor.draft.graph}
+            latest={{
+              graph: editor.latest.graph,
+              skillIds: editor.latest.skill_ids,
+            }}
+            draft={{
+              graph: editor.draft.graph,
+              skillIds: editor.draft.skillIds,
+            }}
+            skills={skillsCatalogue.skills}
           />
           <div className="workflow-map-actions">
             <button
@@ -330,6 +341,14 @@ export default function WorkflowMap({
         </div>
       ) : (
         !current && <p role="status">Loading workflow map…</p>
+      )}
+      {current && (
+        <WorkflowSkills
+          catalogue={skillsCatalogue}
+          skillIds={editor.draft?.skillIds ?? current.skill_ids}
+          onChange={editor.draft ? editor.changeSkills : undefined}
+          disabled={editor.busy}
+        />
       )}
       {current && !graph && (
         <div className="surface workflow-map-empty">

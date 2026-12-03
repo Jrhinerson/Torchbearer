@@ -67,6 +67,63 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+.workflow-skills {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  min-width: 0;
+}
+.workflow-skills h2 {
+  font-size: var(--text-body);
+}
+.workflow-attached-skills,
+.workflow-skill-options {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workflow-attached-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.workflow-attached-skills > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  min-width: 0;
+}
+.workflow-skill-picker > div:not([hidden]) {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.workflow-skill-picker .field-label {
+  margin: 0;
+}
+.workflow-skill-options {
+  max-height: 18rem;
+  overflow-y: auto;
+  padding: var(--space-1);
+}
+.workflow-skill-options > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2);
+}
+.workflow-skill-options > li + li {
+  border-top: var(--border-width) solid var(--color-border);
+}
+.workflow-skill-options > li > div {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
 .workflow-entry-label {
   display: grid;
   gap: var(--space-1);
