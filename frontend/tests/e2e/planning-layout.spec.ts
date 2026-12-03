@@ -554,14 +554,12 @@ for (const stage of reviewStages) {
       ).toBeEnabled()
       await expect(composer).toBeInViewport()
       if (width === 1280 && stage.status === 'integrate') {
-        const evidence = workspace.locator('.inspector-evidence')
-        await expect(evidence).not.toHaveAttribute('open', '')
-        await evidence.getByText('Evidence', { exact: true }).click()
-        await expect(evidence.locator('.evidence-list code')).toHaveText(
-          'python -m pytest',
-        )
-        await evidence.getByText('Evidence', { exact: true }).click()
-        await expect(evidence).not.toHaveAttribute('open', '')
+        const inspector = workspace.getByRole('complementary', {
+          name: 'Task details and actions',
+        })
+        await expect(
+          inspector.getByRole('region', { name: 'Validation evidence' }),
+        ).toHaveCount(0)
       }
       if (stage.count >= 2) {
         await expect(thread.locator('.workflow-test-report')).toContainText(

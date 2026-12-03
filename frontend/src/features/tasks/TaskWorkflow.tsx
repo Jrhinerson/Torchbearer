@@ -856,7 +856,7 @@ export function TaskWorkspacePage({
             open={inspectorOpen}
             onToggle={(event) => setInspectorOpen(event.currentTarget.open)}
           >
-            <summary>Evidence &amp; actions</summary>
+            <summary>Task details and actions</summary>
             <DecisionInspector
               task={task}
               history={history}

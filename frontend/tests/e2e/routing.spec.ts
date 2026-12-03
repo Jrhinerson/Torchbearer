@@ -469,7 +469,7 @@ test('prevents approval after the reviewed code changes', async ({ page }) => {
   await expect(approve).toBeDisabled({ timeout: 10000 })
   await expect(
     review
-      .getByRole('complementary', { name: 'Task evidence and actions' })
+      .getByRole('complementary', { name: 'Task details and actions' })
       .getByText(
         /Review is unavailable until the current workspace matches this result/,
       ),

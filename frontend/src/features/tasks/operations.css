@@ -399,14 +399,21 @@
 .decision-inspector p {
   margin: 0;
 }
-.decision-inspector section {
+.decision-inspector section,
+.decision-inspector > .inspector-usage-section {
   border-top: 1px solid var(--color-border);
   padding-top: var(--space-3);
+}
+.task-workspace .inspector-usage-section {
+  margin: 0;
+}
+.inspector-usage-section > summary {
+  font-weight: var(--weight-semibold);
 }
 .inspector-usage {
   display: grid;
   gap: var(--space-1);
-  margin: 0;
+  margin: var(--space-2) 0 0;
   font-size: var(--text-meta);
 }
 .inspector-usage > div {
@@ -423,26 +430,6 @@
 }
 .inspector-title {
   font-weight: var(--weight-semibold);
-}
-.evidence-list {
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: var(--space-3);
-}
-.evidence-list li {
-  display: grid;
-  gap: var(--space-1);
-}
-.evidence-list [data-outcome='pass'] > span {
-  color: var(--color-success);
-}
-.evidence-list [data-outcome='fail'] > span {
-  color: var(--color-error);
-}
-.evidence-list code {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 .flow-nodes {
   display: flex;
@@ -729,14 +716,6 @@
   }
 }
 
-.task-workspace .inspector-evidence {
-  margin: 0;
-}
-.inspector-evidence > summary {
-  align-content: center;
-  font-size: var(--text-body);
-  font-weight: var(--weight-semibold);
-}
 @media (max-width: 520px) {
   .operations-heading h1 {
     flex-basis: 100%;

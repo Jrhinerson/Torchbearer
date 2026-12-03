@@ -118,9 +118,21 @@ for (const frontier of ['claude', 'codex'] as const) {
     await expect(plan).toContainText(
       reportedCost ? 'Estimated cost $0.00' : 'Cost unavailable',
     )
-    const summary = workspace.getByRole('region', {
+    const inspector = workspace.getByRole('complementary', {
+      name: 'Task details and actions',
+    })
+    const summary = inspector.getByRole('group', {
       name: 'Task usage and cost',
     })
+    await expect(
+      inspector.locator(':scope > :last-child'),
+    ).toHaveAccessibleName('Task usage and cost')
+    await expect(summary).toHaveJSProperty('open', false)
+    await expect(
+      summary.getByText('Estimated cost', { exact: true }),
+    ).toBeHidden()
+    await summary.getByText('Usage & cost', { exact: true }).press('Enter')
+    await expect(summary).toHaveJSProperty('open', true)
     const value = (label: string) =>
       summary.getByText(label, { exact: true }).locator('..').locator('dd')
     await expect(value('Estimated cost')).toHaveText(
@@ -135,6 +147,7 @@ for (const frontier of ['claude', 'codex'] as const) {
     await expect(integrate).toContainText('90 input tokens', { timeout: 20000 })
     await expect(integrate).toContainText('10 output tokens')
     await expect(integrate).toContainText('Cost unavailable')
+    await expect(summary).toHaveJSProperty('open', true)
     await expect(value('Input tokens')).toHaveText('240')
     await expect(value('Cache read tokens')).toHaveText('60')
     await expect(value('Estimated cost')).toHaveText(
@@ -222,7 +235,16 @@ test('uses a selected discovery workflow through decision acceptance', async ({
   await flow.getByText('Workflow', { exact: true }).click()
   await expect(investigationEmblem).toBeVisible()
   await flow.getByText('Workflow', { exact: true }).click()
-  await workspace.getByText('Evidence & actions', { exact: true }).click()
+  await workspace.getByText('Task details and actions', { exact: true }).click()
+  const inspector = workspace.getByRole('complementary', {
+    name: 'Task details and actions',
+  })
+  await expect(
+    inspector.getByRole('region', { name: 'Procedure evidence' }),
+  ).toHaveCount(0)
+  await expect(
+    inspector.getByRole('group', { name: 'Task usage and cost' }),
+  ).toHaveJSProperty('open', false)
   await expect(
     workspace.getByRole('region', { name: 'Decision artifact' }),
   ).toContainText('Local queue')
@@ -289,7 +311,7 @@ test('preserves selected evidence and drafts across workspace tabs and failed re
     }),
   ).toBeEnabled({ timeout: 20000 })
   await expect(
-    workspace.getByRole('complementary', { name: 'Task evidence and actions' }),
+    workspace.getByRole('complementary', { name: 'Task details and actions' }),
   ).toContainText('Decision required')
   await workspace.getByRole('tab', { name: 'Workspace', exact: true }).click()
   await workspace
@@ -483,7 +505,7 @@ test('retries a failed attempt from the shared composer and preserves the source
     })
     .click({ timeout: 20000 })
   const inspector = workspace.getByRole('complementary', {
-    name: 'Task evidence and actions',
+    name: 'Task details and actions',
   })
   await expect(
     inspector.getByRole('region', { name: 'Execution blocker' }),
