@@ -34,11 +34,10 @@ class WorkflowListView(LocalView):
 
 class WorkflowSkillListView(LocalView):
     def get(self, request):
-        skills = sorted(CATALOG.items(), key=lambda item: item[1].name.casefold())
         return Response(
             [
-                {"id": skill_id, "name": skill.name, "description": skill.description}
-                for skill_id, skill in skills
+                {"id": name, "name": name, "description": skill.description}
+                for name, skill in sorted(CATALOG.items())
             ]
         )
 

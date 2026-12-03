@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import type { WorkflowGraphDetail } from '../../src/features/workflows/api'
 
 const planMap = '/workflows?tab=map&workflow=plan-execute'
-const skillName = 'Test-driven development'
+const skillName = 'tdd'
 const workflows = ['plan-execute', 'spec-driven']
 const originalSkills = new Map<string, string[]>()
 
@@ -144,7 +144,7 @@ test('compares conflicting workflow skills before keeping a draft', async ({
   try {
     await page.goto(planMap)
     await other.goto(planMap)
-    await addSkill(page, 'Research')
+    await addSkill(page, 'research')
     await addSkill(other, skillName)
     await saveWorkflow(page)
     await other
@@ -155,7 +155,7 @@ test('compares conflicting workflow skills before keeping a draft', async ({
     const comparedSkills = other
       .locator('.workflow-comparison')
       .getByRole('list', { name: 'Attached skills' })
-    await expect(comparedSkills.nth(0)).toHaveText('Research')
+    await expect(comparedSkills.nth(0)).toHaveText('research')
     await expect(comparedSkills.nth(1)).toHaveText(skillName)
     await other
       .getByRole('button', { name: 'Keep draft against latest revision' })

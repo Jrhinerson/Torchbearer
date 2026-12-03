@@ -288,14 +288,14 @@ test('edits skills on individual steps and shows them in the diagram', async ({
   const search = stepSkills.getByRole('searchbox', {
     name: 'Search available skills',
   })
-  for (const skill of ['Code review', 'Research', 'Test-driven development']) {
+  for (const skill of ['code-review', 'research', 'tdd']) {
     await search.fill(skill)
     await stepSkills
       .getByRole('button', { name: `Add ${skill}`, exact: true })
       .click()
   }
-  await expect(diagramSkills).toContainText('Code review')
-  await expect(diagramSkills).toContainText('Research')
+  await expect(diagramSkills).toContainText('code-review')
+  await expect(diagramSkills).toContainText('research')
   await expect(diagramSkills).toContainText('+1 more')
 
   await scope.click()
@@ -303,12 +303,12 @@ test('edits skills on individual steps and shows them in the diagram', async ({
   await stepSkills
     .getByRole('button', { name: 'Add skill', exact: true })
     .click()
-  await search.fill('Research')
+  await search.fill('research')
   await stepSkills
-    .getByRole('button', { name: 'Add Research', exact: true })
+    .getByRole('button', { name: 'Add research', exact: true })
     .click()
   await expect(scope.getByRole('list', { name: 'Step skills' })).toHaveText(
-    'Research',
+    'research',
   )
   await save.click()
   await expect(page.getByText('Workflow saved.', { exact: true })).toBeVisible()
@@ -319,20 +319,20 @@ test('edits skills on individual steps and shows them in the diagram', async ({
   const inspector = page.getByRole('complementary', { name: '03 Validate' })
   await expect(
     inspector.getByRole('list', { name: 'Step skills' }).getByRole('listitem'),
-  ).toHaveText(['Code review', 'Research', 'Test-driven development'])
+  ).toHaveText(['code-review', 'research', 'tdd'])
   await page.getByRole('button', { name: 'Edit workflow', exact: true }).click()
   await stepSkills
-    .getByRole('button', { name: 'Remove Research', exact: true })
+    .getByRole('button', { name: 'Remove research', exact: true })
     .click()
-  await expect(diagramSkills).toContainText('Test-driven development')
-  await expect(diagramSkills).not.toContainText('Research')
+  await expect(diagramSkills).toContainText('tdd')
+  await expect(diagramSkills).not.toContainText('research')
   await save.click()
   await expect(page.getByText('Workflow saved.', { exact: true })).toBeVisible()
   await page.reload()
-  await expect(diagramSkills).toContainText('Test-driven development')
-  await expect(diagramSkills).not.toContainText('Research')
+  await expect(diagramSkills).toContainText('tdd')
+  await expect(diagramSkills).not.toContainText('research')
   await expect(scope.getByRole('list', { name: 'Step skills' })).toHaveText(
-    'Research',
+    'research',
   )
   await page.getByRole('button', { name: 'Ordered steps', exact: true }).click()
   await expect(
@@ -340,7 +340,7 @@ test('edits skills on individual steps and shows them in the diagram', async ({
       .getByRole('list', { name: 'Workflow steps' })
       .getByRole('list', { name: 'Step skills' })
       .nth(1),
-  ).toContainText('Test-driven development')
+  ).toContainText('tdd')
 })
 
 test('retains the draft after a failed save and retries successfully', async ({
