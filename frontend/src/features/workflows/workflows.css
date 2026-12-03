@@ -3,7 +3,6 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
   width: 100%;
-  max-width: 80rem;
   min-width: 0;
   overflow-wrap: anywhere;
   container-type: inline-size;
@@ -49,7 +48,7 @@
 }
 .work-types-list {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
   gap: var(--space-3);
   padding: 0;
   margin: 0;
@@ -108,16 +107,6 @@
 }
 .work-type-assignment .feedback {
   margin-top: var(--space-3);
-}
-@container (min-width: 56rem) {
-  .work-types-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@container (min-width: 72rem) {
-  .work-types-list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 @media (max-width: 30rem) {
   .work-type-card {

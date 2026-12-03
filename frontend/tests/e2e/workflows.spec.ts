@@ -116,7 +116,7 @@ test('recovers from catalogue load errors', async ({ page }) => {
   await expect(page.getByRole('article')).toHaveCount(19)
 })
 
-test('uses up to three columns and stays readable at narrow widths', async ({
+test('fills the content width and stays readable at narrow widths', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1600, height: 1000 })
@@ -132,6 +132,18 @@ test('uses up to three columns and stays readable at narrow widths', async ({
   expect(secondWide.x).toBeGreaterThanOrEqual(firstWide.x + firstWide.width)
   expect(thirdWide.x).toBeGreaterThanOrEqual(secondWide.x + secondWide.width)
   expect(fourthWide.y).toBeGreaterThanOrEqual(firstWide.y + firstWide.height)
+  await page.setViewportSize({ width: 1920, height: 1000 })
+  await expect
+    .poll(() =>
+      page.locator('main').evaluate((main) => {
+        const right =
+          main.getBoundingClientRect().right -
+          parseFloat(getComputedStyle(main).paddingRight)
+        const fourthCard = main.querySelectorAll('article')[3]
+        return Math.abs(fourthCard.getBoundingClientRect().right - right)
+      }),
+    )
+    .toBeLessThan(1)
   await page.setViewportSize({ width: 1280, height: 900 })
   const firstMedium = (await cards.nth(0).boundingBox())!
   const secondMedium = (await cards.nth(1).boundingBox())!

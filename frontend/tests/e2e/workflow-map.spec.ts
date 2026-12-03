@@ -539,6 +539,17 @@ test('keeps desktop and narrow layouts usable in both themes and at text zoom', 
   await page.setViewportSize({ width: 1600, height: 1000 })
   await page.goto('/workflows?tab=map&workflow=plan-execute')
   await expect(page.locator('.react-flow__node')).toHaveCount(4)
+  await expect
+    .poll(() =>
+      page.locator('.workflow-canvas').evaluate((canvas) => {
+        const main = canvas.closest('main')!
+        const contentRight =
+          main.getBoundingClientRect().right -
+          parseFloat(getComputedStyle(main).paddingRight)
+        return Math.abs(canvas.getBoundingClientRect().right - contentRight)
+      }),
+    )
+    .toBeLessThan(1)
   await page.screenshot({
     path: testInfo.outputPath('workflow-map-desktop.png'),
     fullPage: true,
