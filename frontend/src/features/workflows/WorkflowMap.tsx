@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { getWorkflowGraph } from './api'
 import type {
   WorkflowDefinition,
@@ -11,6 +11,8 @@ import { useWorkflowEditor } from './useWorkflowEditor'
 import { WorkflowDecision } from './WorkflowDecision'
 import { WorkflowNodeEditor } from './WorkflowNodeEditor'
 import { WorkflowComparison } from './WorkflowComparison'
+import { WorkflowSkills } from './WorkflowSkills'
+import type { SkillsCatalogue } from './WorkflowSkills'
 import { arrangeGraph } from './layout'
 import './workflow-map.css'
 
@@ -18,10 +20,12 @@ const WorkflowCanvas = lazy(() => import('./WorkflowCanvas'))
 
 export default function WorkflowMap({
   workflows,
+  skillsCatalogue,
   workflowKey,
   onChoose,
 }: {
   workflows: WorkflowDefinition[]
+  skillsCatalogue: SkillsCatalogue
   workflowKey: string
   onChoose: (key: string) => void
 }) {
@@ -40,6 +44,11 @@ export default function WorkflowMap({
   const wasEditing = useRef(false)
   const returnFocus = useRef<string | null>(null)
   const workflow = workflows.find((item) => item.key === workflowKey)
+  const skillNames = useMemo(
+    () =>
+      new Map(skillsCatalogue.skills?.map((skill) => [skill.id, skill.name])),
+    [skillsCatalogue.skills],
+  )
 
   useEffect(() => {
     const controller = new AbortController()
@@ -281,8 +290,15 @@ export default function WorkflowMap({
             you save.
           </p>
           <WorkflowComparison
-            latest={editor.latest.graph}
-            draft={editor.draft.graph}
+            latest={{
+              graph: editor.latest.graph,
+              skillIds: editor.latest.skill_ids,
+            }}
+            draft={{
+              graph: editor.draft.graph,
+              skillIds: editor.draft.skillIds,
+            }}
+            skillNames={skillNames}
           />
           <div className="workflow-map-actions">
             <button
@@ -330,6 +346,14 @@ export default function WorkflowMap({
         </div>
       ) : (
         !current && <p role="status">Loading workflow map…</p>
+      )}
+      {current && (
+        <WorkflowSkills
+          catalogue={skillsCatalogue}
+          skillIds={editor.draft?.skillIds ?? current.skill_ids}
+          onChange={editor.draft ? editor.changeSkills : undefined}
+          disabled={editor.busy}
+        />
       )}
       {current && !graph && (
         <div className="surface workflow-map-empty">
@@ -419,6 +443,7 @@ export default function WorkflowMap({
                   <WorkflowCanvas
                     key={`${workflowKey}-${canvasVersion}`}
                     graph={graph}
+                    skillNames={skillNames}
                     selected={selected}
                     onSelect={select}
                     editing={Boolean(editor.draft) && !editor.busy}
@@ -447,6 +472,7 @@ export default function WorkflowMap({
                       <NodeRequirements
                         node={item}
                         graph={graph}
+                        skillNames={skillNames}
                         nested
                         onSelect={(id) => {
                           setView('graph')
@@ -498,6 +524,7 @@ export default function WorkflowMap({
                     key={node.id}
                     node={node}
                     graph={graph}
+                    skillsCatalogue={skillsCatalogue}
                     disabled={editor.busy}
                     onChange={editor.change}
                     onRemove={() => setRemoving(node)}
@@ -506,6 +533,7 @@ export default function WorkflowMap({
                   <NodeRequirements
                     node={node}
                     graph={graph}
+                    skillNames={skillNames}
                     onSelect={inspect}
                   />
                 )}

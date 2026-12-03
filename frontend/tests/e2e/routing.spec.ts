@@ -45,7 +45,6 @@ async function start(page: Page, card: Locator, title: string) {
     .click()
   await card.getByRole('button', { name: /View run|Review step/ }).click()
   const workspace = page.getByRole('region', { name: title, exact: true })
-  await workspace.getByRole('tab', { name: 'Workspace', exact: true }).click()
   return workspace
 }
 
@@ -55,7 +54,7 @@ async function advance(review: Locator, name: string) {
   await button.click()
 }
 
-test('defaults to Frontier and Codex and edits only the chosen backlog task', async ({
+test('defaults to Frontier and Codex and edits only the chosen Backlog task', async ({
   page,
 }) => {
   await page.goto('/')
@@ -82,29 +81,71 @@ test('defaults to Frontier and Codex and edits only the chosen backlog task', as
   await expect(
     card.getByRole('button', { name: 'Add repository', exact: true }),
   ).toHaveCount(0)
+  const draftTitle = 'Keep this new task draft'
+  await page.getByRole('button', { name: 'New Task', exact: true }).click()
+  await composer.getByLabel('Title').fill(draftTitle)
+  await composer.getByRole('button', { name: 'Cancel', exact: true }).click()
   await card.getByRole('button', { name: `Open ${title}`, exact: true }).click()
-  const settings = page.getByRole('dialog', { name: title, exact: true })
-  await settings
+  const editor = page.getByRole('dialog', { name: 'Edit task', exact: true })
+  const revisedTitle = `Updated ${title}`
+  const revisedDescription =
+    'Save these details along with routing and checkout.'
+  await expect(editor.getByLabel('Title')).toHaveValue(title)
+  await expect(
+    editor.getByRole('button', { name: 'Save changes' }),
+  ).toBeDisabled()
+  await editor.getByLabel('Title').fill(revisedTitle)
+  await editor.getByLabel('Description').fill(revisedDescription)
+  await editor.getByLabel('Checkout').selectOption('local')
+  await editor.getByLabel('Work type').selectOption('bug')
+  await editor
     .getByLabel('Approach', { exact: true })
     .selectOption('local_only')
-  await expect(settings.getByLabel('Frontier agent')).toHaveCount(0)
-  await settings.getByRole('button', { name: 'Save routing' }).click()
-  await expect(
-    settings.getByRole('button', { name: 'Save routing' }),
-  ).toBeDisabled()
-  await settings.getByRole('button', { name: 'Close task settings' }).click()
-  await expect(
-    card.getByRole('button', { name: `Open ${title}`, exact: true }),
-  ).toBeFocused()
+  await expect(editor.getByLabel('Frontier agent')).toHaveCount(0)
+  await editor.getByRole('button', { name: 'Save changes' }).click()
+  const updatedCard = page.getByRole('article', {
+    name: revisedTitle,
+    exact: true,
+  })
+  const edit = updatedCard.getByRole('button', { name: `Open ${revisedTitle}` })
+  await expect(edit).toBeFocused()
+  await expect(editor).toHaveCount(0)
+  await expect(card).toHaveCount(0)
+  await page.getByRole('button', { name: 'New Task', exact: true }).click()
+  await expect(composer.getByLabel('Title')).toHaveValue(draftTitle)
+  await composer.getByRole('button', { name: 'Cancel', exact: true }).click()
   await page.reload()
-  await card
-    .getByRole('button', { name: `Expand ${title}`, exact: true })
+  await updatedCard
+    .getByRole('button', { name: `Expand ${revisedTitle}`, exact: true })
     .click()
   await page
     .getByRole('article', { name: otherTitle, exact: true })
     .getByRole('button', { name: `Expand ${otherTitle}`, exact: true })
     .click()
-  await expect(card).toContainText('Local Only')
+  await expect(updatedCard).toContainText('Local Only')
+  await expect(updatedCard).toContainText(revisedDescription)
+  await edit.click()
+  await expect(editor.getByLabel('Checkout')).toHaveValue('local')
+  await expect(editor.getByLabel('Work type')).toHaveValue('bug')
+  await expect(editor.getByLabel('Description')).toHaveValue(revisedDescription)
+  await editor.getByRole('button', { name: 'Use project defaults' }).click()
+  await expect(editor.getByLabel('Approach')).toHaveValue('frontier')
+  await expect(editor.getByLabel('Work type')).toHaveValue('maintenance')
+  await editor.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await edit.click()
+  await expect(editor.getByLabel('Work type')).toHaveValue('bug')
+  await editor
+    .getByRole('checkbox', { name: 'Refresh workflow on save' })
+    .check()
+  const refresh = page.waitForRequest(
+    (request) =>
+      request.method() === 'PATCH' && request.url().includes('/api/v1/tasks/'),
+  )
+  await editor.getByRole('button', { name: 'Save changes' }).click()
+  expect((await refresh).postDataJSON()).toMatchObject({
+    refresh_workflow: true,
+  })
+  await expect(editor).toHaveCount(0)
   await expect(
     page.getByRole('article', { name: otherTitle, exact: true }),
   ).toContainText('Frontier - Claude Code')
@@ -120,27 +161,25 @@ test('retains routing drafts and reports failed saves', async ({ page }) => {
       : route.continue(),
   )
   await card.getByRole('button', { name: `Open ${title}`, exact: true }).click()
-  const settings = page.getByRole('dialog', { name: title, exact: true })
-  await settings
+  const editor = page.getByRole('dialog', { name: 'Edit task', exact: true })
+  await editor
     .getByLabel('Approach', { exact: true })
     .selectOption('local_only')
-  await settings.getByRole('button', { name: 'Save routing' }).click()
-  await expect(settings.getByRole('alert')).toContainText('Routing save failed')
-  await expect(settings.getByLabel('Approach', { exact: true })).toHaveValue(
+  await editor.getByRole('button', { name: 'Save changes' }).click()
+  await expect(editor.getByRole('alert')).toContainText('Routing save failed')
+  await expect(editor.getByLabel('Approach', { exact: true })).toHaveValue(
     'local_only',
   )
   await page.unroute('**/api/v1/tasks/*/')
-  await settings.getByRole('button', { name: 'Save routing' }).click()
-  await expect(
-    settings.getByRole('button', { name: 'Save routing' }),
-  ).toBeDisabled()
+  await editor.getByRole('button', { name: 'Save changes' }).click()
+  await expect(editor).toHaveCount(0)
 })
 
-test('chooses a missing repository in settings while keeping card controls compact', async ({
+test('chooses a Git project in the shared editor and updates the scoped board', async ({
   page,
 }) => {
   await page.goto('/')
-  const title = `Repository settings ${Date.now()}`
+  const title = `Choose a task project ${Date.now()}`
   await page.getByRole('button', { name: 'New Task', exact: true }).click()
   const composer = page.getByRole('dialog', { name: 'New task', exact: true })
   await composer.getByLabel('Title', { exact: false }).fill(title)
@@ -158,16 +197,22 @@ test('chooses a missing repository in settings while keeping card controls compa
     card.getByRole('button', { name: 'Start planning', exact: true }),
   ).toBeDisabled()
   await card.getByRole('button', { name: `Open ${title}`, exact: true }).click()
-  const settings = page.getByRole('dialog', { name: title, exact: true })
-  const repository = settings.getByRole('combobox', {
-    name: 'Repository',
-    exact: true,
-  })
-  const id = await repository.locator('option').nth(1).getAttribute('value')
-  await repository.selectOption(id!)
-  await expect(repository).toHaveValue(id!)
-  await page.keyboard.press('Escape')
-  await expect(settings).toHaveCount(0)
+  const editor = page.getByRole('dialog', { name: 'Edit task', exact: true })
+  const project = editor.getByRole('button', { name: /^Project optional/ })
+  await project.click()
+  await editor
+    .getByRole('button', { name: 'Select Browser fixture repository' })
+    .click()
+  await editor.getByLabel('Base branch').selectOption('browser-base')
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PATCH' &&
+      response.url().includes('/api/v1/tasks/'),
+  )
+  const save = editor.getByRole('button', { name: 'Save changes' })
+  await save.click()
+  const { project: savedProject } = await (await saved).json()
+  await expect(editor).toHaveCount(0)
   await expect(
     card.getByRole('button', { name: `Open ${title}`, exact: true }),
   ).toBeFocused()
@@ -177,6 +222,57 @@ test('chooses a missing repository in settings while keeping card controls compa
   await page.reload()
   await expect(card).toContainText('Browser fixture repository')
   await expect(card.getByRole('combobox')).toHaveCount(0)
+
+  await page.goto(`/?project=${savedProject.id}`)
+  await card.getByRole('button', { name: `Open ${title}`, exact: true }).click()
+  await expect(editor.getByLabel('Base branch')).toHaveValue('browser-base')
+  await project.click()
+  await editor.getByRole('button', { name: /^No project/ }).click()
+  await save.click()
+  await expect(editor).toHaveCount(0)
+  await expect(card).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'New Task', exact: true }),
+  ).toBeFocused()
+  await page.goto('/')
+  await expect(card).toContainText('No project')
+})
+
+test('keeps unsaved edits visible when the Backlog task changes elsewhere', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const title = `Concurrent edit ${Date.now()}`
+  const card = await backlog(page, title)
+  const trigger = card.getByRole('button', {
+    name: `Open ${title}`,
+    exact: true,
+  })
+  const id = await trigger.getAttribute('data-task-id')
+  const endpoint = `/api/v1/tasks/${id}/`
+  const { csrfToken } = await (await page.request.get('/api/v1/csrf/')).json()
+  const { revision } = await (await page.request.get(endpoint)).json()
+  await trigger.click()
+  const editor = page.getByRole('dialog', { name: 'Edit task', exact: true })
+  await editor.getByLabel('Description').fill('My unsaved edit')
+  const concurrent = await page.request.patch(endpoint, {
+    headers: { 'X-CSRFToken': csrfToken },
+    data: { revision, description: 'Saved elsewhere' },
+  })
+  expect(concurrent.ok()).toBe(true)
+  const save = editor.getByRole('button', { name: 'Save changes' })
+  await save.click()
+  await expect(editor.getByRole('alert')).toContainText('The task changed.')
+  await expect(editor.getByLabel('Description')).toHaveValue('My unsaved edit')
+  await expect(save).toBeDisabled()
+  await editor.getByRole('button', { name: 'Discard edits and reload' }).click()
+  await expect(editor.getByLabel('Description')).toHaveValue('Saved elsewhere')
+  await editor.getByLabel('Description').fill('Reviewed and updated')
+  await save.click()
+  await expect(editor).toHaveCount(0)
+  expect(await (await page.request.get(endpoint)).json()).toMatchObject({
+    description: 'Reviewed and updated',
+  })
 })
 
 for (const policy of [
@@ -272,7 +368,6 @@ for (const policy of [
       .click()
     await expect(card).toContainText('Approved')
     await card.getByRole('button', { name: 'View history' }).click()
-    await review.getByRole('tab', { name: 'Workspace', exact: true }).click()
     await expect(review.locator('.workflow-run')).toHaveCount(
       policy.mode === 'hybrid' ? 4 : 3,
     )
@@ -293,7 +388,6 @@ test('refines a Backlog task through questions and carries the answers into Plan
     .click()
   await card.getByRole('button', { name: 'Refine task', exact: true }).click()
   const review = page.getByRole('region', { name: title, exact: true })
-  await review.getByRole('tab', { name: 'Workspace', exact: true }).click()
   await expect(
     review
       .locator('.planning-conversation')
@@ -369,7 +463,6 @@ test('requires one routing choice before continuing an existing started task', a
   )
   await review.getByRole('button', { name: 'Save routing' }).click()
   await expect(review.getByLabel('Approach')).toHaveCount(0)
-  await review.getByRole('tab', { name: 'Workspace', exact: true }).click()
   await advance(review, 'Retry reply')
   await expect(
     review
@@ -469,7 +562,7 @@ test('prevents approval after the reviewed code changes', async ({ page }) => {
   await expect(approve).toBeDisabled({ timeout: 10000 })
   await expect(
     review
-      .getByRole('complementary', { name: 'Task evidence and actions' })
+      .getByRole('complementary', { name: 'Task details and actions' })
       .getByText(
         /Review is unavailable until the current workspace matches this result/,
       ),
@@ -572,7 +665,6 @@ test('revises working stages in the conversation and requests changes from final
   await review.getByRole('button', { name: 'Back to Board' }).click()
   await page.reload()
   await card.getByRole('button', { name: `Open ${title}`, exact: true }).click()
-  await review.getByRole('tab', { name: 'Workspace', exact: true }).click()
   await expect(review.locator('.workflow-run')).toHaveCount(6)
   await expect(
     review.getByRole('list', { name: 'Task conversation' }),
@@ -682,7 +774,6 @@ for (const width of [1280, 390]) {
       .getByRole('button', { name: `Open ${title}`, exact: true })
       .click()
     review = page.getByRole('region', { name: title, exact: true })
-    await review.getByRole('tab', { name: 'Workspace', exact: true }).click()
     await expect(thread().locator('.planning-message-user')).toHaveCount(2)
     await expect(thread()).toContainText(firstMessage)
     await message().fill('Also offer a clear filter button.')

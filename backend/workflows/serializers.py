@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from tasks.practices import CATALOG
 
 from .graph import GraphValidationError, graph_projection, validate_graph
 from .models import WorkflowDefinition, WorkType
@@ -38,18 +39,27 @@ class WorkflowGraphSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = WorkflowDefinition
-        fields = ["key", "name", "description", "graph", "revision", "updated_at"]
+        fields = ["key", "name", "description", "graph", "skill_ids", "revision", "updated_at"]
 
 
 class WorkflowGraphUpdateSerializer(serializers.Serializer):
     graph = serializers.JSONField()
     revision = serializers.IntegerField(min_value=0, max_value=2147483646)
+    skill_ids = serializers.ListField(
+        child=serializers.ChoiceField(choices=tuple(CATALOG)),
+        max_length=len(CATALOG),
+        required=False,
+    )
 
     def to_internal_value(self, data):
         if isinstance(data, dict):
             if set(data) - self.fields.keys():
                 raise serializers.ValidationError(
-                    {"non_field_errors": ["Only the graph and its revision can be changed."]}
+                    {
+                        "non_field_errors": [
+                            "Provide only the graph, revision, and optional skill IDs."
+                        ]
+                    }
                 )
             if "revision" in data and type(data["revision"]) is not int:
                 raise serializers.ValidationError({"revision": ["Use an integer revision."]})
@@ -60,6 +70,11 @@ class WorkflowGraphUpdateSerializer(serializers.Serializer):
             return validate_graph(value)
         except GraphValidationError as error:
             raise serializers.ValidationError(error.errors) from error
+
+    def validate_skill_ids(self, value):
+        if len(set(value)) != len(value):
+            raise serializers.ValidationError("Choose each skill only once.")
+        return sorted(value)
 
 
 class WorkTypeSerializer(serializers.ModelSerializer):

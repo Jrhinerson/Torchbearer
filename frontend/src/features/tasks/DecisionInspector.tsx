@@ -40,9 +40,6 @@ export function DecisionInspector({
   onAction: (action: TaskFlowData['actions'][number]) => void
   actionsCurrent: boolean
 }) {
-  const evidence = run?.result.tests?.length
-    ? run.result.tests
-    : (run?.input_context?.artifacts?.implementation?.result.tests ?? [])
   const next = task.operations?.next_agent
   const usage = history.usage_summary
   const decision =
@@ -65,10 +62,7 @@ export function DecisionInspector({
     .sort((a, b) => b.time.localeCompare(a.time) || b.id.localeCompare(a.id))
     .slice(0, 5)
   return (
-    <aside
-      className="decision-inspector"
-      aria-label="Task evidence and actions"
-    >
+    <aside className="decision-inspector" aria-label="Task details and actions">
       <h3>
         {historical
           ? 'Historical attempt'
@@ -200,60 +194,6 @@ export function DecisionInspector({
           </button>
         </>
       )}
-      {usage && usage.attempts > 0 && <TaskUsageDetails summary={usage} />}
-      <section aria-label="Validation evidence">
-        <details className="inspector-evidence">
-          <summary>Evidence</summary>
-          {evidence.length ? (
-            <ul className="evidence-list">
-              {evidence.map((check, index) => (
-                <li key={index} data-outcome={check.outcome}>
-                  <span>
-                    {check.outcome === 'pass'
-                      ? '✓'
-                      : check.outcome === 'fail'
-                        ? '×'
-                        : '○'}{' '}
-                    {check.outcome.replaceAll('_', ' ')}
-                  </span>
-                  <code>{check.command}</code>
-                  <details>
-                    <summary>Command report</summary>
-                    <p>{check.details}</p>
-                  </details>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="workflow-hint">
-              No validation commands reported for this attempt.
-            </p>
-          )}
-          {run && (
-            <p className="workflow-hint">
-              Source: attempt {run.sequence} · {agentLabel(run.agent, routing)}
-            </p>
-          )}
-        </details>
-      </section>
-      {run?.result.workflow_steps && (
-        <section aria-label="Procedure evidence">
-          <h4>Procedure evidence</h4>
-          <ul className="evidence-list">
-            {run.result.workflow_steps.map((step) => (
-              <li key={step.step_id}>
-                <strong>
-                  {task.workflow_snapshot.steps.find(
-                    (entry) => entry.id === step.step_id,
-                  )?.label ?? step.step_id}
-                </strong>
-                <span>{step.outcome.replaceAll('_', ' ')}</span>
-                <p>{step.summary}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
       {decision && (
         <section aria-label="Decision artifact">
           <h4>Decision artifact</h4>
@@ -303,6 +243,7 @@ export function DecisionInspector({
           ))}
         </ol>
       </section>
+      {usage && usage.attempts > 0 && <TaskUsageDetails summary={usage} />}
     </aside>
   )
 }
@@ -317,8 +258,11 @@ function TaskUsageDetails({ summary }: { summary: TaskUsageSummary }) {
   ] as const
   const cost = metrics.estimated_cost_usd
   return (
-    <section aria-label="Task usage and cost">
-      <h4>Usage &amp; cost</h4>
+    <details
+      className="inspector-usage-section"
+      aria-label="Task usage and cost"
+    >
+      <summary>Usage &amp; cost</summary>
       <dl className="inspector-usage">
         {summary.duration_ms != null && (
           <div>
@@ -347,6 +291,6 @@ function TaskUsageDetails({ summary }: { summary: TaskUsageSummary }) {
           </dd>
         </div>
       </dl>
-    </section>
+    </details>
   )
 }

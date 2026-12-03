@@ -128,6 +128,7 @@ export function WorkflowConversation({
     Stage | SupportStage
   const agent = task.stage_agents[target]
   const name = agent ? agentLabel(agent, routing) : 'Agent'
+  const workspaceBranch = task.branch || task.base_branch
   const openingMessage = [
     task.title,
     task.description !== task.title ? task.description : '',
@@ -381,7 +382,7 @@ export function WorkflowConversation({
                       (refining
                         ? 'Review the settled decisions before starting Plan.'
                         : finalReview
-                          ? 'Review the results and code changes before giving final approval.'
+                          ? 'Review the delivered result before giving final approval.'
                           : 'Approve this result when you are ready to move forward.')}
                   </p>
                 </div>
@@ -395,6 +396,21 @@ export function WorkflowConversation({
                 </button>
               </div>
             )}
+            <p className="planning-workspace-context">
+              <span>
+                {task.workspace_mode === 'local'
+                  ? 'Local checkout'
+                  : 'Worktree'}
+              </span>
+              {workspaceBranch && (
+                <span
+                  className="planning-workspace-branch"
+                  title={workspaceBranch}
+                >
+                  {workspaceBranch}
+                </span>
+              )}
+            </p>
             <form
               className="planning-composer"
               onSubmit={(event) => {
@@ -498,35 +514,31 @@ export function WorkflowConversation({
                       </option>
                     </select>
                   )}
-                  <span
-                    className="planning-agent"
-                    title={
-                      'Messages go to ' +
-                      name +
-                      ' in ' +
-                      taskStageLabel(task, target)
-                    }
-                  >
-                    {agent && <AgentLogo agent={agent} />}
-                    {name}
-                  </span>
+                  {retryable && !active && (
+                    <button
+                      className="button button-quiet planning-retry"
+                      type="button"
+                      disabled={busy || !task.routing_mode || !run}
+                      onClick={onRetry}
+                    >
+                      {refining
+                        ? 'Refine again'
+                        : retrospective
+                          ? 'Run retrospective again'
+                          : planning
+                            ? 'Retry reply'
+                            : 'Retry step'}
+                    </button>
+                  )}
                 </div>
-                {retryable && !active && (
-                  <button
-                    className="button button-quiet planning-retry"
-                    type="button"
-                    disabled={busy || !task.routing_mode || !run}
-                    onClick={onRetry}
-                  >
-                    {refining
-                      ? 'Refine again'
-                      : retrospective
-                        ? 'Run retrospective again'
-                        : planning
-                          ? 'Retry reply'
-                          : 'Retry step'}
-                  </button>
-                )}
+                <ChatSettings
+                  key={target}
+                  task={task}
+                  stage={target}
+                  routing={routing}
+                  disabled={busy || active}
+                  onSave={onSettings}
+                />
                 {active ? (
                   <button
                     className="button button-secondary button-icon planning-send planning-stop"
@@ -557,14 +569,6 @@ export function WorkflowConversation({
                   </button>
                 )}
               </div>
-              <ChatSettings
-                key={target}
-                task={task}
-                stage={target}
-                routing={routing}
-                disabled={busy || active}
-                onSave={onSettings}
-              />
             </form>
             <p id="workflow-message-help" className="planning-composer-hint">
               {unavailable

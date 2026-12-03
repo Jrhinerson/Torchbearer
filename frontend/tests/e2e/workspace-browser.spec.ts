@@ -109,6 +109,15 @@ test('browses and annotates a dev server from the workspace page', async ({
     await page.mouse.down()
     await page.mouse.move(edge.x - 100, edge.y + 50, { steps: 5 })
     await page.mouse.up()
+    await expect(
+      workspace.locator('.planning-workspace-context'),
+    ).toBeInViewport()
+    await expect(
+      workspace.getByRole('button', { name: /^Model and thinking:/ }),
+    ).toBeInViewport()
+    await expect(
+      workspace.getByRole('button', { name: 'Send message', exact: true }),
+    ).toBeInViewport()
     await expect
       .poll(async () => Number(await viewport.getAttribute('width')))
       .toBeGreaterThan(initialWidth)

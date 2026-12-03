@@ -160,6 +160,7 @@ def test_graph_upgrade_and_rollback_preserve_assignments(client):
             assert response.status_code == 200
             detail = response.json()
             assert detail["revision"] == 1 and detail["updated_at"]
+            assert detail["skill_ids"] == []
             graph = validate_graph(detail["graph"])
             assert graph["entry_node_id"] == entry
             outgoing = {edge["source"] for edge in graph["edges"]}

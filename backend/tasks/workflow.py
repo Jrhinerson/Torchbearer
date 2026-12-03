@@ -13,10 +13,10 @@ from workflows.profiles import snapshot_for, workflow_snapshot
 from .adapters import RunnerFailure, validate_result
 from .chat_settings import settings_snapshot, validate_chat_settings
 from .cli import resolve_command
-from .git import branch_commit
+from .git import branch_commit, repository_path
 from .models import AgentRun, Decision, Repository, Task
 from .routing import NEXT_STAGE, Agent, Approach, agent_for, validate_routing
-from .workspaces import ensure_workspace
+from .workspaces import ensure_workspace, repository_for_project, validate_base_branch
 from .workspaces import fingerprint as workspace_fingerprint
 
 ACTIVE = [AgentRun.State.QUEUED, AgentRun.State.RUNNING]
@@ -61,6 +61,56 @@ def available_agent(task, stage):
     return agent
 
 
+def resolve_checkout_settings(task, settings):
+    validate_checkout = bool({"project", "workspace_mode", "base_branch"} & settings.keys())
+    if "project" in settings:
+        project = settings["project"]
+        if project and not Project.objects.active().filter(pk=project.pk).exists():
+            raise ValidationError({"project_id": "Choose an active project."})
+        settings["repository"] = repository_for_project(project) if project else None
+        if not project or project.pk != task.project_id:
+            settings.setdefault("workspace_mode", Task.WorkspaceMode.WORKTREE)
+            settings.setdefault("base_branch", "")
+    elif "repository" in settings:
+        repository = settings["repository"]
+        settings["project"] = (
+            Project.objects.active().filter(path_key=path_key(repository.path)).first()
+            if repository
+            else None
+        )
+
+    repository = settings.get("repository", task.repository)
+    if "repository" in settings and (repository.pk if repository else None) != task.repository_id:
+        settings.setdefault("base_branch", "")
+    if not validate_checkout:
+        return
+
+    mode = settings.get("workspace_mode", task.workspace_mode)
+    if settings.get("workspace_mode") == Task.WorkspaceMode.LOCAL:
+        settings.setdefault("base_branch", "")
+    branch = settings.get("base_branch", task.base_branch)
+    if (
+        repository is None
+        and "repository" not in settings
+        and (branch or mode == Task.WorkspaceMode.LOCAL)
+    ):
+        project = Project.objects.active().filter(pk=task.project_id).first()
+        if project:
+            repository = repository_for_project(project)
+            if repository:
+                settings["repository"] = repository
+    validate_base_branch(repository, mode, branch)
+    if mode == Task.WorkspaceMode.LOCAL:
+        if not repository:
+            raise ValidationError(
+                {"workspace_mode": "Choose a Git repository for a local checkout."}
+            )
+        try:
+            repository_path(repository.path)
+        except ValueError as error:
+            raise ValidationError({"workspace_mode": str(error)}) from error
+
+
 @transaction.atomic
 def update_settings(task_id, *, revision, **settings):
     if not Task.objects.filter(pk=task_id, revision=revision).update(revision=F("revision") + 1):
@@ -95,11 +145,12 @@ def update_settings(task_id, *, revision, **settings):
         if not work_type:
             raise ValidationError("Choose a work type before refreshing its workflow.")
         settings["workflow_snapshot"] = snapshot_for(work_type)
-    routing = bool({"routing_mode", "frontier_agent"} & settings.keys())
+    routing_fields = {"routing_mode", "frontier_agent"}
+    routing = bool(routing_fields & settings.keys())
     if (task.status != "backlog" or task.runs.exists()) and (
-        not routing or task.routing_mode is not None or "repository" in settings
+        not routing or task.routing_mode is not None or settings.keys() - routing_fields
     ):
-        raise Conflict("Task routing and repository are locked after agent work starts.")
+        raise Conflict("Task details are locked after agent work starts.")
     if routing:
         mode = settings.get("routing_mode", task.routing_mode)
         frontier = settings.get(
@@ -111,15 +162,8 @@ def update_settings(task_id, *, revision, **settings):
         except ValueError as error:
             raise ValidationError({"routing_mode": str(error)}) from error
         settings.update(routing_mode=mode, frontier_agent=frontier)
-    if "repository" in settings:
-        repository = settings["repository"]
-        if task.repository_id != (repository.pk if repository else None):
-            settings["base_branch"] = ""
-        settings["project"] = (
-            Project.objects.active().filter(path_key=path_key(repository.path)).first()
-            if repository
-            else None
-        )
+    if {"project", "repository", "workspace_mode", "base_branch"} & settings.keys():
+        resolve_checkout_settings(task, settings)
     for field, value in settings.items():
         setattr(task, field, value)
     task.save(update_fields=[*settings, "updated_at"])

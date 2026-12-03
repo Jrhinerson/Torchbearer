@@ -6,7 +6,7 @@ import type {
   SupportStage,
   Task,
 } from './api'
-import { thinkingLabel } from './api'
+import { agentLabel, thinkingLabel } from './api'
 import { AgentLogo } from './TaskAgent'
 import './chatSettings.css'
 
@@ -32,9 +32,9 @@ export function ChatSettings({
   const [status, setStatus] = useState('')
   const [pending, setPending] = useState<Settings | null>(null)
   const selected = pending ?? task.chat_settings?.[stage] ?? {}
-  const agent = routing?.agents.find(
-    (entry) => entry.id === (selected.agent ?? task.stage_agents[stage]),
-  )
+  const agentId = selected.agent ?? task.stage_agents[stage]
+  const agent = routing?.agents.find((entry) => entry.id === agentId)
+  const providerName = agentId ? agentLabel(agentId, routing) : 'Agent'
   const model = agent?.models?.find(
     (entry) => entry.id === (selected.model ?? ''),
   )
@@ -44,6 +44,16 @@ export function ChatSettings({
     stage === 'integrate' &&
     task.workflow_snapshot?.execution_mode !== 'decision'
   const sandbox = selected.sandbox ?? 'default'
+  const modelName = model?.label ?? selected.model ?? providerName
+  const modelText = model?.id
+    ? model.label
+    : selected.model
+      ? `${selected.model} · Unavailable`
+      : `${providerName} · Default`
+  const effort =
+    selected.thinking && selected.thinking !== 'default'
+      ? thinkingLabel(selected.thinking)
+      : ''
 
   async function save(value: Settings) {
     if (locked || saving.current) return
@@ -68,36 +78,28 @@ export function ChatSettings({
   }
 
   return (
-    <div className="chat-settings" aria-label="Agent chat settings">
+    <>
       <button
         ref={trigger}
         type="button"
         className="button button-quiet chat-model-trigger"
         popoverTarget={id}
         disabled={locked}
-        aria-label={`Model and thinking: ${model?.label ?? selected.model ?? agent?.label ?? 'Loading'}`}
+        aria-haspopup="dialog"
+        aria-label={`Model and thinking: ${modelName}${effort ? ` · ${effort}` : ''}`}
+        title={effort ? `${modelText} · ${effort}` : modelText}
         onClick={() => requestAnimationFrame(() => search.current?.focus())}
       >
-        {agent && <AgentLogo agent={agent.id} />}
-        <span>
-          {model?.id
-            ? model.label
-            : selected.model
-              ? `${selected.model} · Unavailable`
-              : `${agent?.label ?? 'Agent'} · Default`}
-        </span>
-        {selected.thinking && selected.thinking !== 'default' && (
-          <span className="chat-setting-muted">
-            {thinkingLabel(selected.thinking)}
-          </span>
-        )}
+        {agentId && <AgentLogo agent={agentId} />}
+        <span className="chat-model-name">{modelText}</span>
+        {effort && <span className="chat-setting-muted">{effort}</span>}
         <span aria-hidden="true">⌄</span>
       </button>
       <div
         id={id}
         popover="auto"
         role="dialog"
-        aria-label="Model and thinking"
+        aria-label="Agent chat settings"
         className="chat-model-popover"
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
@@ -223,52 +225,54 @@ export function ChatSettings({
             </button>
           </div>
         </div>
+        <div className="chat-execution-settings">
+          <label className="chat-setting-control">
+            Speed
+            <select
+              aria-label="Thinking speed"
+              value={selected.speed ?? 'default'}
+              disabled={locked || !model || model.speeds.length < 2}
+              title="Fast uses the provider’s priority tier and may increase usage."
+              onChange={(event) =>
+                void save({ ...selected, speed: event.target.value })
+              }
+            >
+              {(model?.speeds ?? ['default']).map((speed) => (
+                <option key={speed} value={speed}>
+                  {speed === 'fast'
+                    ? '⚡ Fast'
+                    : speed === 'standard'
+                      ? 'Standard'
+                      : 'Default'}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="chat-setting-control">
+            Sandbox
+            <select
+              aria-label="Sandbox"
+              value={sandbox}
+              disabled={locked}
+              title="Stage policy limits access. Claude and Pi use tool restrictions; approvals remain non-interactive."
+              onChange={(event) =>
+                void save({
+                  ...selected,
+                  sandbox: event.target.value as Settings['sandbox'],
+                })
+              }
+            >
+              <option value="default">
+                Stage default · {canWrite ? 'Workspace write' : 'Read only'}
+              </option>
+              <option value="read-only">Read only</option>
+              <option value="workspace-write" disabled={!canWrite}>
+                Workspace write{!canWrite && ' · Unavailable in this stage'}
+              </option>
+            </select>
+          </label>
+        </div>
       </div>
-      <label className="chat-setting-control">
-        Speed
-        <select
-          aria-label="Thinking speed"
-          value={selected.speed ?? 'default'}
-          disabled={locked || !model || model.speeds.length < 2}
-          title="Fast uses the provider’s priority tier and may increase usage."
-          onChange={(event) =>
-            void save({ ...selected, speed: event.target.value })
-          }
-        >
-          {(model?.speeds ?? ['default']).map((speed) => (
-            <option key={speed} value={speed}>
-              {speed === 'fast'
-                ? '⚡ Fast'
-                : speed === 'standard'
-                  ? 'Standard'
-                  : 'Default'}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="chat-setting-control">
-        Sandbox
-        <select
-          aria-label="Sandbox"
-          value={sandbox}
-          disabled={locked}
-          title="Stage policy limits access. Claude and Pi use tool restrictions; approvals remain non-interactive."
-          onChange={(event) =>
-            void save({
-              ...selected,
-              sandbox: event.target.value as Settings['sandbox'],
-            })
-          }
-        >
-          <option value="default">
-            Stage default · {canWrite ? 'Workspace write' : 'Read only'}
-          </option>
-          <option value="read-only">Read only</option>
-          <option value="workspace-write" disabled={!canWrite}>
-            Workspace write{!canWrite && ' · Unavailable in this stage'}
-          </option>
-        </select>
-      </label>
       <span role="status" className="sr-only">
         {status}
       </span>
@@ -277,6 +281,6 @@ export function ChatSettings({
           {error}
         </p>
       )}
-    </div>
+    </>
   )
 }

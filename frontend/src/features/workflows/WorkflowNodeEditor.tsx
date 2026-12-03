@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { WorkflowGraph, WorkflowNode, WorkflowRequirement } from './api'
 import { canConnect } from './graph'
+import { WorkflowSkills } from './WorkflowSkills'
+import type { SkillsCatalogue } from './WorkflowSkills'
 
 function RequirementEditor({
   requirement,
@@ -118,12 +120,14 @@ function RequirementEditor({
 export function WorkflowNodeEditor({
   node,
   graph,
+  skillsCatalogue,
   disabled,
   onChange,
   onRemove,
 }: {
   node: WorkflowNode
   graph: WorkflowGraph
+  skillsCatalogue: SkillsCatalogue
   disabled: boolean
   onChange: (graph: WorkflowGraph) => void
   onRemove: () => void
@@ -163,6 +167,15 @@ export function WorkflowNodeEditor({
         value={node.description}
         maxLength={4000}
         onChange={(event) => changeNode({ description: event.target.value })}
+      />
+      <WorkflowSkills
+        scope="step"
+        catalogue={skillsCatalogue}
+        skillIds={node.skill_ids ?? []}
+        disabled={disabled}
+        onChange={(ids) =>
+          changeNode({ skill_ids: ids.length ? [...ids].sort() : undefined })
+        }
       />
       <h3>Before moving on</h3>
       {node.requirements.map((requirement) => (
