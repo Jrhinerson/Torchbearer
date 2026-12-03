@@ -25,6 +25,8 @@ Open **Settings → Themes** to switch between Light and Dark. Torchbearer start
 
 Setup creates `.venv/`, installs the pinned Python requirements, Chromium, and the frontend lockfile, and applies migrations without replacing existing data. Startup checks ports and unapplied migrations, then starts Django, the agent worker, and Vite together. After a schema change, rerun setup or apply migrations explicitly. Use `--backend-port` and `--frontend-port` with the launcher when the default ports are occupied; separate app instances also need separate data directories.
 
+To run Torchbearer with editable sample data, set `TORCHBEARER_DATA_DIR` to a separate seeded directory and use the same `python scripts/dev.py` launcher.
+
 Open **Browser** in the task header to show the pane beside the conversation. Drag its header grip or choose **Pop out** to move it to a separate window. Choose **Dock browser** or close that window to bring it back with the current page.
 
 Drag the divider to change how much space the chat and browser each use. **Fit pane** makes the website respond to the pane size. Enter a width and height in pixels and choose **Set size** to test a fixed resolution while keeping the pane resizable.
@@ -34,18 +36,6 @@ Enter a public HTTP or HTTPS address, or start the app in the task checkout and 
 Choose **Pick element** to highlight elements as you hover, or **Select region** to drag a rectangle. Add your note beside the preview and choose **Attach to draft**. Workspace shows the note with its site and target so you can review or remove it before sending your message. Leaving the workspace page ends the browser session. On Linux, install Chromium's system dependencies with `.venv/bin/python -m playwright install-deps chromium` if setup reports missing libraries.
 
 Vite refreshes frontend edits automatically. Restart the launcher after editing Python code; Django's automatic reloader is disabled so the launcher can reliably manage its process tree. These commands start local development services.
-
-## Populated demo
-
-To inspect a busy board without running agents, launch `python scripts/demo.py`.
-It serves the read-only demo at **http://127.0.0.1:5174** (backend 8001), using a
-fresh temporary database with 40 fictional tasks, varied procedures, recovery states,
-and discovery artifacts. API writes and worker startup are disabled. Stopping the
-demo removes its temporary data; normal application data is separate. Override
-ports with `--frontend-port` and `--backend-port`.
-
-Run its isolated browser acceptance check with `npm run test:e2e:demo` from `frontend/`.
-It captures the actual populated board and verifies phone layouts and read-only behavior.
 
 ## Projects
 
