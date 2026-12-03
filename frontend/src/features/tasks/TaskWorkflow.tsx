@@ -237,12 +237,8 @@ export function TaskSettingsDialog({
   const [error, setError] = useState('')
 
   useEffect(() => {
-    const previous = document.activeElement
     dialog.current?.showModal()
     closeButton.current?.focus()
-    return () => {
-      if (previous instanceof HTMLElement) previous.focus()
-    }
   }, [])
 
   async function chooseRepository(id: string) {

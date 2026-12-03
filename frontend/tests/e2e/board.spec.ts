@@ -225,8 +225,21 @@ for (const width of [1280, 390]) {
 }
 
 test('preserves the popup and draft when creation fails', async ({ page }) => {
+  await page.route('**/api/v1/work-types/', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'Work types unavailable' } }),
+  )
   await page.goto('/')
   const dialog = await openComposer(page)
+  const title = 'Preserve this draft'
+  await dialog.getByLabel('Title', { exact: false }).fill(title)
+  const submit = dialog.getByRole('button', { name: 'Add to backlog' })
+  const reload = dialog.getByRole('button', { name: 'Reload workflows' })
+  await expect(reload).toBeVisible()
+  await expect(submit).toBeDisabled()
+  await page.unroute('**/api/v1/work-types/')
+  await reload.click()
+  await expect(dialog.getByText('Workflow:', { exact: false })).toBeVisible()
+  await expect(dialog.getByLabel('Title', { exact: false })).toHaveValue(title)
   await page.route('**/api/v1/tasks/', async (route) => {
     if (route.request().method() === 'POST') {
       await route.fulfill({
@@ -235,9 +248,7 @@ test('preserves the popup and draft when creation fails', async ({ page }) => {
       })
     } else await route.continue()
   })
-  const title = 'Preserve this draft'
-  await dialog.getByLabel('Title', { exact: false }).fill(title)
-  await dialog.getByRole('button', { name: 'Add to backlog' }).click()
+  await submit.click()
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('alert')).toHaveText(
     'Please make the task title more specific.',

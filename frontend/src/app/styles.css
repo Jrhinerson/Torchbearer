@@ -547,9 +547,15 @@ main {
   }
   .task-composer-body {
     grid-template-columns: minmax(0, 2fr) minmax(19rem, 1fr);
+    align-items: stretch;
+  }
+  .task-composer-description {
+    display: flex;
+    flex-direction: column;
   }
   .task-composer-description textarea {
-    min-height: 16rem;
+    flex: 1;
+    min-block-size: 16rem;
   }
   .task-composer-details {
     border-block-start: 0;

@@ -138,6 +138,7 @@ export default function Board({
     projectId: string
     info?: ProjectBranches
   }>()
+  const [branchAttempt, setBranchAttempt] = useState(0)
   const [workflowReady, setWorkflowReady] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -215,6 +216,7 @@ export default function Board({
     const trigger = selectionTrigger.current
     setSelectedId(null)
     requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return
       if (trigger?.isConnected) trigger.focus()
       else if (id)
         document
@@ -318,7 +320,7 @@ export default function Board({
       },
     )
     return () => controller.abort()
-  }, [composerOpen, projectId, cloneState])
+  }, [composerOpen, projectId, cloneState, branchAttempt])
 
   function openComposer() {
     setSaveError('')
@@ -340,11 +342,10 @@ export default function Board({
   function closeComposer() {
     setComposerOpen(false)
     setBranchLookup(undefined)
-    if (issueDraft) {
-      setIssueDraft(null)
-      githubPickerButton.current?.focus()
-    } else {
-      newTaskButton.current?.focus()
+    setIssueDraft(null)
+    if (document.activeElement === document.body) {
+      const trigger = issueDraft ? githubPickerButton : newTaskButton
+      trigger.current?.focus()
     }
   }
 
@@ -906,7 +907,18 @@ export default function Board({
                   )}
                   {branchLookup?.projectId === projectId && !branches && (
                     <p className="workflow-hint" role="status">
-                      Could not load local Git branches.
+                      Could not load local Git branches.{' '}
+                      <button
+                        type="button"
+                        className="button button-link"
+                        disabled={formBusy}
+                        onClick={() => {
+                          setBranchLookup(undefined)
+                          setBranchAttempt((value) => value + 1)
+                        }}
+                      >
+                        Retry branches
+                      </button>
                     </p>
                   )}
                 </div>

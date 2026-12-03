@@ -63,7 +63,11 @@ export function WorkflowChoice({
         disabled={disabled || !catalogue}
         onChange={(event) => onChange(event.target.value)}
       >
-        {!catalogue && <option value={value}>Loading work types…</option>}
+        {!catalogue && (
+          <option value={value}>
+            {error ? 'Work types unavailable' : 'Loading work types…'}
+          </option>
+        )}
         {catalogue?.types.map((entry) => (
           <option key={entry.key} value={entry.key}>
             {entry.name}
@@ -81,7 +85,11 @@ export function WorkflowChoice({
           <button
             className="button button-link"
             type="button"
-            onClick={() => setAttempt((current) => current + 1)}
+            disabled={disabled}
+            onClick={() => {
+              setError('')
+              setAttempt((current) => current + 1)
+            }}
           >
             Reload workflows
           </button>
