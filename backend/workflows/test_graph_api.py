@@ -53,6 +53,35 @@ def test_stale_and_duplicate_saves_cannot_overwrite_the_current_graph(client):
     assert current["graph"]["nodes"][0]["title"] == "Define scope"
 
 
+def test_workflow_skill_changes_are_independent_and_preserved_by_graph_only_saves(client):
+    plan_data = payload()
+    spec = WorkflowDefinition.objects.get(pk="spec-driven")
+    response = save(client, {**plan_data, "skill_ids": ["tdd", "research"]})
+    assert response.status_code == 200
+    assert response.json()["skill_ids"] == ["research", "tdd"]
+    assert save(client, {**plan_data, "skill_ids": []}).status_code == 409
+    assert save(client, payload()).json()["skill_ids"] == ["research", "tdd"]
+
+    response = save(
+        client,
+        {"graph": spec.graph, "revision": spec.graph_revision, "skill_ids": ["tdd"]},
+        key=spec.pk,
+    )
+    assert response.status_code == 200
+    assert save(client, {**payload(), "skill_ids": []}).json()["skill_ids"] == []
+    assert client.get(reverse("workflow-graph", kwargs={"key": spec.pk})).json()["skill_ids"] == [
+        "tdd"
+    ]
+
+
+@pytest.mark.parametrize("skill_ids", [["unknown"], ["tdd", "tdd"], [True], "tdd", None])
+def test_invalid_skill_selections_do_not_change_the_workflow(client, skill_ids):
+    before = WorkflowDefinition.objects.values().get(pk="plan-execute")
+    response = save(client, {**payload(), "skill_ids": skill_ids})
+    assert response.status_code == 400 and response.json()["errors"]["skill_ids"]
+    assert WorkflowDefinition.objects.values().get(pk="plan-execute") == before
+
+
 @pytest.mark.parametrize("problem", ["cycle", "disconnected", "blank", "unknown-field"])
 def test_invalid_graph_saves_return_paths_and_leave_all_data_unchanged(client, problem):
     before = list(WorkflowDefinition.objects.values())
