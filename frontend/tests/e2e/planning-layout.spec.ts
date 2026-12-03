@@ -67,8 +67,9 @@ const task = {
   revision: 2,
   completed_at: null,
   latest_run: run,
+  workspace_mode: 'worktree',
   workspace_path: '',
-  branch: '',
+  branch: 'torchbearer/refine-folder-search',
   base_commit: '',
   created_at: timestamp,
   updated_at: timestamp,
@@ -127,7 +128,6 @@ async function openPlanning(
     latest_run: attempts.at(-1),
     completed_at: completed ? timestamp : null,
     workspace_path: 'C:/fixtures/task-workspace',
-    branch: 'torchbearer/task',
     chat_settings: {} as Record<string, Record<string, string>>,
   }
   await page.route(`**/api/v1/tasks/${task.id}/`, async (route) => {
@@ -196,8 +196,6 @@ async function openPlanning(
     route.fulfill({
       json: {
         fingerprint: 'snapshot',
-        diff: '+Reviewed change',
-        truncated: false,
       },
     }),
   )
@@ -210,7 +208,7 @@ async function openPlanning(
     .getByRole('button', { name: `Open ${task.title}`, exact: true })
     .click()
   const workspace = page.getByRole('region', { name: task.title, exact: true })
-  await workspace.getByRole('tab', { name: 'Workspace', exact: true }).click()
+  await expect(workspace).toBeVisible()
   return workspace
 }
 
@@ -358,11 +356,9 @@ for (const status of ['backlog', 'retro']) {
         expect(
           (await workspace.locator('.workspace-heading').boundingBox())!.height,
         ).toBeLessThan(160)
-        expect(
-          (await workspace
-            .getByRole('tablist', { name: 'Task views' })
-            .boundingBox())!.height,
-        ).toBeLessThan(80)
+        await expect(
+          workspace.getByRole('button', { name: 'Browser', exact: true }),
+        ).toBeVisible()
       }
       const label =
         status === 'backlog'
@@ -371,7 +367,7 @@ for (const status of ['backlog', 'retro']) {
       await expect(workspace.getByLabel(label)).toBeInViewport()
       await expect(
         workspace.locator(
-          '.planning-composer .planning-agent .task-agent-logo',
+          '.planning-composer .chat-model-trigger .task-agent-logo',
         ),
       ).toHaveAttribute('data-agent', 'codex')
       const reply = workspace.locator('.workflow-run').last()
@@ -423,6 +419,21 @@ for (const width of [1280, 390, 320]) {
         name: 'Send message',
         exact: true,
       })
+      const context = workspace.locator('.planning-workspace-context')
+      await expect(context).toContainText('Worktree')
+      await expect(context).toContainText(task.branch)
+      const model = workspace.getByRole('button', {
+        name: /^Model and thinking:/,
+      })
+      const contextBounds = (await context.boundingBox())!
+      const messageBounds = (await message.boundingBox())!
+      const modelBounds = (await model.boundingBox())!
+      const sendBounds = (await send.boundingBox())!
+      expect(contextBounds.y).toBeLessThan(messageBounds.y)
+      expect(modelBounds.y).toBe(sendBounds.y)
+      expect(modelBounds.x + modelBounds.width).toBeLessThanOrEqual(
+        sendBounds.x,
+      )
       await expect(
         thread.getByRole('heading', { name: 'Agreed behavior' }),
       ).toHaveCount(1)
@@ -554,14 +565,12 @@ for (const stage of reviewStages) {
       ).toBeEnabled()
       await expect(composer).toBeInViewport()
       if (width === 1280 && stage.status === 'integrate') {
-        const evidence = workspace.locator('.inspector-evidence')
-        await expect(evidence).not.toHaveAttribute('open', '')
-        await evidence.getByText('Evidence', { exact: true }).click()
-        await expect(evidence.locator('.evidence-list code')).toHaveText(
-          'python -m pytest',
-        )
-        await evidence.getByText('Evidence', { exact: true }).click()
-        await expect(evidence).not.toHaveAttribute('open', '')
+        const inspector = workspace.getByRole('complementary', {
+          name: 'Task details and actions',
+        })
+        await expect(
+          inspector.getByRole('region', { name: 'Validation evidence' }),
+        ).toHaveCount(0)
       }
       if (stage.count >= 2) {
         await expect(thread.locator('.workflow-test-report')).toContainText(
@@ -581,13 +590,6 @@ for (const stage of reviewStages) {
       const after = await composer.boundingBox()
       expect(Math.abs(before!.y - after!.y)).toBeLessThan(2)
       await workspace.getByRole('button', { name: 'Jump to latest' }).click()
-      await workspace.getByRole('tab', { name: 'Changes', exact: true }).click()
-      await expect(
-        workspace.getByText('+Reviewed change', { exact: true }),
-      ).toBeVisible()
-      await workspace
-        .getByRole('tab', { name: 'Workspace', exact: true })
-        .click()
       await expect(workspace.getByLabel('Run history')).toHaveCount(0)
       await workspace
         .getByLabel('Revision or rework instructions')
@@ -728,7 +730,7 @@ test.describe('agent chat settings', () => {
     })
     await trigger.focus()
     await trigger.press('Enter')
-    const picker = page.getByRole('dialog', { name: 'Model and thinking' })
+    const picker = page.getByRole('dialog', { name: 'Agent chat settings' })
     await expect(picker.getByLabel('Search models')).toBeFocused()
     await picker.getByLabel('Search models').fill('example')
     await picker
@@ -741,13 +743,14 @@ test.describe('agent chat settings', () => {
     await expect(
       picker.getByRole('radio', { name: 'High', exact: true }),
     ).toBeEnabled()
-    await page.keyboard.press('Escape')
-    await expect(picker).not.toBeVisible()
-    await workspace.getByLabel('Thinking speed').selectOption('fast')
-    await expect(workspace.getByLabel('Thinking speed')).toBeEnabled()
-    await workspace
+    await picker.getByLabel('Thinking speed').selectOption('fast')
+    await expect(picker.getByLabel('Thinking speed')).toBeEnabled()
+    await picker
       .getByLabel('Sandbox', { exact: true })
       .selectOption('read-only')
+    await expect(picker.getByLabel('Sandbox', { exact: true })).toBeEnabled()
+    await page.keyboard.press('Escape')
+    await expect(picker).not.toBeVisible()
     await expect(trigger).toBeEnabled()
     await workspace.getByRole('button', { name: 'Back to Board' }).click()
     await page
@@ -757,13 +760,13 @@ test.describe('agent chat settings', () => {
     await expect(
       workspace.getByRole('button', { name: /^Model and thinking:/ }),
     ).toContainText('Example Sol')
-    await expect(workspace.getByLabel('Thinking speed')).toHaveValue('fast')
-    await expect(workspace.getByLabel('Sandbox', { exact: true })).toHaveValue(
-      'read-only',
-    )
     await workspace
       .getByRole('button', { name: /^Model and thinking:/ })
       .click()
+    await expect(picker.getByLabel('Thinking speed')).toHaveValue('fast')
+    await expect(picker.getByLabel('Sandbox', { exact: true })).toHaveValue(
+      'read-only',
+    )
     await expect(
       picker.getByRole('radio', { name: 'High', exact: true }),
     ).toBeChecked()
@@ -772,9 +775,8 @@ test.describe('agent chat settings', () => {
     await expect(
       picker.getByRole('radio', { name: 'Default', exact: true }),
     ).toBeChecked()
-    await page.keyboard.press('Escape')
-    await expect(workspace.getByLabel('Thinking speed')).toHaveValue('default')
-    await expect(workspace.getByLabel('Thinking speed')).toBeDisabled()
+    await expect(picker.getByLabel('Thinking speed')).toHaveValue('default')
+    await expect(picker.getByLabel('Thinking speed')).toBeDisabled()
   })
 
   test('keeps prior settings and the draft when a save fails', async ({
@@ -791,9 +793,14 @@ test.describe('agent chat settings', () => {
     await workspace
       .getByRole('button', { name: /^Model and thinking:/ })
       .click()
-    const picker = page.getByRole('dialog', { name: 'Model and thinking' })
+    const picker = page.getByRole('dialog', { name: 'Agent chat settings' })
     await expect(
       picker.getByRole('region', { name: 'Pi models' }).getByRole('button'),
+    ).toBeDisabled()
+    await expect(
+      picker
+        .getByLabel('Sandbox', { exact: true })
+        .locator('option[value="workspace-write"]'),
     ).toBeDisabled()
     await picker
       .getByRole('button', { name: 'Example Sol', exact: true })
@@ -804,11 +811,6 @@ test.describe('agent chat settings', () => {
       workspace.getByRole('button', { name: /^Model and thinking:/ }),
     ).toContainText('Default')
     await expect(workspace.getByRole('textbox')).toHaveValue('Keep this draft')
-    await expect(
-      workspace
-        .getByLabel('Sandbox', { exact: true })
-        .locator('option[value="workspace-write"]'),
-    ).toBeDisabled()
   })
 
   for (const action of ['send', 'retry']) {
@@ -826,7 +828,7 @@ test.describe('agent chat settings', () => {
       await workspace
         .getByRole('button', { name: /^Model and thinking:/ })
         .click()
-      const picker = page.getByRole('dialog', { name: 'Model and thinking' })
+      const picker = page.getByRole('dialog', { name: 'Agent chat settings' })
       await picker
         .getByRole('button', { name: 'Example Sol', exact: true })
         .click()
@@ -860,9 +862,7 @@ test.describe('agent chat settings', () => {
       await expect(
         workspace.getByRole('button', { name: /^Model and thinking:/ }),
       ).toBeDisabled()
-      await expect(
-        workspace.getByLabel('Sandbox', { exact: true }),
-      ).toBeDisabled()
+      await expect(picker).toBeHidden()
       await expect(workspace.locator('.workflow-run').last()).toContainText(
         'example-sol · High',
       )
@@ -878,7 +878,7 @@ test.describe('agent chat settings', () => {
           name: /^Model and thinking:/,
         })
         await trigger.click()
-        const picker = page.getByRole('dialog', { name: 'Model and thinking' })
+        const picker = page.getByRole('dialog', { name: 'Agent chat settings' })
         await expect(picker).toBeInViewport()
         const bounds = (await picker.boundingBox())!
         expect(bounds.x).toBeGreaterThanOrEqual(0)

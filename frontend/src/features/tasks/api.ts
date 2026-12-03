@@ -143,13 +143,6 @@ export interface RunHistory {
   runs: Run[]
   decisions: Decision[]
 }
-export interface WorkspaceChanges {
-  preview_loaded?: boolean
-  diff: string
-  fingerprint: string
-  truncated: boolean
-}
-
 export interface DecisionArtifact {
   question: string
   findings: { summary: string; source: string }[]
@@ -226,6 +219,7 @@ export interface FlowNode {
   id: string
   label: string
   kind: 'stage' | 'gate' | 'procedure'
+  stage?: Stage
   agent: Agent | 'human' | null
   state: string
   accepted?: boolean
@@ -244,6 +238,10 @@ export interface TaskFlowData extends RunHistory {
   task_id: string
   revision: number
   latest_run_id: string | null
+  current_step: {
+    stage: Stage | SupportStage | 'final_approval'
+    node_id: string | null
+  } | null
   nodes: FlowNode[]
   edges: {
     source: string
@@ -403,5 +401,3 @@ export const cancelRun = (task: Task) =>
   )
 export const getRuns = (id: string, signal?: AbortSignal) =>
   requestJson<RunHistory>(`tasks/${id}/runs/`, { signal })
-export const getWorkspace = (id: string, signal?: AbortSignal) =>
-  requestJson<WorkspaceChanges>(`tasks/${id}/workspace/`, { signal })

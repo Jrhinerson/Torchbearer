@@ -32,9 +32,15 @@ test('shows live CLI activity and keeps it available after cancellation', async 
   })
   await expect(active.getByText('Running', { exact: true })).toBeVisible()
   await expect(
+    workspace.getByRole('button', { name: /^Plan:/ }),
+  ).toHaveAttribute('aria-current', 'step')
+  await expect(
     workspace.getByRole('button', { name: /^Model and thinking:/ }),
   ).toBeDisabled()
-  await expect(workspace.getByLabel('Sandbox', { exact: true })).toBeDisabled()
+  const settings = workspace.getByRole('dialog', {
+    name: 'Agent chat settings',
+  })
+  await expect(settings).toBeHidden()
   await page.setViewportSize({ width: 320, height: 800 })
   await expect(active.getByText('Bash', { exact: true })).toBeVisible()
   expect(
@@ -48,7 +54,9 @@ test('shows live CLI activity and keeps it available after cancellation', async 
   await expect(
     workspace.getByRole('button', { name: /^Model and thinking:/ }),
   ).toBeEnabled()
-  await expect(workspace.getByLabel('Sandbox', { exact: true })).toBeEnabled()
+  await workspace.getByRole('button', { name: /^Model and thinking:/ }).click()
+  await expect(settings.getByLabel('Sandbox', { exact: true })).toBeEnabled()
+  await page.keyboard.press('Escape')
   await workspace.getByText('Activity', { exact: true }).click()
   await expect(workspace.getByText('Completion unconfirmed')).toBeVisible()
   const diagnostics = workspace.getByText('Reply diagnostics', { exact: true })
@@ -115,9 +123,21 @@ for (const frontier of ['claude', 'codex'] as const) {
     await expect(plan).toContainText(
       reportedCost ? 'Estimated cost $0.00' : 'Cost unavailable',
     )
-    const summary = workspace.getByRole('region', {
+    const inspector = workspace.getByRole('complementary', {
+      name: 'Task details and actions',
+    })
+    const summary = inspector.getByRole('group', {
       name: 'Task usage and cost',
     })
+    await expect(
+      inspector.locator(':scope > :last-child'),
+    ).toHaveAccessibleName('Task usage and cost')
+    await expect(summary).toHaveJSProperty('open', false)
+    await expect(
+      summary.getByText('Estimated cost', { exact: true }),
+    ).toBeHidden()
+    await summary.getByText('Usage & cost', { exact: true }).press('Enter')
+    await expect(summary).toHaveJSProperty('open', true)
     const value = (label: string) =>
       summary.getByText(label, { exact: true }).locator('..').locator('dd')
     await expect(value('Estimated cost')).toHaveText(
@@ -132,6 +152,7 @@ for (const frontier of ['claude', 'codex'] as const) {
     await expect(integrate).toContainText('90 input tokens', { timeout: 20000 })
     await expect(integrate).toContainText('10 output tokens')
     await expect(integrate).toContainText('Cost unavailable')
+    await expect(summary).toHaveJSProperty('open', true)
     await expect(value('Input tokens')).toHaveText('240')
     await expect(value('Cache read tokens')).toHaveText('60')
     await expect(value('Estimated cost')).toHaveText(
@@ -190,11 +211,21 @@ test('uses a selected discovery workflow through decision acceptance', async ({
   const investigationEmblem = investigation.locator('[data-agent="pi"]')
   await expect(investigationEmblem).toBeVisible()
   await expect(approval).toHaveAccessibleDescription('Responsible: You')
+  await expect(approval).toHaveAttribute('aria-current', 'step')
   await expect(approval.locator('.flow-node-owner')).toHaveText('You')
   await approve('Approve plan & start investigation').click()
   await expect(approve('Approve findings & start decision review')).toBeEnabled(
     { timeout: 20000 },
   )
+  const findings = workspace.getByRole('button', { name: /^Approve findings:/ })
+  await plan.click()
+  await expect(
+    workspace.getByRole('heading', { name: 'Historical attempt' }),
+  ).toBeVisible()
+  await expect(findings).toHaveAttribute('aria-current', 'step')
+  await workspace
+    .getByRole('button', { name: 'Return to latest attempt' })
+    .click()
   await expect(
     workspace.getByRole('region', { name: 'Decision artifact' }),
   ).toContainText('Local queue')
@@ -209,7 +240,16 @@ test('uses a selected discovery workflow through decision acceptance', async ({
   await flow.getByText('Workflow', { exact: true }).click()
   await expect(investigationEmblem).toBeVisible()
   await flow.getByText('Workflow', { exact: true }).click()
-  await workspace.getByText('Evidence & actions', { exact: true }).click()
+  await workspace.getByText('Task details and actions', { exact: true }).click()
+  const inspector = workspace.getByRole('complementary', {
+    name: 'Task details and actions',
+  })
+  await expect(
+    inspector.getByRole('region', { name: 'Procedure evidence' }),
+  ).toHaveCount(0)
+  await expect(
+    inspector.getByRole('group', { name: 'Task usage and cost' }),
+  ).toHaveJSProperty('open', false)
   await expect(
     workspace.getByRole('region', { name: 'Decision artifact' }),
   ).toContainText('Local queue')
@@ -229,7 +269,13 @@ test('uses a selected discovery workflow through decision acceptance', async ({
   })
   await approve('Approve decision review & continue').click()
   await expect(approve('Accept decision')).toBeEnabled({ timeout: 20000 })
+  await expect(
+    workspace.getByRole('button', { name: /^Accept decision: waiting/i }),
+  ).toHaveAttribute('aria-current', 'step')
   await approve('Accept decision').click()
+  await expect(
+    workspace.locator('.task-flow [aria-current="step"]'),
+  ).toHaveCount(0)
   await workspace.getByRole('button', { name: 'Back to Board' }).click()
   await expect(
     page
@@ -238,16 +284,14 @@ test('uses a selected discovery workflow through decision acceptance', async ({
   ).toBeVisible()
 })
 
-test('preserves selected evidence and drafts across workspace tabs and failed refreshes', async ({
-  page,
-}) => {
+test('preserves drafts across failed workspace refreshes', async ({ page }) => {
   await page.goto('/')
   const token = (await (await page.request.get('/api/v1/csrf/')).json())
     .csrfToken
   const repositories = await (
     await page.request.get('/api/v1/repositories/')
   ).json()
-  const title = `Operations evidence ${Date.now()}`
+  const title = `Workspace refresh ${Date.now()}`
   const created = await (
     await page.request.post('/api/v1/tasks/', {
       headers: { 'X-CSRFToken': token },
@@ -261,32 +305,17 @@ test('preserves selected evidence and drafts across workspace tabs and failed re
   await page.getByRole('button', { name: `Open ${title}`, exact: true }).click()
   const workspace = page.getByRole('region', { name: title, exact: true })
   await expect(
-    workspace.getByRole('tab', { name: 'Workspace', exact: true }),
-  ).toHaveAttribute('aria-selected', 'true')
-  await expect(
     workspace.getByRole('button', {
       name: 'Approve plan & start Integrate',
       exact: true,
     }),
   ).toBeEnabled({ timeout: 20000 })
   await expect(
-    workspace.getByRole('complementary', { name: 'Task evidence and actions' }),
+    workspace.getByRole('complementary', { name: 'Task details and actions' }),
   ).toContainText('Decision required')
-  await workspace.getByRole('tab', { name: 'Workspace', exact: true }).click()
   await workspace
     .getByLabel('Message your planning agent')
     .fill('Keep this draft')
-  await workspace.getByRole('tab', { name: 'Changes', exact: true }).click()
-  await workspace.getByRole('tab', { name: 'Workspace', exact: true }).click()
-  await expect(workspace.getByLabel('Message your planning agent')).toHaveValue(
-    'Keep this draft',
-  )
-  await expect(workspace.getByLabel('Message your planning agent')).toHaveValue(
-    'Keep this draft',
-  )
-  await expect(workspace.getByLabel('Message your planning agent')).toHaveValue(
-    'Keep this draft',
-  )
   const flowUrl = `**/api/v1/tasks/${created.id}/flow/`
   await page.route(flowUrl, (route) =>
     route.fulfill({ status: 500, json: { detail: 'Flow refresh failed' } }),
@@ -313,8 +342,9 @@ test('preserves selected evidence and drafts across workspace tabs and failed re
       exact: true,
     }),
   ).toBeEnabled()
-  await expect(workspace).toBeVisible()
-  await expect(workspace.getByRole('tab')).toHaveText(['Workspace', 'Changes'])
+  await expect(workspace.getByLabel('Message your planning agent')).toHaveValue(
+    'Keep this draft',
+  )
   await expect(
     workspace.getByRole('button', { name: 'Focus workspace' }),
   ).toHaveCount(0)
@@ -460,7 +490,7 @@ test('retries a failed attempt from the shared composer and preserves the source
     })
     .click({ timeout: 20000 })
   const inspector = workspace.getByRole('complementary', {
-    name: 'Task evidence and actions',
+    name: 'Task details and actions',
   })
   await expect(
     inspector.getByRole('region', { name: 'Execution blocker' }),
@@ -492,7 +522,7 @@ test('retries a failed attempt from the shared composer and preserves the source
   ).toBe('failed')
 })
 
-test('revalidates unchanged flows and fetches full diffs only when opened', async ({
+test('revalidates unchanged flows and checks only workspace fingerprints', async ({
   page,
 }) => {
   await page.goto('/')
@@ -513,13 +543,12 @@ test('revalidates unchanged flows and fetches full diffs only when opened', asyn
     data: { action: 'start', revision: task.revision },
   })
   let previews = 0
+  let fingerprints = 0
   page.on('request', (request) => {
     const url = new URL(request.url())
-    if (
-      url.pathname.endsWith(`/tasks/${task.id}/workspace/`) &&
-      !url.searchParams.has('fingerprint')
-    )
-      previews++
+    if (!url.pathname.endsWith(`/tasks/${task.id}/workspace/`)) return
+    if (url.searchParams.get('fingerprint') === '1') fingerprints++
+    else previews++
   })
   await page
     .getByRole('button', { name: `Open ${task.title}`, exact: true })
@@ -536,18 +565,12 @@ test('revalidates unchanged flows and fetches full diffs only when opened', asyn
       response.url().endsWith(`/tasks/${task.id}/flow/`) &&
       response.status() === 304,
   )
+  await expect.poll(() => fingerprints).toBeGreaterThanOrEqual(2)
   expect(previews).toBe(0)
-  await workspace.getByRole('tab', { name: 'Changes', exact: true }).click()
+  await expect(workspace.getByRole('tab')).toHaveCount(0)
   await expect(
-    workspace.getByRole('tabpanel', { name: 'Changes', exact: true }),
-  ).toContainText('No code changes.')
-  expect(previews).toBe(1)
-  await page.waitForResponse(
-    (response) =>
-      response.url().endsWith(`/tasks/${task.id}/flow/`) &&
-      response.status() === 304,
-  )
-  expect(previews).toBe(1)
+    workspace.getByText('Current workspace changes', { exact: true }),
+  ).toHaveCount(0)
 })
 
 for (const height of [850, 1100]) {
@@ -620,10 +643,7 @@ for (const height of [850, 1100]) {
       page.getByRole('region', { name: 'Agent task activity' }),
     ).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect(workspace.getByRole('tab')).toHaveText([
-      'Workspace',
-      'Changes',
-    ])
+    await expect(workspace.getByRole('tab')).toHaveCount(0)
     await expect(
       workspace.getByRole('button', { name: 'Browser', exact: true }),
     ).toBeVisible()
@@ -649,8 +669,13 @@ for (const height of [850, 1100]) {
     expect(workspaceBounds.width).toBe(boardBounds.width)
     const message = workspace.getByLabel('Message your planning agent')
     await message.fill('Keep this draft in the workspace.')
-    await workspace.getByRole('tab', { name: 'Changes', exact: true }).click()
-    await workspace.getByRole('tab', { name: 'Workspace', exact: true }).click()
+    const browser = workspace.getByRole('button', {
+      name: 'Browser',
+      exact: true,
+    })
+    await browser.click()
+    await expect(browser).toHaveAttribute('aria-pressed', 'true')
+    await browser.click()
     await expect(message).toHaveValue('Keep this draft in the workspace.')
     await expect(workspace.locator('.planning-composer')).toBeInViewport()
     await page.keyboard.press('Escape')

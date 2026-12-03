@@ -45,7 +45,6 @@ async function start(page: Page, card: Locator, title: string) {
     .click()
   await card.getByRole('button', { name: /View run|Review step/ }).click()
   const workspace = page.getByRole('region', { name: title, exact: true })
-  await workspace.getByRole('tab', { name: 'Workspace', exact: true }).click()
   return workspace
 }
 
@@ -369,7 +368,6 @@ for (const policy of [
       .click()
     await expect(card).toContainText('Approved')
     await card.getByRole('button', { name: 'View history' }).click()
-    await review.getByRole('tab', { name: 'Workspace', exact: true }).click()
     await expect(review.locator('.workflow-run')).toHaveCount(
       policy.mode === 'hybrid' ? 4 : 3,
     )
@@ -390,7 +388,6 @@ test('refines a Backlog task through questions and carries the answers into Plan
     .click()
   await card.getByRole('button', { name: 'Refine task', exact: true }).click()
   const review = page.getByRole('region', { name: title, exact: true })
-  await review.getByRole('tab', { name: 'Workspace', exact: true }).click()
   await expect(
     review
       .locator('.planning-conversation')
@@ -466,7 +463,6 @@ test('requires one routing choice before continuing an existing started task', a
   )
   await review.getByRole('button', { name: 'Save routing' }).click()
   await expect(review.getByLabel('Approach')).toHaveCount(0)
-  await review.getByRole('tab', { name: 'Workspace', exact: true }).click()
   await advance(review, 'Retry reply')
   await expect(
     review
@@ -566,7 +562,7 @@ test('prevents approval after the reviewed code changes', async ({ page }) => {
   await expect(approve).toBeDisabled({ timeout: 10000 })
   await expect(
     review
-      .getByRole('complementary', { name: 'Task evidence and actions' })
+      .getByRole('complementary', { name: 'Task details and actions' })
       .getByText(
         /Review is unavailable until the current workspace matches this result/,
       ),
@@ -669,7 +665,6 @@ test('revises working stages in the conversation and requests changes from final
   await review.getByRole('button', { name: 'Back to Board' }).click()
   await page.reload()
   await card.getByRole('button', { name: `Open ${title}`, exact: true }).click()
-  await review.getByRole('tab', { name: 'Workspace', exact: true }).click()
   await expect(review.locator('.workflow-run')).toHaveCount(6)
   await expect(
     review.getByRole('list', { name: 'Task conversation' }),
@@ -779,7 +774,6 @@ for (const width of [1280, 390]) {
       .getByRole('button', { name: `Open ${title}`, exact: true })
       .click()
     review = page.getByRole('region', { name: title, exact: true })
-    await review.getByRole('tab', { name: 'Workspace', exact: true }).click()
     await expect(thread().locator('.planning-message-user')).toHaveCount(2)
     await expect(thread()).toContainText(firstMessage)
     await message().fill('Also offer a clear filter button.')

@@ -289,13 +289,7 @@
 .workspace-back {
   white-space: nowrap;
 }
-.workspace-tabs,
-.workspace-view-tabs {
-  display: flex;
-  gap: var(--space-2);
-}
-.workspace-tabs [aria-selected='true'],
-.workspace-tabs [aria-pressed='true'] {
+.workspace-browser-toggle[aria-pressed='true'] {
   color: var(--color-primary);
   background: var(--color-surface-active);
 }
@@ -305,11 +299,9 @@
     row-gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
   }
-  .workspace-tabs {
+  .workspace-browser-toggle {
     grid-column: 1 / -1;
-    gap: var(--space-1);
-  }
-  .workspace-tabs .button {
+    justify-self: start;
     padding-inline: var(--space-1);
     font-size: var(--text-compact);
     white-space: nowrap;
@@ -323,21 +315,21 @@
   min-height: 0;
   overflow: hidden;
 }
-.selected-task-content,
-.selected-task-content > div:not([hidden]) {
+.selected-task-content {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-width: 0;
   min-height: 0;
 }
-.selected-task-content [hidden] {
-  display: none !important;
-}
 .workspace-flow {
   flex-shrink: 0;
   padding-inline: var(--space-4);
   border-bottom: 1px solid var(--color-border);
+}
+.browser-docked .workspace-flow {
+  max-height: max(var(--control-size), 40%);
+  overflow: auto;
 }
 .task-workspace .workspace-flow {
   margin: 0;
@@ -366,14 +358,6 @@
 .workspace-inspector > summary {
   display: none;
 }
-.workspace-changes {
-  padding: var(--space-4);
-  overflow: auto;
-}
-.workspace-changes .run-log {
-  max-height: none;
-  flex-shrink: 0;
-}
 .decision-inspector {
   padding: var(--space-4);
   min-width: 0;
@@ -394,14 +378,21 @@
 .decision-inspector p {
   margin: 0;
 }
-.decision-inspector section {
+.decision-inspector section,
+.decision-inspector > .inspector-usage-section {
   border-top: 1px solid var(--color-border);
   padding-top: var(--space-3);
+}
+.task-workspace .inspector-usage-section {
+  margin: 0;
+}
+.inspector-usage-section > summary {
+  font-weight: var(--weight-semibold);
 }
 .inspector-usage {
   display: grid;
   gap: var(--space-1);
-  margin: 0;
+  margin: var(--space-2) 0 0;
   font-size: var(--text-meta);
 }
 .inspector-usage > div {
@@ -418,26 +409,6 @@
 }
 .inspector-title {
   font-weight: var(--weight-semibold);
-}
-.evidence-list {
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: var(--space-3);
-}
-.evidence-list li {
-  display: grid;
-  gap: var(--space-1);
-}
-.evidence-list [data-outcome='pass'] > span {
-  color: var(--color-success);
-}
-.evidence-list [data-outcome='fail'] > span {
-  color: var(--color-error);
-}
-.evidence-list code {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 .flow-nodes {
   display: flex;
@@ -506,6 +477,20 @@
 .flow-node[data-kind='gate'] {
   border-style: dashed;
 }
+.flow-node[data-current] {
+  border-color: var(--color-info);
+  border-style: solid;
+  background: var(--color-info-surface);
+}
+.flow-current-stage,
+.flow-current-label {
+  color: var(--color-info);
+  font-size: var(--text-meta);
+  font-weight: var(--weight-semibold);
+}
+.flow-current-stage {
+  margin: var(--space-2) 0 0;
+}
 .flow-rework {
   border-bottom: 1px dashed var(--color-border);
   padding-bottom: var(--space-2);
@@ -516,6 +501,10 @@
   .selected-task-layout {
     display: flex;
     flex-direction: column;
+  }
+  .task-workspace .workspace-flow {
+    max-height: max(var(--control-size), 40%);
+    overflow: auto;
   }
   .workspace-inspector {
     order: -1;
@@ -656,14 +645,6 @@
   }
 }
 
-.task-workspace .inspector-evidence {
-  margin: 0;
-}
-.inspector-evidence > summary {
-  align-content: center;
-  font-size: var(--text-body);
-  font-weight: var(--weight-semibold);
-}
 @media (max-width: 520px) {
   .operations-heading h1 {
     flex-basis: 100%;

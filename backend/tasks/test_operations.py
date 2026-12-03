@@ -3,6 +3,7 @@ import uuid
 import pytest
 from django.utils import timezone
 from rest_framework.test import APIClient
+from workflows.profiles import built_in_profile
 
 from .models import AgentRun, Decision, Task, WorkerStatus
 
@@ -80,6 +81,43 @@ def test_handoff_identifies_receiving_agent_instead_of_previous_author():
     assert data["tasks"][0]["operations"]["agent"] == "pi"
 
 
+@pytest.mark.parametrize(
+    ("stage", "run_stage", "state", "completed", "profile", "expected"),
+    [
+        ("backlog", None, None, False, None, None),
+        ("backlog", "refine", "running", False, None, ("refine", None)),
+        ("plan", "plan", "queued", False, None, ("plan", "plan")),
+        ("plan", "plan", "blocked", False, None, ("plan", "plan")),
+        ("plan", "plan", "running", False, "timeboxed-discovery", ("plan", "question")),
+        ("plan", "plan", "succeeded", False, None, ("plan", "approve_plan")),
+        ("integrate", "plan", "succeeded", False, None, ("integrate", "integrate")),
+        ("integrate", "integrate", "running", False, "plan-execute", ("integrate", None)),
+        (
+            "final_approval",
+            "code_review",
+            "succeeded",
+            False,
+            None,
+            ("final_approval", "final_approval"),
+        ),
+        ("final_approval", "code_review", "succeeded", True, None, None),
+        ("final_approval", "retro", "running", True, None, ("retro", None)),
+    ],
+)
+def test_flow_current_step(stage, run_stage, state, completed, profile, expected):
+    task = Task.objects.create(
+        title="Current step",
+        status=stage,
+        completed_at=timezone.now() if completed else None,
+        workflow_snapshot={"name": profile, **built_in_profile(profile)} if profile else {},
+    )
+    if run_stage:
+        AgentRun.objects.create(task=task, stage=run_stage, state=state, agent="codex", sequence=1)
+    data = APIClient().get(f"/api/v1/tasks/{task.id}/flow/").json()
+    expected_step = {"stage": expected[0], "node_id": expected[1]} if expected else None
+    assert data["current_step"] == expected_step
+
+
 def test_flow_does_not_reuse_old_review_after_revision():
     task = Task.objects.create(title="Rework", status="integrate", routing_mode="hybrid")
     for sequence, stage in [(1, "plan"), (2, "integrate"), (3, "code_review"), (4, "integrate")]:
@@ -101,6 +139,7 @@ def test_flow_does_not_reuse_old_review_after_revision():
             )
     data = APIClient().get(f"/api/v1/tasks/{task.id}/flow/").json()
     assert data["revision"] == task.revision
+    assert data["current_step"] == {"stage": "integrate", "node_id": "integrate"}
     assert next(node for node in data["nodes"] if node["id"] == "integrate")["state"] == "failed"
     assert next(node for node in data["nodes"] if node["id"] == "code_review")["state"] == "planned"
     assert len(data["runs"]) == 4
