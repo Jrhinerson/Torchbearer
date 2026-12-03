@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ComponentProps, PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { followTheme } from '../../app/theme'
 import { BrowserPanel } from './BrowserPanel'
 
 type Props = Omit<ComponentProps<typeof BrowserPanel>, 'visible'> & {
@@ -28,6 +29,10 @@ export function TaskBrowserPane({
     const target = popup && !popup.closed ? popup.document.body : dock.current
     target?.append(surface)
   }, [popup, surface])
+
+  useLayoutEffect(() => {
+    if (popup && !popup.closed) return followTheme(popup.document)
+  }, [popup])
 
   useEffect(() => {
     if (docked && window.matchMedia('(max-width: 56rem)').matches)
@@ -68,7 +73,6 @@ export function TaskBrowserPane({
     const doc = opened.document
     doc.title = 'Torchbearer Browser'
     doc.documentElement.lang = document.documentElement.lang
-    doc.documentElement.dataset.theme = document.documentElement.dataset.theme
     for (const stylesheet of document.querySelectorAll(
       'link[rel="stylesheet"], style',
     )) {

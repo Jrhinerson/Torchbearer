@@ -1,19 +1,18 @@
 # Styling system
 
-Torchbearer's styling follows the compact typography and green surfaces of the
-local T3 Code reference. Inter Variable is served with the application, the default
-palette is dark, and gold identifies primary actions.
+Torchbearer serves Inter Variable with the application and starts in Neutral Dark.
+Grove Green carries the original forest-green surfaces and gold primary actions.
 
 ## Stylesheet responsibilities
 
 The document loads `frontend/src/app/styles.css` as a stylesheet in its head. Vite
 processes its imports and font URLs for development and production, allowing the
-dark canvas and native control appearance to render before JavaScript runs.
+canvas and native control appearance to render before React mounts.
 
 | File under `frontend/src/app/` | Responsibility |
 | --- | --- |
 | `styles/fonts.css` | Local normal/italic Latin and Latin Extended font faces; UI and monospace families |
-| `styles/tokens.css` | Typography, spacing, radii, motion, and dark/light semantic palettes |
+| `styles/tokens.css` | Typography, spacing, radii, motion, and semantic color tokens for each palette and mode |
 | `styles/base.css` | Document defaults, control inheritance, selection, and keyboard focus |
 | `styles/components.css` | Shared buttons, fields, labels, badges, surfaces, and feedback |
 | `styles.css` | Imports and shell, board, card, and dialog layout |
@@ -50,22 +49,23 @@ Mobile fields use at least 16px text. Avoid fixed heights for text-bearing block
 
 ## Palettes and themes
 
-`frontend/index.html` declares `data-theme="dark"` on the root element for first
-paint. Setting it to `light` selects the companion palette. Both use the same roles:
+`frontend/index.html` declares Neutral Dark on the root and restores the saved
+browser preference before loading the stylesheet. The `data-theme` attribute
+selects the mode and `data-palette` selects Neutral, Grove Green, Ocean Blue, or
+Iris Purple. Each variant uses the same roles.
 
 - Canvas, surface, raised surface, and overlay surface establish visual depth.
-- Main and muted text distinguish content hierarchy; the muted dark color was
-  lightened from the reference to meet contrast requirements on elevated surfaces.
+- Main and muted text distinguish content hierarchy and meet the contrast target
+  on elevated surfaces.
 - Decorative borders and input borders have separate tokens. Input borders and
   focus indicators meet a 3:1 contrast target against the relevant surfaces.
-- Primary, hover, active, and primary-text roles form the gold action treatment.
+- Primary, hover, active, and primary-text roles style primary actions.
 - Success, warning, error, and information each have foreground and surface roles.
 
 `initializeTheme()` runs before mounting React. It reads `--color-canvas` for the
-browser theme-color metadata and observes changes to `data-theme`. CSS controls
-`color-scheme`, including native fields and scrollbars. A future theme preference
-control can set the root attribute; the current application defaults to dark and
-does not persist a theme preference.
+browser theme-color metadata and observes changes to the mode and palette.
+CSS controls `color-scheme` for native fields and scrollbars. The popped-out
+workspace browser follows the app's mode and palette.
 
 Use normal, hover, active, focus, disabled, and pending states when adding controls.
 Border feedback transitions are 120ms and become zero under
@@ -108,9 +108,9 @@ execution starts or stops.
 
 Running attempts rotate a ring every 0.9 seconds. Results awaiting review, blocked
 attempts, and unfinished Final Approval cards pulse a noninteractive inset and
-outer glow over four seconds; the glow uses the same primary gold as the selected
-navigation border without fading the text or controls. Completed cards and
-inactive attempts do not animate. `prefers-reduced-motion: reduce` freezes the ring
+outer glow over four seconds. The glow uses the same primary color as the selected
+navigation border. Completed cards and inactive attempts do not animate.
+`prefers-reduced-motion: reduce` freezes the ring
 and replaces the pulse with a steady glow. Agent/status labels remain available to
 assistive technology and as hover text in every state.
 

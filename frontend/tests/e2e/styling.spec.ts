@@ -1,6 +1,7 @@
 import { operationsFixture } from './fixtures/operations'
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
+import { palettes } from '../../src/app/theme'
 
 const sampleTask = {
   id: '62954ac2-0195-4b7f-8f57-1dd59a343d21',
@@ -105,21 +106,67 @@ async function expectFits(page: Page, dialog: Locator) {
   )
 }
 
-test('renders the dark palette before JavaScript runs', async ({ browser }) => {
+test('renders Neutral Dark before JavaScript runs', async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false })
   try {
     const page = await context.newPage()
     await page.goto('/')
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-palette',
+      'neutral',
+    )
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
     await expect(page.locator('html')).toHaveCSS(
       'background-color',
-      'rgb(27, 40, 33)',
+      'rgb(23, 25, 29)',
     )
   } finally {
     await context.close()
   }
 })
+
+test('restores a saved palette before the app starts', async ({ page }) => {
+  await page.route('**/src/main.tsx', (route) => route.abort())
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'torchbearer:theme',
+      JSON.stringify({ mode: 'light', light: 'ocean', dark: 'grove' }),
+    )
+  })
+  await page.goto('/settings')
+  const root = page.locator('html')
+  await expect(root).toHaveAttribute('data-theme', 'light')
+  await expect(root).toHaveAttribute('data-palette', 'ocean')
+  await expect(root).toHaveCSS('background-color', 'rgb(240, 247, 250)')
+  await expect(page.locator('#root')).toBeEmpty()
+})
+
+for (const storage of ['malformed', 'unknown values', 'unavailable'] as const) {
+  test(`uses Neutral Dark with ${storage} theme storage`, async ({ page }) => {
+    await page.addInitScript((storage) => {
+      if (storage === 'unavailable') {
+        Object.defineProperty(window, 'localStorage', {
+          get() {
+            throw new DOMException('Storage is disabled', 'SecurityError')
+          },
+        })
+      } else {
+        localStorage.setItem(
+          'torchbearer:theme',
+          storage === 'malformed'
+            ? '{'
+            : JSON.stringify({ mode: 'unknown', dark: 'unknown' }),
+        )
+      }
+    }, storage)
+    await seedBoard(page)
+    const root = page.locator('html')
+    await expect(root).toHaveAttribute('data-theme', 'dark')
+    await expect(root).toHaveAttribute('data-palette', 'neutral')
+    await expect(root).toHaveCSS('background-color', 'rgb(23, 25, 29)')
+  })
+}
 
 test('uses actual locally served Inter fonts, including extended and italic faces', async ({
   page,
@@ -192,14 +239,22 @@ test('keeps the workspace usable when font delivery fails', async ({
   ).toBeFocused()
 })
 
-for (const theme of ['dark', 'light'] as const) {
-  test(`${theme} theme keeps controls, feedback, and browser chrome readable`, async ({
+const themeVariants = ['dark', 'light'].flatMap((theme) =>
+  palettes.map((palette) => ({ theme, palette })),
+)
+
+for (const { theme, palette } of themeVariants) {
+  test(`${palette} ${theme} keeps controls, feedback, and browser chrome readable`, async ({
     page,
   }, testInfo) => {
     await seedBoard(page)
-    await page.evaluate((value) => {
-      document.documentElement.dataset.theme = value
-    }, theme)
+    await page.evaluate(
+      ({ theme, palette }) => {
+        document.documentElement.dataset.theme = theme
+        document.documentElement.dataset.palette = palette
+      },
+      { theme, palette },
+    )
     await page
       .getByRole('article', { name: sampleTask.title })
       .getByRole('button', { name: `Expand ${sampleTask.title}`, exact: true })
@@ -279,6 +334,13 @@ for (const theme of ['dark', 'light'] as const) {
       fullPage: true,
     })
 
+    const trigger = page.getByRole('button', { name: 'New Task', exact: true })
+    const columns = page.getByRole('region', { name: 'Operations columns' })
+    await page.bringToFront()
+    await trigger.press('Tab')
+    await expect(columns).toBeFocused()
+    await expect(columns).toHaveCSS('outline-style', 'solid')
+
     const dialog = await openComposer(page)
     const title = dialog.getByLabel('Title', { exact: false })
     await title.fill('Preserve context on a failed save')
@@ -311,12 +373,7 @@ for (const theme of ['dark', 'light'] as const) {
       fullPage: true,
     })
     await page.keyboard.press('Escape')
-    const trigger = page.getByRole('button', { name: 'New Task', exact: true })
     await expect(trigger).toBeFocused()
-    await page.getByRole('region', { name: 'Operations columns' }).focus()
-    await expect(
-      page.getByRole('region', { name: 'Operations columns' }),
-    ).toHaveCSS('outline-style', 'solid')
   })
 }
 

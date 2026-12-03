@@ -210,6 +210,13 @@ test('browses and annotates a dev server from the workspace page', async ({
     await page.mouse.move(gripBox.x - 70, gripBox.y + 50, { steps: 5 })
     await page.mouse.up()
     const popup = await openedPopup
+    await expect(popup.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light'
+      document.documentElement.dataset.palette = 'grove'
+    })
+    await expect(popup.locator('html')).toHaveAttribute('data-palette', 'grove')
+    await expect(popup.locator('html')).toHaveCSS('color-scheme', 'light')
     await expect(
       popup.getByRole('img', { name: 'Browser viewport' }),
     ).toHaveAttribute('width', '1100')
