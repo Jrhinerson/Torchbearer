@@ -1,6 +1,76 @@
 import { expect, test } from '@playwright/test'
 import type { WorkType } from '../../src/features/workflows/api'
 
+test('browses skills and keeps the selected tab in browser history', async ({
+  page,
+}) => {
+  await page.goto('/workflows?tab=skills')
+  const skillsTab = page.getByRole('tab', { name: 'Skills', exact: true })
+  const assignmentsTab = page.getByRole('tab', {
+    name: 'Assignments',
+    exact: true,
+  })
+  const mapTab = page.getByRole('tab', { name: 'Workflow map', exact: true })
+  const panel = page.getByRole('tabpanel', { name: 'Skills', exact: true })
+  const search = panel.getByRole('searchbox', { name: 'Search skills' })
+  const skills = panel.getByRole('list', { name: 'Available skills' })
+  await expect(skills.getByRole('listitem')).toHaveCount(16)
+  await search.fill('failing test at a public interface')
+  await expect(skills.getByRole('listitem')).toHaveCount(1)
+  await expect(skills.getByRole('heading')).toHaveText(
+    'Test-driven development',
+  )
+  await search.fill('unmatched skill')
+  await expect(panel.getByText('No skills match your search.')).toBeVisible()
+
+  await skillsTab.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(assignmentsTab).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(mapTab).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(skillsTab).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(assignmentsTab).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
+  await expect(skillsTab).toBeFocused()
+  await page.goBack()
+  await expect(assignmentsTab).toHaveAttribute('aria-selected', 'true')
+  await page.goForward()
+  await page.reload()
+  await expect(skillsTab).toHaveAttribute('aria-selected', 'true')
+  await expect(skills.getByRole('listitem')).toHaveCount(16)
+})
+
+test('recovers from a skills catalogue load error on a narrow screen', async ({
+  page,
+}) => {
+  const route = '**/api/v1/workflows/skills/'
+  await page.route(route, (request) =>
+    request.fulfill({
+      status: 503,
+      json: { detail: 'Skills temporarily unavailable.' },
+    }),
+  )
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.goto('/workflows?tab=skills')
+  const panel = page.getByRole('tabpanel', { name: 'Skills', exact: true })
+  await expect(panel.getByRole('alert')).toContainText(
+    'Skills temporarily unavailable.',
+  )
+  await page.unroute(route)
+  await panel.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(
+    panel.getByRole('heading', { name: 'Test-driven development' }),
+  ).toBeVisible()
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%'
+  })
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(321)
+})
+
 test.afterEach(async ({ request }) => {
   const response = await request.get('/api/v1/work-types/')
   const workTypes: WorkType[] = await response.json()
@@ -116,7 +186,7 @@ test('recovers from catalogue load errors', async ({ page }) => {
   await expect(page.getByRole('article')).toHaveCount(19)
 })
 
-test('uses up to three columns and stays readable at narrow widths', async ({
+test('fills the content width and stays readable at narrow widths', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1600, height: 1000 })
@@ -132,6 +202,18 @@ test('uses up to three columns and stays readable at narrow widths', async ({
   expect(secondWide.x).toBeGreaterThanOrEqual(firstWide.x + firstWide.width)
   expect(thirdWide.x).toBeGreaterThanOrEqual(secondWide.x + secondWide.width)
   expect(fourthWide.y).toBeGreaterThanOrEqual(firstWide.y + firstWide.height)
+  await page.setViewportSize({ width: 1920, height: 1000 })
+  await expect
+    .poll(() =>
+      page.locator('main').evaluate((main) => {
+        const right =
+          main.getBoundingClientRect().right -
+          parseFloat(getComputedStyle(main).paddingRight)
+        const fourthCard = main.querySelectorAll('article')[3]
+        return Math.abs(fourthCard.getBoundingClientRect().right - right)
+      }),
+    )
+    .toBeLessThan(1)
   await page.setViewportSize({ width: 1280, height: 900 })
   const firstMedium = (await cards.nth(0).boundingBox())!
   const secondMedium = (await cards.nth(1).boundingBox())!

@@ -7,6 +7,7 @@ from django.views.decorators.csrf import csrf_protect
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from tasks.practices import CATALOG
 
 from .models import WorkflowDefinition, WorkType
 from .serializers import (
@@ -31,6 +32,17 @@ class WorkflowListView(LocalView):
         )
 
 
+class WorkflowSkillListView(LocalView):
+    def get(self, request):
+        skills = sorted(CATALOG.items(), key=lambda item: item[1].name.casefold())
+        return Response(
+            [
+                {"id": skill_id, "name": skill.name, "description": skill.description}
+                for skill_id, skill in skills
+            ]
+        )
+
+
 class WorkflowGraphView(LocalView):
     def get(self, request, key):
         workflow = get_object_or_404(WorkflowDefinition, pk=key)
@@ -45,15 +57,18 @@ class WorkflowGraphView(LocalView):
                 status=400,
             )
         values = serializer.validated_data
+        changes = {
+            "graph": values["graph"],
+            "graph_revision": F("graph_revision") + 1,
+            "graph_updated_at": timezone.now(),
+        }
+        if "skill_ids" in values:
+            changes["skill_ids"] = values["skill_ids"]
         # The first database operation is a conditional write. Keeping the expected
         # revision in this UPDATE prevents a stale tab from winning a read/write race.
         changed = WorkflowDefinition.objects.filter(
             pk=key, graph_revision=values["revision"], graph__isnull=False
-        ).update(
-            graph=values["graph"],
-            graph_revision=F("graph_revision") + 1,
-            graph_updated_at=timezone.now(),
-        )
+        ).update(**changes)
         workflow = get_object_or_404(WorkflowDefinition, pk=key)
         if not changed:
             detail = (

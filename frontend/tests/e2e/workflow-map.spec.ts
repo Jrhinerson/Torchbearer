@@ -269,6 +269,80 @@ test('adds and removes a step with explicit connection review', async ({
   await expect(page.locator('.react-flow__node')).toHaveCount(4)
 })
 
+test('edits skills on individual steps and shows them in the diagram', async ({
+  page,
+}) => {
+  await page.goto('/workflows?tab=map&workflow=plan-execute')
+  const scope = page.locator('.react-flow__node[data-id="scope"]')
+  const validate = page.locator('.react-flow__node[data-id="validate"]')
+  const diagramSkills = validate.getByRole('list', { name: 'Step skills' })
+  const stepSkills = page.getByRole('region', { name: 'Step skills' })
+  const save = page.getByRole('button', { name: 'Save workflow', exact: true })
+
+  await validate.click()
+  await page.getByRole('button', { name: 'Edit workflow', exact: true }).click()
+  await expect(stepSkills.getByText('No skills attached.')).toBeVisible()
+  await stepSkills
+    .getByRole('button', { name: 'Add skill', exact: true })
+    .click()
+  const search = stepSkills.getByRole('searchbox', {
+    name: 'Search available skills',
+  })
+  for (const skill of ['Code review', 'Research', 'Test-driven development']) {
+    await search.fill(skill)
+    await stepSkills
+      .getByRole('button', { name: `Add ${skill}`, exact: true })
+      .click()
+  }
+  await expect(diagramSkills).toContainText('Code review')
+  await expect(diagramSkills).toContainText('Research')
+  await expect(diagramSkills).toContainText('+1 more')
+
+  await scope.click()
+  await expect(stepSkills.getByText('No skills attached.')).toBeVisible()
+  await stepSkills
+    .getByRole('button', { name: 'Add skill', exact: true })
+    .click()
+  await search.fill('Research')
+  await stepSkills
+    .getByRole('button', { name: 'Add Research', exact: true })
+    .click()
+  await expect(scope.getByRole('list', { name: 'Step skills' })).toHaveText(
+    'Research',
+  )
+  await save.click()
+  await expect(page.getByText('Workflow saved.', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(diagramSkills).toContainText('+1 more')
+
+  await validate.click()
+  const inspector = page.getByRole('complementary', { name: '03 Validate' })
+  await expect(
+    inspector.getByRole('list', { name: 'Step skills' }).getByRole('listitem'),
+  ).toHaveText(['Code review', 'Research', 'Test-driven development'])
+  await page.getByRole('button', { name: 'Edit workflow', exact: true }).click()
+  await stepSkills
+    .getByRole('button', { name: 'Remove Research', exact: true })
+    .click()
+  await expect(diagramSkills).toContainText('Test-driven development')
+  await expect(diagramSkills).not.toContainText('Research')
+  await save.click()
+  await expect(page.getByText('Workflow saved.', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(diagramSkills).toContainText('Test-driven development')
+  await expect(diagramSkills).not.toContainText('Research')
+  await expect(scope.getByRole('list', { name: 'Step skills' })).toHaveText(
+    'Research',
+  )
+  await page.getByRole('button', { name: 'Ordered steps', exact: true }).click()
+  await expect(
+    page
+      .getByRole('list', { name: 'Workflow steps' })
+      .getByRole('list', { name: 'Step skills' })
+      .nth(1),
+  ).toContainText('Test-driven development')
+})
+
 test('retains the draft after a failed save and retries successfully', async ({
   page,
 }) => {
@@ -539,6 +613,17 @@ test('keeps desktop and narrow layouts usable in both themes and at text zoom', 
   await page.setViewportSize({ width: 1600, height: 1000 })
   await page.goto('/workflows?tab=map&workflow=plan-execute')
   await expect(page.locator('.react-flow__node')).toHaveCount(4)
+  await expect
+    .poll(() =>
+      page.locator('.workflow-canvas').evaluate((canvas) => {
+        const main = canvas.closest('main')!
+        const contentRight =
+          main.getBoundingClientRect().right -
+          parseFloat(getComputedStyle(main).paddingRight)
+        return Math.abs(canvas.getBoundingClientRect().right - contentRight)
+      }),
+    )
+    .toBeLessThan(1)
   await page.screenshot({
     path: testInfo.outputPath('workflow-map-desktop.png'),
     fullPage: true,

@@ -5,6 +5,12 @@ import { getWorkflowGraph, saveWorkflowGraph } from './api'
 import type { WorkflowGraph, WorkflowGraphDetail } from './api'
 import { graphErrors } from './graph'
 
+interface WorkflowDraft {
+  base: WorkflowGraphDetail
+  graph: WorkflowGraph
+  skillIds: string[]
+}
+
 function errorMessages(value: unknown): string[] {
   if (typeof value === 'string') return [value]
   if (Array.isArray(value)) return value.flatMap(errorMessages)
@@ -17,10 +23,7 @@ export function useWorkflowEditor(
   detail: WorkflowGraphDetail | null,
   onSaved: (value: WorkflowGraphDetail) => void,
 ) {
-  const [draft, setDraft] = useState<{
-    base: WorkflowGraphDetail
-    graph: WorkflowGraph
-  } | null>(null)
+  const [draft, setDraft] = useState<WorkflowDraft | null>(null)
   const [pending, setPending] = useState<'save' | 'reload' | null>(null)
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<string[]>([])
@@ -29,8 +32,13 @@ export function useWorkflowEditor(
   const [latest, setLatest] = useState<WorkflowGraphDetail | null>(null)
   const [navigation, setNavigation] = useState<(() => void) | null>(null)
   const busy = pending !== null
+  const skillsChanged =
+    draft &&
+    JSON.stringify(draft.skillIds) !== JSON.stringify(draft.base.skill_ids)
   const dirty = Boolean(
-    draft && JSON.stringify(draft.graph) !== JSON.stringify(draft.base.graph),
+    draft &&
+    (skillsChanged ||
+      JSON.stringify(draft.graph) !== JSON.stringify(draft.base.graph)),
   )
   const errors = draft ? graphErrors(draft.graph) : []
 
@@ -64,12 +72,18 @@ export function useWorkflowEditor(
   function start() {
     if (!detail?.graph || busy) return
     reset()
-    setDraft({ base: detail, graph: structuredClone(detail.graph) })
+    setDraft({
+      base: detail,
+      graph: structuredClone(detail.graph),
+      skillIds: [...detail.skill_ids],
+    })
   }
 
-  function change(graph: WorkflowGraph) {
+  function updateDraft(
+    changes: Partial<Pick<WorkflowDraft, 'graph' | 'skillIds'>>,
+  ) {
     if (busy) return
-    setDraft((current) => current && { ...current, graph })
+    setDraft((current) => current && { ...current, ...changes })
     setFieldErrors([])
     setNotice('')
     if (!conflict) setError('')
@@ -92,6 +106,7 @@ export function useWorkflowEditor(
         draft.base.key,
         draft.graph,
         draft.base.revision,
+        skillsChanged ? draft.skillIds : undefined,
       )
       onSaved(result)
       reset()
@@ -169,7 +184,9 @@ export function useWorkflowEditor(
     latest,
     navigation,
     start,
-    change,
+    change: (graph: WorkflowGraph) => updateDraft({ graph }),
+    changeSkills: (skillIds: string[]) =>
+      updateDraft({ skillIds: [...skillIds].sort() }),
     cancel,
     save,
     loadLatest,

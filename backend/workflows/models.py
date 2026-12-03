@@ -12,6 +12,7 @@ class WorkflowDefinition(models.Model):
     graph = models.JSONField(null=True, blank=True, default=None)
     graph_revision = models.PositiveIntegerField(default=0)
     graph_updated_at = models.DateTimeField(null=True, blank=True)
+    skill_ids = models.JSONField(default=list, blank=True)
     display_order = models.PositiveSmallIntegerField()
     definition_version = models.PositiveIntegerField(default=1)
     execution_profile = models.JSONField(default=dict)
