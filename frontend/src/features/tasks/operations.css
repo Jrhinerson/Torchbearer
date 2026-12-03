@@ -294,13 +294,7 @@
 .workspace-back {
   white-space: nowrap;
 }
-.workspace-tabs,
-.workspace-view-tabs {
-  display: flex;
-  gap: var(--space-2);
-}
-.workspace-tabs [aria-selected='true'],
-.workspace-tabs [aria-pressed='true'] {
+.workspace-browser-toggle[aria-pressed='true'] {
   color: var(--color-primary);
   background: var(--color-surface-active);
 }
@@ -310,11 +304,9 @@
     row-gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
   }
-  .workspace-tabs {
+  .workspace-browser-toggle {
     grid-column: 1 / -1;
-    gap: var(--space-1);
-  }
-  .workspace-tabs .button {
+    justify-self: start;
     padding-inline: var(--space-1);
     font-size: var(--text-compact);
     white-space: nowrap;
@@ -328,16 +320,12 @@
   min-height: 0;
   overflow: hidden;
 }
-.selected-task-content,
-.selected-task-content > div:not([hidden]) {
+.selected-task-content {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-width: 0;
   min-height: 0;
-}
-.selected-task-content [hidden] {
-  display: none !important;
 }
 .workspace-flow {
   flex-shrink: 0;
@@ -370,14 +358,6 @@
 }
 .workspace-inspector > summary {
   display: none;
-}
-.workspace-changes {
-  padding: var(--space-4);
-  overflow: auto;
-}
-.workspace-changes .run-log {
-  max-height: none;
-  flex-shrink: 0;
 }
 .decision-inspector {
   padding: var(--space-4);

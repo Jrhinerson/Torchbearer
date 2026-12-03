@@ -143,13 +143,6 @@ export interface RunHistory {
   runs: Run[]
   decisions: Decision[]
 }
-export interface WorkspaceChanges {
-  preview_loaded?: boolean
-  diff: string
-  fingerprint: string
-  truncated: boolean
-}
-
 export interface DecisionArtifact {
   question: string
   findings: { summary: string; source: string }[]
@@ -424,5 +417,3 @@ export const cancelRun = (task: Task) =>
   )
 export const getRuns = (id: string, signal?: AbortSignal) =>
   requestJson<RunHistory>(`tasks/${id}/runs/`, { signal })
-export const getWorkspace = (id: string, signal?: AbortSignal) =>
-  requestJson<WorkspaceChanges>(`tasks/${id}/workspace/`, { signal })

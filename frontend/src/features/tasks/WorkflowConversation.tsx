@@ -381,7 +381,7 @@ export function WorkflowConversation({
                       (refining
                         ? 'Review the settled decisions before starting Plan.'
                         : finalReview
-                          ? 'Review the results and code changes before giving final approval.'
+                          ? 'Review the delivered result before giving final approval.'
                           : 'Approve this result when you are ready to move forward.')}
                   </p>
                 </div>

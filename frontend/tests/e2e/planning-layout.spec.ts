@@ -196,8 +196,6 @@ async function openPlanning(
     route.fulfill({
       json: {
         fingerprint: 'snapshot',
-        diff: '+Reviewed change',
-        truncated: false,
       },
     }),
   )
@@ -210,7 +208,7 @@ async function openPlanning(
     .getByRole('button', { name: `Open ${task.title}`, exact: true })
     .click()
   const workspace = page.getByRole('region', { name: task.title, exact: true })
-  await workspace.getByRole('tab', { name: 'Workspace', exact: true }).click()
+  await expect(workspace).toBeVisible()
   return workspace
 }
 
@@ -358,11 +356,9 @@ for (const status of ['backlog', 'retro']) {
         expect(
           (await workspace.locator('.workspace-heading').boundingBox())!.height,
         ).toBeLessThan(160)
-        expect(
-          (await workspace
-            .getByRole('tablist', { name: 'Task views' })
-            .boundingBox())!.height,
-        ).toBeLessThan(80)
+        await expect(
+          workspace.getByRole('button', { name: 'Browser', exact: true }),
+        ).toBeVisible()
       }
       const label =
         status === 'backlog'
@@ -579,13 +575,6 @@ for (const stage of reviewStages) {
       const after = await composer.boundingBox()
       expect(Math.abs(before!.y - after!.y)).toBeLessThan(2)
       await workspace.getByRole('button', { name: 'Jump to latest' }).click()
-      await workspace.getByRole('tab', { name: 'Changes', exact: true }).click()
-      await expect(
-        workspace.getByText('+Reviewed change', { exact: true }),
-      ).toBeVisible()
-      await workspace
-        .getByRole('tab', { name: 'Workspace', exact: true })
-        .click()
       await expect(workspace.getByLabel('Run history')).toHaveCount(0)
       await workspace
         .getByLabel('Revision or rework instructions')

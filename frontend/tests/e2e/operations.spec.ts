@@ -279,16 +279,14 @@ test('uses a selected discovery workflow through decision acceptance', async ({
   ).toBeVisible()
 })
 
-test('preserves selected evidence and drafts across workspace tabs and failed refreshes', async ({
-  page,
-}) => {
+test('preserves drafts across failed workspace refreshes', async ({ page }) => {
   await page.goto('/')
   const token = (await (await page.request.get('/api/v1/csrf/')).json())
     .csrfToken
   const repositories = await (
     await page.request.get('/api/v1/repositories/')
   ).json()
-  const title = `Operations evidence ${Date.now()}`
+  const title = `Workspace refresh ${Date.now()}`
   const created = await (
     await page.request.post('/api/v1/tasks/', {
       headers: { 'X-CSRFToken': token },
@@ -302,9 +300,6 @@ test('preserves selected evidence and drafts across workspace tabs and failed re
   await page.getByRole('button', { name: `Open ${title}`, exact: true }).click()
   const workspace = page.getByRole('region', { name: title, exact: true })
   await expect(
-    workspace.getByRole('tab', { name: 'Workspace', exact: true }),
-  ).toHaveAttribute('aria-selected', 'true')
-  await expect(
     workspace.getByRole('button', {
       name: 'Approve plan & start Integrate',
       exact: true,
@@ -313,21 +308,9 @@ test('preserves selected evidence and drafts across workspace tabs and failed re
   await expect(
     workspace.getByRole('complementary', { name: 'Task details and actions' }),
   ).toContainText('Decision required')
-  await workspace.getByRole('tab', { name: 'Workspace', exact: true }).click()
   await workspace
     .getByLabel('Message your planning agent')
     .fill('Keep this draft')
-  await workspace.getByRole('tab', { name: 'Changes', exact: true }).click()
-  await workspace.getByRole('tab', { name: 'Workspace', exact: true }).click()
-  await expect(workspace.getByLabel('Message your planning agent')).toHaveValue(
-    'Keep this draft',
-  )
-  await expect(workspace.getByLabel('Message your planning agent')).toHaveValue(
-    'Keep this draft',
-  )
-  await expect(workspace.getByLabel('Message your planning agent')).toHaveValue(
-    'Keep this draft',
-  )
   const flowUrl = `**/api/v1/tasks/${created.id}/flow/`
   await page.route(flowUrl, (route) =>
     route.fulfill({ status: 500, json: { detail: 'Flow refresh failed' } }),
@@ -354,8 +337,9 @@ test('preserves selected evidence and drafts across workspace tabs and failed re
       exact: true,
     }),
   ).toBeEnabled()
-  await expect(workspace).toBeVisible()
-  await expect(workspace.getByRole('tab')).toHaveText(['Workspace', 'Changes'])
+  await expect(workspace.getByLabel('Message your planning agent')).toHaveValue(
+    'Keep this draft',
+  )
   await expect(
     workspace.getByRole('button', { name: 'Focus workspace' }),
   ).toHaveCount(0)
@@ -537,7 +521,7 @@ test('retries a failed attempt from the shared composer and preserves the source
   ).toBe('failed')
 })
 
-test('revalidates unchanged flows and fetches full diffs only when opened', async ({
+test('revalidates unchanged flows and checks only workspace fingerprints', async ({
   page,
 }) => {
   await page.goto('/')
@@ -558,13 +542,12 @@ test('revalidates unchanged flows and fetches full diffs only when opened', asyn
     data: { action: 'start', revision: task.revision },
   })
   let previews = 0
+  let fingerprints = 0
   page.on('request', (request) => {
     const url = new URL(request.url())
-    if (
-      url.pathname.endsWith(`/tasks/${task.id}/workspace/`) &&
-      !url.searchParams.has('fingerprint')
-    )
-      previews++
+    if (!url.pathname.endsWith(`/tasks/${task.id}/workspace/`)) return
+    if (url.searchParams.get('fingerprint') === '1') fingerprints++
+    else previews++
   })
   await page
     .getByRole('button', { name: `Open ${task.title}`, exact: true })
@@ -581,18 +564,12 @@ test('revalidates unchanged flows and fetches full diffs only when opened', asyn
       response.url().endsWith(`/tasks/${task.id}/flow/`) &&
       response.status() === 304,
   )
+  await expect.poll(() => fingerprints).toBeGreaterThanOrEqual(2)
   expect(previews).toBe(0)
-  await workspace.getByRole('tab', { name: 'Changes', exact: true }).click()
+  await expect(workspace.getByRole('tab')).toHaveCount(0)
   await expect(
-    workspace.getByRole('tabpanel', { name: 'Changes', exact: true }),
-  ).toContainText('No code changes.')
-  expect(previews).toBe(1)
-  await page.waitForResponse(
-    (response) =>
-      response.url().endsWith(`/tasks/${task.id}/flow/`) &&
-      response.status() === 304,
-  )
-  expect(previews).toBe(1)
+    workspace.getByText('Current workspace changes', { exact: true }),
+  ).toHaveCount(0)
 })
 
 for (const height of [850, 1100]) {
@@ -665,10 +642,7 @@ for (const height of [850, 1100]) {
       page.getByRole('region', { name: 'Agent task activity' }),
     ).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect(workspace.getByRole('tab')).toHaveText([
-      'Workspace',
-      'Changes',
-    ])
+    await expect(workspace.getByRole('tab')).toHaveCount(0)
     await expect(
       workspace.getByRole('button', { name: 'Browser', exact: true }),
     ).toBeVisible()
@@ -694,8 +668,13 @@ for (const height of [850, 1100]) {
     expect(workspaceBounds.width).toBe(boardBounds.width)
     const message = workspace.getByLabel('Message your planning agent')
     await message.fill('Keep this draft in the workspace.')
-    await workspace.getByRole('tab', { name: 'Changes', exact: true }).click()
-    await workspace.getByRole('tab', { name: 'Workspace', exact: true }).click()
+    const browser = workspace.getByRole('button', {
+      name: 'Browser',
+      exact: true,
+    })
+    await browser.click()
+    await expect(browser).toHaveAttribute('aria-pressed', 'true')
+    await browser.click()
     await expect(message).toHaveValue('Keep this draft in the workspace.')
     await expect(workspace.locator('.planning-composer')).toBeInViewport()
     await page.keyboard.press('Escape')
