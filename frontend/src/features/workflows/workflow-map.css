@@ -76,6 +76,17 @@
 .workflow-skills h2 {
   font-size: var(--text-body);
 }
+.workflow-step-skills {
+  display: grid;
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+  border-block: var(--border-width) solid var(--color-border);
+  min-width: 0;
+}
+.workflow-step-skills .workflow-attached-skills,
+.workflow-step-skills .workflow-skill-options {
+  padding-left: 0;
+}
 .workflow-attached-skills,
 .workflow-skill-options {
   margin: 0;
@@ -305,6 +316,24 @@
   gap: 8px;
   padding-left: 16px;
   margin: 0;
+}
+.workflow-node-skills {
+  display: grid;
+  gap: 4px;
+}
+.workflow-node-skills ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0;
+  list-style: none;
+}
+.workflow-node-skills li.badge {
+  display: inline-flex;
+  max-width: 100%;
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  white-space: normal;
 }
 .workflow-node .badge {
   justify-self: start;

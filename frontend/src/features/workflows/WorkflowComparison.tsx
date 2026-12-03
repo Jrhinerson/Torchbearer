@@ -1,6 +1,6 @@
-import type { WorkflowGraph, WorkflowSkill } from './api'
+import type { WorkflowGraph } from './api'
 import { orderedNodes } from './graph'
-import { RequirementList } from './WorkflowRequirements'
+import { RequirementList, StepSkillList } from './WorkflowRequirements'
 
 interface ComparedWorkflow {
   graph: WorkflowGraph
@@ -10,13 +10,12 @@ interface ComparedWorkflow {
 export function WorkflowComparison({
   latest,
   draft,
-  skills,
+  skillNames,
 }: {
   latest: ComparedWorkflow
   draft: ComparedWorkflow
-  skills: WorkflowSkill[] | null
+  skillNames: ReadonlyMap<string, string>
 }) {
-  const names = new Map(skills?.map((skill) => [skill.id, skill.name]))
   return (
     <div className="workflow-comparison">
       {[
@@ -33,7 +32,7 @@ export function WorkflowComparison({
           {skillIds.length ? (
             <ul aria-label="Attached skills">
               {skillIds.map((id) => (
-                <li key={id}>{names.get(id) ?? id}</li>
+                <li key={id}>{skillNames.get(id) ?? id}</li>
               ))}
             </ul>
           ) : (
@@ -43,6 +42,11 @@ export function WorkflowComparison({
             <details key={node.id}>
               <summary>{node.title}</summary>
               <p>{node.description}</p>
+              <StepSkillList
+                skillIds={node.skill_ids}
+                skillNames={skillNames}
+                nested
+              />
               <RequirementList requirements={node.requirements} />
               <p>Outputs: {node.outputs.join('; ') || 'None specified'}</p>
               {node.iteration_note && <p>Iteration: {node.iteration_note}</p>}

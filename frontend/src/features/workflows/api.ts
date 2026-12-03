@@ -35,6 +35,7 @@ export interface WorkflowNode {
   description: string
   requirements: WorkflowRequirement[]
   outputs: string[]
+  skill_ids?: string[]
   iteration_note?: string
   position: { x: number; y: number }
 }

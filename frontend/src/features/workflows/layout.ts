@@ -12,7 +12,10 @@ export function arrangeGraph(graph: WorkflowGraph): WorkflowGraph {
   })
   dag.setDefaultEdgeLabel(() => ({}))
   for (const node of graph.nodes)
-    dag.setNode(node.id, { width: 260, height: 340 })
+    dag.setNode(node.id, {
+      width: 260,
+      height: node.skill_ids?.length ? 428 : 340,
+    })
   for (const edge of graph.edges) dag.setEdge(edge.source, edge.target)
   layout(dag)
   return {
@@ -22,8 +25,8 @@ export function arrangeGraph(graph: WorkflowGraph): WorkflowGraph {
       return {
         ...node,
         position: {
-          x: Math.round(position.x - 130),
-          y: Math.round(position.y - 170),
+          x: Math.round(position.x - position.width / 2),
+          y: Math.round(position.y - position.height / 2),
         },
       }
     }),

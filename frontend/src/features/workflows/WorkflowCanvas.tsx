@@ -12,7 +12,11 @@ import '@xyflow/react/dist/style.css'
 import type { WorkflowGraph, WorkflowNode } from './api'
 import { canConnect, orderedNodes } from './graph'
 
-type CanvasNode = Node<{ node: WorkflowNode; number: number }, 'workflow'>
+type CanvasNode = Node<
+  { node: WorkflowNode; number: number; skills: string[] },
+  'workflow'
+>
+const visibleSkillCount = 2
 
 function WorkflowCard({ data }: NodeProps<CanvasNode>) {
   return (
@@ -22,6 +26,23 @@ function WorkflowCard({ data }: NodeProps<CanvasNode>) {
         <span>{String(data.number).padStart(2, '0')}</span> {data.node.title}
       </h3>
       <p>{data.node.description}</p>
+      {data.skills.length > 0 && (
+        <div className="workflow-node-skills">
+          <h4>Skills</h4>
+          <ul aria-label="Step skills">
+            {data.skills.slice(0, visibleSkillCount).map((skill) => (
+              <li className="badge" key={skill}>
+                {skill}
+              </li>
+            ))}
+            {data.skills.length > visibleSkillCount && (
+              <li className="badge">
+                +{data.skills.length - visibleSkillCount} more
+              </li>
+            )}
+          </ul>
+        </div>
+      )}
       <h4>Before moving on</h4>
       <ul>
         {data.node.requirements.slice(0, 2).map((item) => (
@@ -49,12 +70,14 @@ const fitOptions = {
 
 export default function WorkflowCanvas({
   graph,
+  skillNames,
   selected,
   onSelect,
   editing = false,
   onChange,
 }: {
   graph: WorkflowGraph
+  skillNames: ReadonlyMap<string, string>
   selected: string | null
   onSelect: (id: string | null) => void
   editing?: boolean
@@ -82,15 +105,23 @@ export default function WorkflowCanvas({
   }, [])
   const nodes = useMemo(
     () =>
-      orderedNodes(graph).map((node, index): CanvasNode => ({
-        id: node.id,
-        type: 'workflow',
-        position: node.position,
-        selected: node.id === selected,
-        data: { node, number: index + 1 },
-        ariaLabel: `${index + 1}. ${node.title}. ${node.requirements.length} requirements.`,
-      })),
-    [graph, selected],
+      orderedNodes(graph).map((node, index): CanvasNode => {
+        const skills = (node.skill_ids ?? []).map(
+          (id) => skillNames.get(id) ?? id,
+        )
+        const label = `${index + 1}. ${node.title}. ${node.requirements.length} requirements.`
+        return {
+          id: node.id,
+          type: 'workflow',
+          position: node.position,
+          selected: node.id === selected,
+          data: { node, number: index + 1, skills },
+          ariaLabel: skills.length
+            ? `${label} Skills include ${skills.join(', ')}.`
+            : label,
+        }
+      }),
+    [graph, selected, skillNames],
   )
   const edges = useMemo(
     () =>

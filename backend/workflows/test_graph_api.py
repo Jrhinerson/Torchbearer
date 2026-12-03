@@ -82,6 +82,47 @@ def test_invalid_skill_selections_do_not_change_the_workflow(client, skill_ids):
     assert WorkflowDefinition.objects.values().get(pk="plan-execute") == before
 
 
+def test_skills_round_trip_as_part_of_individual_steps(client):
+    data = payload()
+    scope, implement, validate, *_ = data["graph"]["nodes"]
+    scope["skill_ids"] = ["research"]
+    validate["skill_ids"] = ["research", "tdd"]
+
+    response = save(client, data)
+    assert response.status_code == 200
+    url = reverse("workflow-graph", kwargs={"key": "plan-execute"})
+    saved = client.get(url).json()
+    assert saved["graph"]["nodes"] == data["graph"]["nodes"]
+    assert "skill_ids" not in implement
+    assert saved["skill_ids"] == []
+
+    del validate["skill_ids"]
+    assert save(client, data).status_code == 409
+    response = save(client, {**data, "revision": saved["revision"]})
+    assert response.status_code == 200
+    assert response.json()["graph"]["nodes"][0]["skill_ids"] == ["research"]
+    assert "skill_ids" not in response.json()["graph"]["nodes"][2]
+
+
+@pytest.mark.parametrize(
+    ("skill_ids", "path"),
+    [
+        (["unknown"], "nodes.0.skill_ids.0"),
+        (["tdd", "tdd"], "nodes.0.skill_ids.1"),
+        ([{}], "nodes.0.skill_ids.0"),
+        (None, "nodes.0.skill_ids"),
+        ("tdd", "nodes.0.skill_ids"),
+    ],
+)
+def test_invalid_step_skills_do_not_change_the_graph(client, skill_ids, path):
+    before = WorkflowDefinition.objects.values().get(pk="plan-execute")
+    data = payload()
+    data["graph"]["nodes"][0]["skill_ids"] = skill_ids
+    response = save(client, data)
+    assert response.status_code == 400 and path in response.json()["errors"]["graph"]
+    assert WorkflowDefinition.objects.values().get(pk="plan-execute") == before
+
+
 @pytest.mark.parametrize("problem", ["cycle", "disconnected", "blank", "unknown-field"])
 def test_invalid_graph_saves_return_paths_and_leave_all_data_unchanged(client, problem):
     before = list(WorkflowDefinition.objects.values())

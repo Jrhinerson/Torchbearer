@@ -4,6 +4,8 @@ import json
 import math
 import re
 
+from tasks.practices import CATALOG
+
 MAX_GRAPH_BYTES = 256 * 1024
 MAX_NODES = 100
 MAX_EDGES = 300
@@ -94,7 +96,7 @@ def validate_graph(graph):
         if not fields(
             node,
             {"id", "title", "description", "requirements", "outputs", "position"},
-            {"iteration_note"},
+            {"iteration_note", "skill_ids"},
             path,
         ):
             continue
@@ -102,6 +104,18 @@ def validate_graph(graph):
         string(node.get("title"), f"{path}.title", 150)
         string(node.get("description"), f"{path}.description")
         string(node.get("iteration_note", ""), f"{path}.iteration_note", 2000, True)
+        skill_path = f"{path}.skill_ids"
+        seen_skills = set()
+        for skill_index, skill_id in enumerate(
+            collection(node.get("skill_ids", []), skill_path, len(CATALOG))
+        ):
+            item_path = f"{skill_path}.{skill_index}"
+            if not isinstance(skill_id, str) or skill_id not in CATALOG:
+                fail(item_path, "Choose a skill from the catalogue.")
+            elif skill_id in seen_skills:
+                fail(item_path, "Choose each skill only once per step.")
+            else:
+                seen_skills.add(skill_id)
         for output_index, output in enumerate(
             collection(node.get("outputs"), f"{path}.outputs", 30)
         ):

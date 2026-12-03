@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { searchWorkflowSkills } from './skills'
 import type { useSkillsCatalogue } from './useSkillsCatalogue'
 
-type SkillsCatalogue = ReturnType<typeof useSkillsCatalogue>
+export type SkillsCatalogue = ReturnType<typeof useSkillsCatalogue>
 
 function WorkflowSkillPicker({
   catalogue: { skills, error, retry },
@@ -17,6 +17,8 @@ function WorkflowSkillPicker({
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const pickerId = useId()
+  const searchId = useId()
   const searchInput = useRef<HTMLInputElement>(null)
   const available =
     skills?.filter((skill) => !skillIds.includes(skill.id)) ?? []
@@ -28,13 +30,13 @@ function WorkflowSkillPicker({
         type="button"
         className="button button-secondary"
         aria-expanded={open}
-        aria-controls="workflow-skill-picker-options"
+        aria-controls={pickerId}
         disabled={disabled}
         onClick={() => setOpen(!open)}
       >
         {open ? 'Close skill picker' : 'Add skill'}
       </button>
-      <div id="workflow-skill-picker-options" hidden={!open}>
+      <div id={pickerId} hidden={!open}>
         {error ? (
           <div className="feedback feedback-error" role="alert">
             <p>{error}</p>
@@ -50,12 +52,12 @@ function WorkflowSkillPicker({
           <p role="status">Loading skills…</p>
         ) : (
           <>
-            <label className="field-label" htmlFor="workflow-add-skill-search">
+            <label className="field-label" htmlFor={searchId}>
               Search available skills
             </label>
             <input
               ref={searchInput}
-              id="workflow-add-skill-search"
+              id={searchId}
               type="search"
               className="field"
               value={query}
@@ -107,25 +109,31 @@ export function WorkflowSkills({
   catalogue,
   onChange,
   disabled,
+  scope = 'workflow',
 }: {
   skillIds: string[]
   catalogue: SkillsCatalogue
   onChange?: (ids: string[]) => void
   disabled: boolean
+  scope?: 'workflow' | 'step'
 }) {
+  const headingId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
   const names = new Map(
     catalogue.skills?.map((skill) => [skill.id, skill.name]),
   )
+  const Heading = scope === 'step' ? 'h3' : 'h2'
 
   return (
     <section
-      className="surface workflow-skills"
-      aria-labelledby="workflow-skills-heading"
+      className={
+        scope === 'step' ? 'workflow-step-skills' : 'surface workflow-skills'
+      }
+      aria-labelledby={headingId}
     >
-      <h2 id="workflow-skills-heading" ref={heading} tabIndex={-1}>
-        Skills
-      </h2>
+      <Heading id={headingId} ref={heading} tabIndex={-1}>
+        {scope === 'step' ? 'Step skills' : 'Skills'}
+      </Heading>
       {skillIds.length ? (
         <ul className="workflow-attached-skills" aria-label="Attached skills">
           {skillIds.map((id) => {
