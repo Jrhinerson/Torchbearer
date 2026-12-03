@@ -5,7 +5,7 @@ Torchbearer runs on one developer's computer. React presents the task backlog, D
 ## Boundaries
 
 - `frontend/src/app/`: application shell, theme-color synchronization, and layered shared styling. See the [styling system](styling.md) for font, token, and control conventions.
-- `frontend/src/features/tasks/`: Operations board, selected flow/conversation/changes workspace, evidence inspector, activity feed, and task-specific API operations.
+- `frontend/src/features/tasks/`: Operations board, selected flow/conversation/changes workspace, evidence inspector, and task-specific API operations.
 - `frontend/src/features/projects/`: searchable project selection, local-folder browser, cloning and project management inside task creation.
 - `frontend/src/features/settings/`: account Connections, GitHub browser authorization handoff, and pending-login polling.
 - `frontend/src/features/workflows/`: searchable work-type assignments and a lazy-loaded DAG viewer/editor with node requirements, ordered steps, and revision conflict recovery.

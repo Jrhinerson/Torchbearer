@@ -11,7 +11,6 @@ import type { Repository, Routing, Task } from './api'
 import type { OperationsOverview } from './api'
 import { OperationsSummaryContext } from './operationsSummary'
 import TaskRoute from './TaskRoute'
-import { OperationsActivity } from './OperationsActivity'
 import { WorkflowChoice } from './WorkflowChoice'
 import { RoutingFields } from './TaskRouting'
 import { TaskAgent } from './TaskAgent'
@@ -28,7 +27,6 @@ import {
   type ProjectBranches,
 } from '../projects/api'
 import { useProjects } from '../projects/projectState'
-import { projectUrl } from '../projects/projectUrl'
 import { navigateTo } from '../../lib/navigation'
 import { useTaskDraft } from './taskDraft'
 
@@ -71,13 +69,11 @@ function opensTaskSettings(task: Task, readOnly?: boolean) {
 
 export default function Board({
   scope,
-  view,
   expandedTasks,
   onToggleTask,
   returningTaskId,
 }: {
   scope: string
-  view: 'board' | 'activity'
   expandedTasks: Set<string>
   onToggleTask: (id: string) => void
   returningTaskId?: string
@@ -298,7 +294,7 @@ export default function Board({
 
   useEffect(() => {
     const id = restoreTaskFocus.current
-    if (!id || !currentScope || view !== 'board') return
+    if (!id || !currentScope) return
     restoreTaskFocus.current = undefined
     if (
       document.activeElement === document.body ||
@@ -308,7 +304,7 @@ export default function Board({
         .querySelector<HTMLElement>(`.task-title-button[data-task-id="${id}"]`)
         ?.focus()
     }
-  }, [currentScope, view])
+  }, [currentScope])
 
   useEffect(() => {
     if (!composerOpen || !projectId) return
@@ -422,26 +418,6 @@ export default function Board({
           {scopedProject?.name ??
             (scope === 'none' ? 'No project' : 'Operations')}
         </h1>
-        <div
-          className="operations-view-switch"
-          role="tablist"
-          aria-label="Operations views"
-        >
-          {(['board', 'activity'] as const).map((mode) => (
-            <button
-              className="button button-quiet"
-              id={`operations-${mode}-tab`}
-              aria-controls={`operations-${mode}-panel`}
-              type="button"
-              role="tab"
-              aria-selected={view === mode}
-              onClick={() => navigateTo(projectUrl(scope, mode))}
-              key={mode}
-            >
-              {mode === 'board' ? 'Board' : 'Activity'}
-            </button>
-          ))}
-        </div>
         <div className="operations-task-actions">
           <button
             type="button"
@@ -519,14 +495,8 @@ export default function Board({
         </p>
       )}
       <div
-        hidden={
-          view !== 'board' ||
-          (overview !== null && !currentScope) ||
-          invalidScope
-        }
-        id="operations-board-panel"
-        role="tabpanel"
-        aria-labelledby="operations-board-tab"
+        className="operations-board-panel"
+        hidden={(overview !== null && !currentScope) || invalidScope}
       >
         <div
           className="board-scroll"
@@ -756,22 +726,6 @@ export default function Board({
           </div>
         </div>
       </div>
-      {view === 'activity' && !invalidScope && (
-        <div
-          id="operations-activity-panel"
-          role="tabpanel"
-          aria-labelledby="operations-activity-tab"
-        >
-          <OperationsActivity
-            query=""
-            project={scope}
-            refreshToken={overview?.observed_at}
-            onSelect={(taskId, runId) =>
-              navigateTo(workspaceUrl(taskId, scope, runId))
-            }
-          />
-        </div>
-      )}
 
       {githubPickerOpen && (
         <GitHubIssuePicker

@@ -67,8 +67,6 @@ function AppShell() {
   )
   const pathname = location.pathname
   const project = location.searchParams.get('project') ?? ''
-  const view =
-    location.searchParams.get('view') === 'activity' ? 'activity' : 'board'
   const main = useRef<HTMLElement>(null)
   const page = pages.find(
     (item) => item.href === (pathname.replace(/\/+$/, '') || '/'),
@@ -229,7 +227,6 @@ function AppShell() {
               ) : Page === Board ? (
                 <Board
                   scope={project}
-                  view={view}
                   expandedTasks={expandedTasks}
                   onToggleTask={toggleTask}
                   returningTaskId={returningTaskId}

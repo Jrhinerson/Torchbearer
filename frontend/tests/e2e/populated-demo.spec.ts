@@ -85,10 +85,10 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
     .getByRole('button', { name: 'Back to Board', exact: true })
     .click()
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.getByRole('tab', { name: 'Activity', exact: true }).click()
   await expect(
-    page
-      .getByRole('region', { name: 'Operations activity' })
-      .getByRole('listitem'),
-  ).not.toHaveCount(0)
+    page.getByRole('region', { name: 'Operations columns' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('region', { name: 'Agent task activity' }),
+  ).toBeVisible()
 })
