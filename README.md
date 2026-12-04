@@ -24,6 +24,14 @@ Find the `.exe` or `.dmg` under `desktop/dist/`. To launch from the checkout aft
 
 Desktop data defaults to `%LOCALAPPDATA%\Torchbearer` on Windows and `~/Library/Application Support/Torchbearer` on macOS. To continue using a development database, stop the development launcher and set `TORCHBEARER_DATA_DIR` to the absolute path of its existing `.local/` directory before starting the desktop executable. Keep that directory and its associated worktrees in place. Desktop startup applies pending migrations and backs up an existing database before upgrading its schema. The startup log is `desktop.log` in the desktop data directory.
 
+### Desktop updates
+
+Starting with 0.2.0, packaged builds check [Torchbearer on GitHub Releases](https://github.com/Jrhinerson/Torchbearer/releases) for stable updates. The refresh icon in the header shows when a download or restart is available. Downloads start on request. Restart waits for active agent runs and clones to finish, and queued work resumes after launch. The first updater-enabled version needs a one-time installation.
+
+For a release, bump `desktop/package.json` and refresh its lockfile, then manually run **Desktop packages** with **signed** enabled. Configure the GitHub Actions secrets `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`, `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID`. Set the repository variable `MAC_CSC_IDENTITY` to the Developer ID Application certificate identity. Use the same publisher identities for subsequent updates.
+
+Download and extract the `Torchbearer-release-assets` workflow artifact. Attach all its files to a GitHub release tagged `v` followed by the desktop package version. Publish it as a stable release once both Mac architectures and Windows have passed an upgrade from the preceding signed build. The workflow only prepares assets. The public update feed uses `latest.yml` for Windows and a combined `latest-mac.yml` with both architecture-specific ZIPs for macOS.
+
 ## Start locally
 
 Prerequisites: Python 3.14, Node.js 24 or newer, and npm. Local verification used Node.js 26. On macOS/Linux, use `python3.14` in place of `python` if necessary.

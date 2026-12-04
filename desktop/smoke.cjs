@@ -79,6 +79,31 @@ async function smoke() {
         .click()
       await board.getByRole('button', { name: 'Check for updates' }).waitFor()
       await board.keyboard.press('Escape')
+      for (const [phase, label, action] of [
+        ['available', 'Update available', 'Download update'],
+        ['downloading', 'Downloading update', null],
+        ['ready', 'Update ready', 'Restart to install'],
+      ]) {
+        await app.evaluate(
+          ({ BrowserWindow }, state) => {
+            BrowserWindow.getAllWindows()[0].webContents.send(
+              'torchbearer:update-state',
+              state,
+            )
+          },
+          { phase, version: '0.2.1', progress: 64 },
+        )
+        await board.getByRole('button', { name: label, exact: true }).click()
+        if (action)
+          await board
+            .getByRole('button', { name: action, exact: true })
+            .waitFor()
+        else
+          await board
+            .getByRole('progressbar', { name: 'Update download' })
+            .waitFor()
+        await board.keyboard.press('Escape')
+      }
     }
     if (process.platform === 'win32') {
       await board
