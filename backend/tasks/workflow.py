@@ -67,7 +67,9 @@ def resolve_checkout_settings(task, settings):
         project = settings["project"]
         if project and not Project.objects.active().filter(pk=project.pk).exists():
             raise ValidationError({"project_id": "Choose an active project."})
-        settings["repository"] = repository_for_project(project) if project else None
+        settings["repository"] = (
+            repository_for_project(project, register=False) if project else None
+        )
         if not project or project.pk != task.project_id:
             settings.setdefault("workspace_mode", Task.WorkspaceMode.WORKTREE)
             settings.setdefault("base_branch", "")
@@ -96,7 +98,7 @@ def resolve_checkout_settings(task, settings):
     ):
         project = Project.objects.active().filter(pk=task.project_id).first()
         if project:
-            repository = repository_for_project(project)
+            repository = repository_for_project(project, register=False)
             if repository:
                 settings["repository"] = repository
     validate_base_branch(repository, mode, branch)
@@ -195,11 +197,16 @@ def update_settings(task_id, *, revision, **settings):
         settings.update(routing_mode=mode, frontier_agent=frontier)
     if {"project", "repository", "workspace_mode", "base_branch"} & settings.keys():
         resolve_checkout_settings(task, settings)
-    for field, value in settings.items():
-        setattr(task, field, value)
     with transaction.atomic():
         claim_revision(task)
         check_project_version(project, version)
+        repository = settings.get("repository")
+        if repository and repository._state.adding:
+            settings["repository"], _ = Repository.objects.get_or_create(
+                path=repository.path, defaults={"name": repository.name}
+            )
+        for field, value in settings.items():
+            setattr(task, field, value)
         task.save(update_fields=[*settings, "updated_at"])
     return task
 

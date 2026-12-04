@@ -12,7 +12,7 @@ from .git import branch_commit, current_branch, git, git_bytes, repository_path
 from .models import Repository, Task
 
 
-def repository_for_project(project):
+def repository_for_project(project, *, register=True):
     operation = getattr(project, "clone_operation", None)
     if operation and operation.state != ProjectOperation.State.SUCCEEDED:
         return None
@@ -21,7 +21,9 @@ def repository_for_project(project):
     except ValueError:
         # Ordinary folders are valid project associations, even without a Git checkout.
         return None
-    return Repository.objects.get_or_create(path=path, defaults={"name": project.name})[0]
+    if register:
+        return Repository.objects.get_or_create(path=path, defaults={"name": project.name})[0]
+    return Repository.objects.filter(path=path).first() or Repository(path=path, name=project.name)
 
 
 def validate_base_branch(repository, mode, branch):
