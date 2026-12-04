@@ -33,10 +33,12 @@
       }
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "build/icon.svg"
     },
     "mac": {
       "target": "dmg",
+      "icon": "build/icon.svg",
       "category": "public.app-category.developer-tools",
       "identity": "-",
       "entitlements": "build/entitlements.mac.plist",
