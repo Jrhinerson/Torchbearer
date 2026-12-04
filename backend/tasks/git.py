@@ -5,13 +5,17 @@ from pathlib import Path
 
 def git_bytes(path, *args, timeout=30):
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    # The Windows desktop backend has no console and uses stdin to watch its launcher.
+    options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     try:
         result = subprocess.run(
             ["git", "-C", str(path), *args],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=timeout,
             env=env,
             check=False,
+            **options,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError("Git could not complete the operation.") from error
