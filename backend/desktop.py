@@ -88,9 +88,10 @@ def serve(application, preferred_port, stop):
                 failed.set()
                 stop.set()
 
+    paused = threading.Event()
     workers = [
         threading.Thread(target=supervise, args=(run,), daemon=True)
-        for run in (Worker(stop).run, CloneWorker(stop).run)
+        for run in (Worker(stop, paused).run, CloneWorker(stop, paused).run)
     ]
 
     channels = {}
@@ -98,7 +99,7 @@ def serve(application, preferred_port, stop):
         port = listener.getsockname()[1]
         settings.FRONTEND_PORT = settings.BACKEND_PORT = port
         server = create_server(
-            DesktopApplication(application, token), map=channels, sockets=[listener]
+            DesktopApplication(application, token, paused), map=channels, sockets=[listener]
         )
         for worker in workers:
             worker.start()

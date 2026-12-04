@@ -140,13 +140,16 @@ def drain(stream, output, errors=False):
 
 
 class CloneWorker:
-    def __init__(self, stop=None):
+    def __init__(self, stop=None, paused=None):
         if settings.DEMO_MODE:
             raise RuntimeError("Project cloning is disabled in demo mode.")
         self.stop = stop or threading.Event()
+        self.paused = paused or threading.Event()
 
     @transaction.atomic
     def claim(self):
+        if self.paused.is_set():
+            return None
         operation = (
             ProjectOperation.objects.select_related("project")
             .filter(state=State.QUEUED)
