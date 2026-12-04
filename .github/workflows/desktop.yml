@@ -1,0 +1,123 @@
+name: Desktop packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      signed:
+        description: Sign Windows and macOS packages for release
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - ".github/workflows/desktop.yml"
+      - "backend/**"
+      - "desktop/**"
+      - "frontend/**"
+      - "scripts/build_desktop.py"
+      - "scripts/common.py"
+      - "scripts/setup.py"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build and test ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: windows-x64
+            executable: desktop/dist/win-unpacked/Torchbearer.exe
+          - runner: macos-15
+            target: macos-arm64
+            executable: desktop/dist/mac-arm64/Torchbearer.app/Contents/MacOS/Torchbearer
+          - runner: macos-15-intel
+            target: macos-x64
+            executable: desktop/dist/mac/Torchbearer.app/Contents/MacOS/Torchbearer
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      CSC_FOR_PULL_REQUEST: "true"
+      TORCHBEARER_DATA_DIR: ${{ runner.temp }}/torchbearer-setup
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            frontend/package-lock.json
+      - run: python scripts/setup.py
+      - run: npm ci --prefix desktop
+      - run: npm test --prefix desktop
+      - if: inputs.signed != true
+        run: python scripts/build_desktop.py
+      - name: Build signed Windows packages
+        if: inputs.signed == true && runner.os == 'Windows'
+        shell: bash
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          test -n "$WIN_CSC_LINK" && test -n "$WIN_CSC_KEY_PASSWORD" || exit 1
+          python scripts/build_desktop.py --config.forceCodeSigning=true
+      - name: Build signed and notarized macOS packages
+        if: inputs.signed == true && runner.os == 'macOS'
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          MAC_CSC_IDENTITY: ${{ vars.MAC_CSC_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          test -n "$CSC_LINK" && test -n "$CSC_KEY_PASSWORD" && test -n "$MAC_CSC_IDENTITY" || exit 1
+          test -n "$APPLE_ID" && test -n "$APPLE_APP_SPECIFIC_PASSWORD" && test -n "$APPLE_TEAM_ID" || exit 1
+          python scripts/build_desktop.py --config.forceCodeSigning=true "--config.mac.identity=$MAC_CSC_IDENTITY"
+      - name: Test the packaged app
+        run: npm run smoke --prefix desktop -- "${{ github.workspace }}/${{ matrix.executable }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Torchbearer-${{ matrix.target }}
+          path: |
+            desktop/dist/Torchbearer-*.exe
+            desktop/dist/Torchbearer-*.dmg
+            desktop/dist/Torchbearer-*.zip
+            desktop/dist/Torchbearer-*.blockmap
+            desktop/dist/latest*.yml
+          if-no-files-found: error
+          compression-level: 0
+
+  release-assets:
+    if: inputs.signed == true
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - run: npm ci --prefix desktop
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: Torchbearer-*
+          path: artifacts
+      - run: node desktop/release-assets.cjs artifacts release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Torchbearer-release-assets
+          path: release/
+          if-no-files-found: error
+          compression-level: 0

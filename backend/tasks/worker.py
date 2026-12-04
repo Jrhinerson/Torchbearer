@@ -64,11 +64,12 @@ def worker_status():
 
 
 class Worker:
-    def __init__(self, stop=None):
+    def __init__(self, stop=None, paused=None):
         if settings.DEMO_MODE:
             raise RuntimeError("Agent execution is disabled in demo mode.")
         self.id = uuid.uuid4()
         self.stop = stop or threading.Event()
+        self.paused = paused or threading.Event()
         self.last_heartbeat = 0
 
     def heartbeat(self, active=None, force=False):
@@ -96,6 +97,8 @@ class Worker:
 
     @transaction.atomic
     def claim(self):
+        if self.paused.is_set():
+            return None
         run = AgentRun.objects.filter(state="queued").order_by("created_at", "id").first()
         if not run or not AgentRun.objects.filter(pk=run.pk, state="queued").update(
             state="running", worker_id=self.id, started_at=timezone.now()

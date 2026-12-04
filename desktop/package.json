@@ -1,0 +1,65 @@
+{
+  "name": "torchbearer-desktop",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Local engineering operations board",
+  "author": "Torchbearer contributors",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "node smoke.cjs",
+    "test": "node --test updates.test.cjs",
+    "package": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "js-yaml": "4.3.2"
+  },
+  "overrides": {
+    "minimatch@^9.0.0 || ^10.0.0": "11.0.10",
+    "tar": "8.1.2"
+  },
+  "build": {
+    "appId": "com.torchbearer.desktop",
+    "productName": "Torchbearer",
+    "artifactName": "Torchbearer-${version}-${os}-${arch}.${ext}",
+    "electronUpdaterCompatibility": ">=6.8.11 <7",
+    "publish": {
+      "provider": "github",
+      "owner": "Jrhinerson",
+      "repo": "Torchbearer",
+      "releaseType": "release"
+    },
+    "files": [
+      "main.cjs",
+      "updates.cjs",
+      "window-chrome.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "dist/runtime",
+        "to": "runtime"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.svg"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "build/icon.svg",
+      "category": "public.app-category.developer-tools",
+      "identity": "-",
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist"
+    }
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  }
+}
