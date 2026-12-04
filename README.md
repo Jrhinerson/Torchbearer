@@ -6,6 +6,24 @@ The application uses React and TypeScript for its interface, Python and Django f
 
 The first implementation is described in [the foundation plan](docs/plans/001-app-foundation.md). Project planning conventions are recorded in [AGENTS.md](AGENTS.md).
 
+## Desktop app
+
+Torchbearer packages as a Windows x64 installer and as separate Apple Silicon and Intel macOS disk images. Launch Torchbearer from the Start menu or Applications. The app starts its own Django service and both workers. The installer includes Python, the compiled UI, and the Chromium used by the task Browser. Install Git, GitHub CLI, and any agent CLI you plan to use separately and authenticate them as usual.
+
+The **Desktop packages** GitHub Actions workflow builds installers for all three targets. It produces test builds with ad-hoc signing on macOS and an unsigned Windows installer. For public distribution, configure Windows code signing. On macOS, supply a Developer ID Application identity via `--config.mac.identity` and configure notarization credentials for electron-builder.
+
+To build on the target platform, install Python 3.14 and Node.js 24 or newer, then run:
+
+```text
+python scripts/setup.py
+npm ci --prefix desktop
+python scripts/build_desktop.py
+```
+
+Find the `.exe` or `.dmg` under `desktop/dist/`. To launch from the checkout after setup, run `npm --prefix frontend run build` followed by `npm --prefix desktop start`. Run `npm --prefix desktop run smoke` to check the checkout app in an isolated profile, or pass the absolute path to a packaged executable after `--` to check the bundle.
+
+Desktop data defaults to `%LOCALAPPDATA%\Torchbearer` on Windows and `~/Library/Application Support/Torchbearer` on macOS. To continue using a development database, stop the development launcher and set `TORCHBEARER_DATA_DIR` to the absolute path of its existing `.local/` directory before starting the desktop executable. Keep that directory and its associated worktrees in place. Desktop startup applies pending migrations and backs up an existing database before upgrading its schema. The startup log is `desktop.log` in the desktop data directory.
+
 ## Start locally
 
 Prerequisites: Python 3.14, Node.js 24 or newer, and npm. Local verification used Node.js 26. On macOS/Linux, use `python3.14` in place of `python` if necessary.
@@ -201,6 +219,6 @@ Individual API tests: `.venv\Scripts\python.exe -m pytest -q` on Windows, or `.v
 - [Task routing plan](docs/plans/005-task-agent-routing.md): per-task approaches, detailed handoffs, Code Review, migration, and cleanup.
 - [PR description draft](docs/pr-001-foundation.md): behavior, scope, and local validation results.
 
-The application supports an Operations board, frozen task-specific workflows, reviewed discovery decisions, reusable projects, per-task agent routing, isolated task worktrees, retained evidence, and explicit human approval. Desktop packaging, automatic merging, custom stage prompts, model selectors, and parallel execution remain future work.
+The application supports an Operations board, frozen task-specific workflows, reviewed discovery decisions, reusable projects, per-task agent routing, isolated task worktrees, retained evidence, and explicit human approval. Automatic merging, custom stage prompts, model selectors, and parallel execution remain future work.
 
 GitHub Actions is configured for Windows and Linux. All work is committed locally; the user handles pushing and opening a PR after their approval. Hosted CI has not run as part of local implementation.

@@ -1,0 +1,66 @@
+name: Desktop packages
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/desktop.yml"
+      - "backend/**"
+      - "desktop/**"
+      - "frontend/**"
+      - "scripts/build_desktop.py"
+      - "scripts/common.py"
+      - "scripts/setup.py"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build and test ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: windows-x64
+            executable: desktop/dist/win-unpacked/Torchbearer.exe
+          - runner: macos-15
+            target: macos-arm64
+            executable: desktop/dist/mac-arm64/Torchbearer.app/Contents/MacOS/Torchbearer
+          - runner: macos-15-intel
+            target: macos-x64
+            executable: desktop/dist/mac/Torchbearer.app/Contents/MacOS/Torchbearer
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      CSC_FOR_PULL_REQUEST: "true"
+      TORCHBEARER_DATA_DIR: ${{ runner.temp }}/torchbearer-setup
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            frontend/package-lock.json
+      - run: python scripts/setup.py
+      - run: npm ci --prefix desktop
+      - run: python scripts/build_desktop.py
+      - name: Test the packaged app
+        run: npm run smoke --prefix desktop -- "${{ github.workspace }}/${{ matrix.executable }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Torchbearer-${{ matrix.target }}
+          path: |
+            desktop/dist/Torchbearer-*.exe
+            desktop/dist/Torchbearer-*.dmg
+          if-no-files-found: error
+          compression-level: 0
