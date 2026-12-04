@@ -14,3 +14,4 @@ regex==2026.11.24
 ruff==0.17.6
 sqlparse==0.6.1
 tzdata==2026.6
+waitress==3.0.2
