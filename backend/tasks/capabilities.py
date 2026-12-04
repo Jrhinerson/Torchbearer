@@ -25,6 +25,7 @@ def cli_output(command, args, bucket):
     try:
         result = subprocess.run(
             [*command, *args],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=4,
             encoding="utf-8",

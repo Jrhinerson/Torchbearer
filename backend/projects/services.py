@@ -165,6 +165,7 @@ def clone_repository(url, destination):
                 timeout=120,
                 check=True,
                 env=env,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             )
             # mkdir reserves the destination without replacing any existing path.
             target.mkdir()
