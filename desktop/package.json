@@ -1,0 +1,46 @@
+{
+  "name": "torchbearer-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local engineering operations board",
+  "author": "Torchbearer contributors",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "node smoke.cjs",
+    "package": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "overrides": {
+    "minimatch@^9.0.0 || ^10.0.0": "11.0.10",
+    "tar": "8.1.2"
+  },
+  "build": {
+    "appId": "com.torchbearer.desktop",
+    "productName": "Torchbearer",
+    "artifactName": "Torchbearer-${version}-${os}-${arch}.${ext}",
+    "files": [
+      "main.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "dist/runtime",
+        "to": "runtime"
+      }
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.developer-tools",
+      "identity": "-",
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist"
+    }
+  }
+}
