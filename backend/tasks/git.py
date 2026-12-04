@@ -17,7 +17,9 @@ def git_bytes(path, *args, timeout=30):
             check=False,
             **options,
         )
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except subprocess.TimeoutExpired as error:
+        raise ValueError("Git took too long to respond. Try again.") from error
+    except OSError as error:
         raise ValueError("Git could not complete the operation.") from error
     if result.returncode:
         raise ValueError(

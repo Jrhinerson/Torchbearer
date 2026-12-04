@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { ApiError } from '../../lib/api'
+import { ApiError, ApiTimeoutError } from '../../lib/api'
 import { navigateTo } from '../../lib/navigation'
 import {
   agentLabel,
   cancelRun,
   getRouting,
+  getTask,
   getTaskFlowUpdate,
   getWorkspaceFingerprint,
   performAction,
@@ -40,6 +41,21 @@ const states: Record<RunState, string> = {
 }
 const isActive = (task: Task) =>
   task.latest_run?.state === 'queued' || task.latest_run?.state === 'running'
+
+async function taskUpdateError(
+  cause: unknown,
+  task: Task,
+  onTask: (task: Task) => void,
+) {
+  if (!(cause instanceof ApiTimeoutError))
+    return cause instanceof Error ? cause.message : 'Could not update the task.'
+  try {
+    onTask(await getTask(task.id, AbortSignal.timeout(5_000)))
+    return 'The update timed out. Check the refreshed task before retrying.'
+  } catch {
+    return 'The update timed out and its status could not be checked. Refresh the task before retrying.'
+  }
+}
 
 export function CardWorkflow({
   task,
@@ -76,9 +92,7 @@ export function CardWorkflow({
     try {
       onTask(await operation())
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : 'Could not update task.',
-      )
+      setError(await taskUpdateError(cause, task, onTask))
     } finally {
       onBusyChange(false)
     }
@@ -442,9 +456,7 @@ export function TaskWorkspacePage({
       onTask(updated)
       return true
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : 'Could not update this task.',
-      )
+      setError(await taskUpdateError(cause, task, onTask))
       setReload((value) => value + 1)
       return false
     } finally {
