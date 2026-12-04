@@ -3,44 +3,33 @@ import type { Page } from '@playwright/test'
 import type { WorkflowGraphDetail } from '../../src/features/workflows/api'
 
 const planMap = '/workflows?tab=map&workflow=plan-execute'
+const graphPath = '/api/v1/workflows/plan-execute/graph/'
 const skillName = 'tdd'
-const workflows = ['plan-execute', 'spec-driven']
-const originalSkills = new Map<string, string[]>()
+let original: WorkflowGraphDetail
 
 test.beforeEach(async ({ request }) => {
-  for (const key of workflows) {
-    const detail: WorkflowGraphDetail = await (
-      await request.get(`/api/v1/workflows/${key}/graph/`)
-    ).json()
-    originalSkills.set(key, detail.skill_ids)
-  }
+  original = await (await request.get(graphPath)).json()
 })
 
 test.afterEach(async ({ request }) => {
-  for (const key of workflows) {
-    const path = `/api/v1/workflows/${key}/graph/`
-    const detail: WorkflowGraphDetail = await (await request.get(path)).json()
-    const initial = originalSkills.get(key)
-    if (
-      !initial ||
-      JSON.stringify(detail.skill_ids) === JSON.stringify(initial)
-    )
-      continue
-    const { csrfToken } = await (await request.get('/api/v1/csrf/')).json()
-    const reset = await request.patch(path, {
-      headers: { 'X-CSRFToken': csrfToken },
-      data: {
-        graph: detail.graph,
-        revision: detail.revision,
-        skill_ids: initial,
-      },
-    })
-    expect(reset.ok()).toBe(true)
-  }
+  const detail: WorkflowGraphDetail = await (
+    await request.get(graphPath)
+  ).json()
+  if (detail.revision === original.revision) return
+  const { csrfToken } = await (await request.get('/api/v1/csrf/')).json()
+  const reset = await request.patch(graphPath, {
+    headers: { 'X-CSRFToken': csrfToken },
+    data: {
+      graph: original.graph,
+      revision: detail.revision,
+      skill_ids: original.skill_ids,
+    },
+  })
+  expect(reset.ok()).toBe(true)
 })
 
 function skillSection(page: Page) {
-  return page.getByRole('region', { name: 'Skills', exact: true })
+  return page.getByRole('region', { name: 'Step skills', exact: true })
 }
 
 async function addSkill(page: Page, name: string, query = name) {
@@ -67,38 +56,36 @@ async function saveWorkflow(page: Page) {
   await expect(page.getByText('Workflow saved.', { exact: true })).toBeVisible()
 }
 
-test('adds and removes skills independently across workflows', async ({
+test('shows skill controls only within individual steps', async ({
   page,
+  request,
 }) => {
   await page.goto(planMap)
-  const workflow = page.getByRole('combobox', { name: 'Workflow', exact: true })
-  const section = skillSection(page)
-  const attached = section.getByRole('list', { name: 'Attached skills' })
-  await expect(attached).toHaveText('handoff')
-  await addSkill(page, skillName, 'failing test at a public interface')
-  await saveWorkflow(page)
-  await workflow.selectOption('spec-driven')
-  await expect(attached).toHaveText('handoff')
-  await addSkill(page, skillName, 'tdd')
-  await saveWorkflow(page)
+  const scope = page.locator('.react-flow__node[data-id="scope"]')
+  await scope.click()
+  const inspector = page.getByRole('complementary', { name: '01 Define scope' })
+  const stepSkills = inspector.getByRole('list', { name: 'Step skills' })
+  const workflowSkills = page
+    .getByRole('tabpanel', { name: 'Workflow map' })
+    .getByRole('region', { name: 'Skills', exact: true })
 
-  await workflow.selectOption('plan-execute')
-  await page.getByRole('button', { name: 'Edit workflow', exact: true }).click()
-  await section
-    .getByRole('button', { name: `Remove ${skillName}`, exact: true })
-    .click()
+  await expect(stepSkills.getByRole('listitem')).toHaveText([
+    'grilling',
+    'to-spec',
+  ])
+  await expect(workflowSkills).toHaveCount(0)
+  await addSkill(page, skillName, 'failing test at a public interface')
+  await expect(workflowSkills).toHaveCount(0)
   await saveWorkflow(page)
   await page.reload()
-  await expect(attached).toHaveText('handoff')
-
-  await workflow.selectOption('spec-driven')
-  await expect(section.getByText(skillName, { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Edit workflow', exact: true }).click()
-  await section
-    .getByRole('button', { name: `Remove ${skillName}`, exact: true })
-    .click()
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(section.getByText(skillName, { exact: true })).toBeVisible()
+  await scope.click()
+  await expect(stepSkills.getByRole('listitem')).toHaveText([
+    'grilling',
+    skillName,
+    'to-spec',
+  ])
+  const saved: WorkflowGraphDetail = await (await request.get(graphPath)).json()
+  expect(saved.skill_ids).toEqual(original.skill_ids)
 })
 
 test('guards skill drafts and keeps them after a failed save', async ({
@@ -137,7 +124,7 @@ test('guards skill drafts and keeps them after a failed save', async ({
   await saveWorkflow(page)
 })
 
-test('compares conflicting workflow skills before keeping a draft', async ({
+test('compares conflicting step skills before keeping a draft', async ({
   page,
   context,
 }) => {
@@ -153,27 +140,36 @@ test('compares conflicting workflow skills before keeping a draft', async ({
       .click()
     await expect(other.getByRole('alert')).toContainText('changed elsewhere')
     await other.getByRole('button', { name: 'Load latest to compare' }).click()
-    const comparedSkills = other
-      .locator('.workflow-comparison')
-      .getByRole('list', { name: 'Attached skills' })
+    const comparison = other.locator('.workflow-comparison')
+    const comparedScope = comparison.getByText('Define scope', { exact: true })
+    await comparedScope.nth(0).click()
+    await comparedScope.nth(1).click()
+    await expect(
+      comparison.getByRole('heading', { name: 'Skills', exact: true }),
+    ).toHaveCount(0)
+    const comparedSkills = comparison.getByRole('list', { name: 'Step skills' })
     await expect(comparedSkills.nth(0).getByRole('listitem')).toHaveText([
-      'handoff',
+      'grilling',
       'research',
+      'to-spec',
     ])
     await expect(comparedSkills.nth(1).getByRole('listitem')).toHaveText([
-      'handoff',
+      'grilling',
       skillName,
+      'to-spec',
     ])
     await other
       .getByRole('button', { name: 'Keep draft against latest revision' })
       .click()
     await saveWorkflow(other)
     await other.reload()
+    await other.locator('.react-flow__node[data-id="scope"]').click()
     await expect(
-      skillSection(other)
-        .getByRole('list', { name: 'Attached skills' })
+      other
+        .getByRole('complementary', { name: '01 Define scope' })
+        .getByRole('list', { name: 'Step skills' })
         .getByRole('listitem'),
-    ).toHaveText(['handoff', skillName])
+    ).toHaveText(['grilling', skillName, 'to-spec'])
   } finally {
     await other.close()
   }

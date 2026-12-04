@@ -169,7 +169,6 @@ export function WorkflowNodeEditor({
         onChange={(event) => changeNode({ description: event.target.value })}
       />
       <WorkflowSkills
-        scope="step"
         catalogue={skillsCatalogue}
         skillIds={node.skill_ids ?? []}
         disabled={disabled}
