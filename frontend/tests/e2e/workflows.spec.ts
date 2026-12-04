@@ -15,11 +15,14 @@ test('browses skills and keeps the selected tab in browser history', async ({
   const search = panel.getByRole('searchbox', { name: 'Search skills' })
   const skills = panel.getByRole('list', { name: 'Available skills' })
   await expect(skills.getByRole('listitem')).toHaveCount(16)
+  await search.fill('grill')
+  await expect(skills.getByRole('heading')).toHaveText([
+    'grill-with-docs',
+    'grilling',
+  ])
   await search.fill('failing test at a public interface')
   await expect(skills.getByRole('listitem')).toHaveCount(1)
-  await expect(skills.getByRole('heading')).toHaveText(
-    'Test-driven development',
-  )
+  await expect(skills.getByRole('heading')).toHaveText('tdd')
   await search.fill('unmatched skill')
   await expect(panel.getByText('No skills match your search.')).toBeVisible()
 
@@ -61,7 +64,7 @@ test('recovers from a skills catalogue load error on a narrow screen', async ({
   await page.unroute(route)
   await panel.getByRole('button', { name: 'Try again', exact: true }).click()
   await expect(
-    panel.getByRole('heading', { name: 'Test-driven development' }),
+    panel.getByRole('heading', { name: 'tdd', exact: true }),
   ).toBeVisible()
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '200%'

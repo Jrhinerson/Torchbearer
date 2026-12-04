@@ -106,7 +106,9 @@ def test_first_graph_preserves_documentation_practices(catalogue):
         "validate",
         "accept",
     ]
-    assert workflow.graph_revision == 1 and workflow.graph_updated_at is not None
+    assert workflow.graph_revision == 2 and workflow.graph_updated_at is not None
+    assert workflow.skill_ids == ["handoff"]
+    assert graph["nodes"][0]["skill_ids"] == ["grilling", "to-spec"]
     projection = graph_projection(graph)
     assert len(projection["approval_points"]) == 2
     assert "documentation builds" in projection["validation"][-1]
@@ -120,11 +122,12 @@ def test_reseeding_and_rollback_preserve_user_edits(catalogue):
     workflow = WorkflowDefinition.objects.get(pk="plan-execute")
     graph = deepcopy(workflow.graph)
     graph["nodes"][0]["title"] = "Edited scope"
-    WorkflowDefinition.objects.filter(pk=workflow.pk).update(graph=graph, graph_revision=2)
+    revision = workflow.graph_revision + 1
+    WorkflowDefinition.objects.filter(pk=workflow.pk).update(graph=graph, graph_revision=revision)
     migration.seed_graph(apps, connection.schema_editor())
     migration.unseed_graph(apps, connection.schema_editor())
     workflow.refresh_from_db()
-    assert workflow.graph == graph and workflow.graph_revision == 2
+    assert workflow.graph == graph and workflow.graph_revision == revision
     assert list(WorkType.objects.values()) == snapshot
 
 
@@ -132,6 +135,8 @@ def test_reseeding_and_rollback_preserve_user_edits(catalogue):
 def test_graph_upgrade_and_rollback_preserve_assignments(client):
     executor = MigrationExecutor(connection)
     latest = executor.loader.graph.leaf_nodes()
+    before_skills = [node for node in latest if node[0] != "workflows"]
+    before_skills.append(("workflows", "0021_workflow_skill_ids"))
     before = [node for node in latest if node[0] not in {"workflows", "tasks", "projects"}]
     before.append(("projects", "0003_project_clone_operations"))
     before.append(("tasks", "0011_support_actions"))
@@ -148,7 +153,7 @@ def test_graph_upgrade_and_rollback_preserve_assignments(client):
             assigned_workflow_id="test-driven", revision=12
         )
         snapshot = list(old_types.objects.values())
-        MigrationExecutor(connection).migrate(latest)
+        MigrationExecutor(connection).migrate(before_skills)
         assert list(WorkType.objects.values()) == snapshot
 
         summaries = {item["key"]: item for item in client.get(reverse("workflow-list")).json()}
@@ -197,7 +202,7 @@ def test_graph_upgrade_and_rollback_preserve_assignments(client):
         ) == {"plan-execute", "spec-driven"}
         assert list(WorkType.objects.values()) == snapshot
 
-        MigrationExecutor(connection).migrate(latest)
+        MigrationExecutor(connection).migrate(before_skills)
         saved = WorkflowDefinition.objects.get(pk=edited.pk)
         assert (saved.graph, saved.graph_revision, saved.graph_updated_at) == (
             edited.graph,
@@ -205,5 +210,19 @@ def test_graph_upgrade_and_rollback_preserve_assignments(client):
             edited.graph_updated_at,
         )
         assert list(WorkType.objects.values()) == snapshot
+
+        saved.skill_ids = ["research"]
+        saved.graph["nodes"][0]["skill_ids"] = []
+        saved.save(update_fields=["skill_ids", "graph"])
+        MigrationExecutor(connection).migrate(latest)
+        assert list(WorkType.objects.values()) == snapshot
+        customized = WorkflowDefinition.objects.get(pk=saved.pk)
+        assert customized.graph == saved.graph
+        assert customized.skill_ids == ["research"]
+        assert customized.graph_revision == saved.graph_revision
+        for workflow in WorkflowDefinition.objects.exclude(pk=saved.pk):
+            assert workflow.graph_revision == 2
+            assert workflow.skill_ids == ["handoff"]
+            assert all(node["skill_ids"] for node in validate_graph(workflow.graph)["nodes"])
     finally:
         MigrationExecutor(connection).migrate(latest)

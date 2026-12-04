@@ -11,7 +11,6 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Skill:
     category: str
-    name: str
     description: str
     instructions: str
 
@@ -19,14 +18,12 @@ class Skill:
 CATALOG = {
     "grill-with-docs": Skill(
         "engineering",
-        "Clarify with documentation",
         "Clarify goals and acceptance criteria, then capture decisions and proposed docs.",
         "Clarify the problem, desired outcome, acceptance criteria, and scope. Preserve the "
         "decisions and proposed domain documentation in the report; this stage cannot edit files.",
     ),
     "grilling": Skill(
         "productivity",
-        "Resolve open questions",
         "Investigate the codebase and ask focused questions about unresolved decisions.",
         "Investigate repository facts yourself. Ask only material product or design decisions "
         "that cannot be inferred. Group independent questions into a short numbered round, each "
@@ -36,7 +33,6 @@ CATALOG = {
     ),
     "triage": Skill(
         "engineering",
-        "Triage",
         "Classify incoming work, identify missing details, and recommend a scope.",
         "For an incoming report or request only, check whether the behavior already exists, "
         "classify the request, identify missing reproduction details, and recommend scope. "
@@ -44,7 +40,6 @@ CATALOG = {
     ),
     "to-spec": Skill(
         "engineering",
-        "Write a specification",
         "Turn requirements into a specification with acceptance criteria and test boundaries.",
         "Synthesize the known requirements into a specification with acceptance criteria, "
         "implementation decisions, testing decisions, and out-of-scope work. Follow repository "
@@ -53,7 +48,6 @@ CATALOG = {
     ),
     "domain-modeling": Skill(
         "engineering",
-        "Domain modeling",
         "Clarify domain terms and check how concepts relate by working through edge cases.",
         "Read existing glossary and architectural decisions. Challenge overloaded terms and "
         "test domain relationships with concrete edge cases. Propose glossary updates when "
@@ -63,7 +57,6 @@ CATALOG = {
     ),
     "codebase-design": Skill(
         "engineering",
-        "Codebase design",
         "Shape small, testable interfaces and verify their contracts and error behavior.",
         "Concentrate behavior behind small, clear module interfaces. Prefer existing testable "
         "interfaces and keep implementation private. Avoid speculative abstractions, unnecessary "
@@ -72,7 +65,6 @@ CATALOG = {
     ),
     "to-tickets": Skill(
         "engineering",
-        "Break down work",
         "Split larger changes into independently verifiable slices and order their dependencies.",
         "When work needs decomposition, use complete, independently verifiable vertical slices "
         "with explicit dependencies. Prefer safe expand-migrate-contract steps for broad schema "
@@ -81,7 +73,6 @@ CATALOG = {
     ),
     "implement": Skill(
         "engineering",
-        "Implement",
         "Build the approved plan in slices and capture evidence that the changes work.",
         "Build the approved plan one slice at a time, honoring human feedback and review "
         "findings. Stop for changed scope or missing decisions. Write approved documentation "
@@ -90,7 +81,6 @@ CATALOG = {
     ),
     "tdd": Skill(
         "engineering",
-        "Test-driven development",
         "Drive behavior changes with a failing test at a public interface, then make it pass.",
         "For behavior changes, first run a meaningful failing test at a public interface agreed "
         "in Plan, implement enough to pass, then continue one vertical slice at a time. Expected "
@@ -105,7 +95,6 @@ CATALOG = {
     ),
     "diagnosing-bugs": Skill(
         "engineering",
-        "Diagnose bugs",
         "Reproduce a bug, test possible causes, and verify the fix with a regression test.",
         "When a failure needs investigation, establish a repeatable command that detects the "
         "specific symptom before proposing causes. Minimize the reproduction, compare falsifiable "
@@ -115,7 +104,6 @@ CATALOG = {
     ),
     "code-review": Skill(
         "engineering",
-        "Code review",
         "Review the change against the approved plan, repository standards, and test evidence.",
         "Independently review the entire task diff, including uncommitted and new files, "
         "against the approved plan. Keep Standards and Spec findings separate so success in "
@@ -130,7 +118,6 @@ CATALOG = {
     ),
     "handoff": Skill(
         "productivity",
-        "Handoff",
         "Record decisions, delivered work, validation, and open issues for the next collaborator.",
         "Make the report self-contained for a fresh agent: summarize decisions, delivered "
         "behavior, validation, unresolved risks, and relevant context pointers. Reference existing "
@@ -139,7 +126,6 @@ CATALOG = {
     ),
     "research": Skill(
         "engineering",
-        "Research",
         "Resolve uncertain technical facts using first-party documentation or source code.",
         "Only when a technical fact is uncertain, inspect available first-party documentation "
         "or source and cite the evidence in the report. Do not invent API behavior. If necessary "
@@ -147,7 +133,6 @@ CATALOG = {
     ),
     "prototype": Skill(
         "engineering",
-        "Plan a prototype",
         "Identify a design question that needs an experiment and define what it should test.",
         "If a design question needs runnable exploration or visual comparison, identify the "
         "specific question and recommend a separate prototype task before approving "
@@ -156,7 +141,6 @@ CATALOG = {
     ),
     "retro": Skill(
         "engineering",
-        "Retrospective",
         "Review a completed task and propose evidence-based improvements to future work.",
         "Review the recorded task session, failures, human feedback, and review findings. "
         "Suggest environment improvements in severity order: navigation, automated checks, "
@@ -167,7 +151,6 @@ CATALOG = {
     ),
     "writing-for-agents": Skill(
         "productivity",
-        "Write agent instructions",
         "Suggest concise repository guidance with clear triggers and pointers to existing docs.",
         "When suggesting agent-instruction changes, favor concise, specific instructions and "
         "context pointers with clear triggers. Reuse existing documents. Keep always-loaded "

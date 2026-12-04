@@ -67,15 +67,6 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
-.workflow-skills {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  min-width: 0;
-}
-.workflow-skills h2 {
-  font-size: var(--text-body);
-}
 .workflow-step-skills {
   display: grid;
   gap: var(--space-3);
