@@ -75,7 +75,6 @@ export async function saveWorkflowGraph(
   key: string,
   graph: WorkflowGraph,
   revision: number,
-  skillIds?: string[],
 ) {
   const { csrfToken } = await requestJson<{ csrfToken: string }>('csrf/')
   return requestJson<WorkflowGraphDetail>(
@@ -83,7 +82,7 @@ export async function saveWorkflowGraph(
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
-      body: JSON.stringify({ graph, revision, skill_ids: skillIds }),
+      body: JSON.stringify({ graph, revision }),
     },
   )
 }

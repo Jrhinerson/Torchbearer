@@ -48,10 +48,9 @@ The inspector uses recorded action descriptors for retry, support-stage recovery
 and cancellation. It displays source error/details and focuses the existing composer
 for answers or revisions. Historical attempts do not expose current mutation controls.
 
-The optional demo launcher seeds 40 deterministic fictional tasks into a fresh
-temporary database. `TORCHBEARER_DEMO=1` requires a separate data directory, middleware
-rejects API mutations, and worker construction refuses execution. The launcher starts
-no worker. Demo workspace previews are synthetic and labeled as demo evidence.
+The populated Playwright fixture seeds 40 fictional tasks into a separate temporary
+database. Its test server sets `TORCHBEARER_DEMO=1` to verify that middleware rejects
+API mutations and that workspace previews show synthetic evidence.
 
 | Method | Path | Behavior |
 | --- | --- | --- |

@@ -1,7 +1,7 @@
-import { defineConfig } from '@playwright/test'
+import { defineConfig, type TestConfigWebServer } from '@playwright/test'
 import config from './playwright.config'
 
-const servers = config.webServer as { command: string }[]
+const servers = config.webServer as TestConfigWebServer[]
 export default defineConfig({
   ...config,
   testMatch: '**/populated-demo.spec.ts',
@@ -10,9 +10,7 @@ export default defineConfig({
   webServer: [
     {
       ...servers[0],
-      command:
-        servers[0].command.replace('test_server.py', 'demo.py') +
-        ' --backend-only',
+      env: { ...servers[0].env, TORCHBEARER_TEST_POPULATED: '1' },
     },
     servers[1],
   ],

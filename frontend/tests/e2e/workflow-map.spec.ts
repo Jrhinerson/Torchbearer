@@ -37,7 +37,11 @@ test('shows one DAG and its complete node requirements', async ({ page }) => {
   await expect(
     page.getByText('4 steps · 3 transitions', { exact: true }),
   ).toBeVisible()
-  await page.getByLabel('3. Validate. 3 requirements.', { exact: true }).click()
+  await page
+    .getByLabel('3. Validate. 3 requirements. Skills include tdd.', {
+      exact: true,
+    })
+    .click()
   const inspector = page.getByRole('complementary', { name: '03 Validate' })
   await expect(
     inspector.getByRole('heading', { name: 'Before moving on' }),
@@ -70,7 +74,7 @@ test('switches maps and preserves tab selection through history and refresh', as
     .selectOption('spec-driven')
   await expect(page).toHaveURL(/workflow=spec-driven$/)
   await expect(
-    page.getByLabel('1. Specify behavior. 2 requirements.', { exact: true }),
+    page.getByLabel('1. Specify behavior. 2 requirements.'),
   ).toBeVisible()
   await page.goBack()
   await expect(
@@ -138,7 +142,7 @@ for (const branch of branchedMaps) {
   test(`shows inspectable transitions for ${branch.key}`, async ({ page }) => {
     await page.goto(`/workflows?tab=map&workflow=${branch.key}`)
     await expect(page.locator('.react-flow__node')).toHaveCount(branch.nodes)
-    await page.getByLabel(branch.step, { exact: true }).click()
+    await page.getByLabel(branch.step).click()
     const decision = page.getByRole('complementary', { name: branch.inspector })
     await expect(decision.getByText('Human approval')).toBeVisible()
     for (const alternative of branch.alternatives) {
@@ -158,7 +162,7 @@ test('edits requirements, applicability, outputs and transitions and persists af
   request,
 }) => {
   await page.goto('/workflows?tab=map&workflow=plan-execute')
-  await page.getByLabel('3. Validate. 3 requirements.', { exact: true }).click()
+  await page.getByLabel('3. Validate. 3 requirements.').click()
   await page.getByRole('button', { name: 'Edit workflow', exact: true }).click()
   const inspector = page.getByRole('complementary', { name: /^\d{2} / })
   await expect(
@@ -218,9 +222,7 @@ test('edits requirements, applicability, outputs and transitions and persists af
       ?.requirements.at(-1)?.applicability_note,
   ).toBe('When the change affects a release.')
   await page.reload()
-  await page
-    .getByLabel('3. Validate evidence. 4 requirements.', { exact: true })
-    .click()
+  await page.getByLabel('3. Validate evidence. 4 requirements.').click()
   await expect(
     page.getByRole('complementary', { name: /^\d{2} / }),
   ).toContainText('Verify the release notes.')
@@ -281,34 +283,39 @@ test('edits skills on individual steps and shows them in the diagram', async ({
 
   await validate.click()
   await page.getByRole('button', { name: 'Edit workflow', exact: true }).click()
-  await expect(stepSkills.getByText('No skills attached.')).toBeVisible()
+  const attached = stepSkills
+    .getByRole('list', { name: 'Attached skills' })
+    .getByRole('listitem')
+    .locator('span')
+  await expect(diagramSkills).toHaveText('tdd')
+  await expect(attached).toHaveText(['tdd'])
   await stepSkills
     .getByRole('button', { name: 'Add skill', exact: true })
     .click()
   const search = stepSkills.getByRole('searchbox', {
     name: 'Search available skills',
   })
-  for (const skill of ['Code review', 'Research', 'Test-driven development']) {
+  for (const skill of ['code-review', 'research']) {
     await search.fill(skill)
     await stepSkills
       .getByRole('button', { name: `Add ${skill}`, exact: true })
       .click()
   }
-  await expect(diagramSkills).toContainText('Code review')
-  await expect(diagramSkills).toContainText('Research')
+  await expect(diagramSkills).toContainText('code-review')
+  await expect(diagramSkills).toContainText('research')
   await expect(diagramSkills).toContainText('+1 more')
 
   await scope.click()
-  await expect(stepSkills.getByText('No skills attached.')).toBeVisible()
+  await expect(attached).toHaveText(['grilling', 'to-spec'])
   await stepSkills
     .getByRole('button', { name: 'Add skill', exact: true })
     .click()
-  await search.fill('Research')
+  await search.fill('research')
   await stepSkills
-    .getByRole('button', { name: 'Add Research', exact: true })
+    .getByRole('button', { name: 'Add research', exact: true })
     .click()
-  await expect(scope.getByRole('list', { name: 'Step skills' })).toHaveText(
-    'Research',
+  await expect(scope.getByRole('list', { name: 'Step skills' })).toContainText(
+    'research',
   )
   await save.click()
   await expect(page.getByText('Workflow saved.', { exact: true })).toBeVisible()
@@ -319,28 +326,29 @@ test('edits skills on individual steps and shows them in the diagram', async ({
   const inspector = page.getByRole('complementary', { name: '03 Validate' })
   await expect(
     inspector.getByRole('list', { name: 'Step skills' }).getByRole('listitem'),
-  ).toHaveText(['Code review', 'Research', 'Test-driven development'])
+  ).toHaveText(['code-review', 'research', 'tdd'])
   await page.getByRole('button', { name: 'Edit workflow', exact: true }).click()
   await stepSkills
-    .getByRole('button', { name: 'Remove Research', exact: true })
+    .getByRole('button', { name: 'Remove research', exact: true })
     .click()
-  await expect(diagramSkills).toContainText('Test-driven development')
-  await expect(diagramSkills).not.toContainText('Research')
+  await expect(diagramSkills).toContainText('tdd')
+  await expect(diagramSkills).not.toContainText('research')
   await save.click()
   await expect(page.getByText('Workflow saved.', { exact: true })).toBeVisible()
   await page.reload()
-  await expect(diagramSkills).toContainText('Test-driven development')
-  await expect(diagramSkills).not.toContainText('Research')
-  await expect(scope.getByRole('list', { name: 'Step skills' })).toHaveText(
-    'Research',
+  await expect(diagramSkills).toContainText('tdd')
+  await expect(diagramSkills).not.toContainText('research')
+  await expect(scope.getByRole('list', { name: 'Step skills' })).toContainText(
+    'research',
   )
   await page.getByRole('button', { name: 'Ordered steps', exact: true }).click()
   await expect(
     page
       .getByRole('list', { name: 'Workflow steps' })
-      .getByRole('list', { name: 'Step skills' })
-      .nth(1),
-  ).toContainText('Test-driven development')
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('heading', { name: '03 Validate' }) })
+      .getByRole('list', { name: 'Step skills' }),
+  ).toContainText('tdd')
 })
 
 test('retains the draft after a failed save and retries successfully', async ({
@@ -425,9 +433,7 @@ test('compares conflicting saves without losing the draft', async ({
     ).toBeVisible()
     await page.reload()
     await expect(
-      page.getByLabel('1. Draft scope from second tab. 3 requirements.', {
-        exact: true,
-      }),
+      page.getByLabel('1. Draft scope from second tab. 3 requirements.'),
     ).toBeVisible()
   } finally {
     await other.close()
@@ -475,7 +481,7 @@ test('guards tab, page and browser-back navigation with a single draft', async (
   ).toHaveAttribute('aria-selected', 'true')
   await page.goForward()
   await expect(
-    page.getByLabel('1. Define scope. 3 requirements.', { exact: true }),
+    page.getByLabel('1. Define scope. 3 requirements.'),
   ).toBeVisible()
 })
 
@@ -489,9 +495,7 @@ test('supports keyboard selection, node movement and focus restoration', async (
   await expect(
     page.getByRole('tab', { name: 'Workflow map', exact: true }),
   ).toBeFocused()
-  const validate = page.getByLabel('3. Validate. 3 requirements.', {
-    exact: true,
-  })
+  const validate = page.getByLabel('3. Validate. 3 requirements.')
   await validate.focus()
   await validate.press('Enter')
   await expect(
@@ -628,7 +632,7 @@ test('keeps desktop and narrow layouts usable in both themes and at text zoom', 
     path: testInfo.outputPath('workflow-map-desktop.png'),
     fullPage: true,
   })
-  await page.getByLabel('3. Validate. 3 requirements.', { exact: true }).click()
+  await page.getByLabel('3. Validate. 3 requirements.').click()
   await expect
     .poll(() =>
       page.locator('.workflow-canvas').evaluate((canvas) => {
