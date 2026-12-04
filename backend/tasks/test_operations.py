@@ -51,7 +51,7 @@ def test_counts_filters_and_query_count(django_assert_num_queries):
         task = Task.objects.create(title=f"Task {index}")
         AgentRun.objects.create(task=task, stage="plan", agent="pi", state="failed", sequence=1)
     client = APIClient()
-    with django_assert_num_queries(5):
+    with django_assert_num_queries(3):
         data = client.get("/api/v1/operations/?q=Task%201&project=none").json()
     assert len(data["tasks"]) == 3
     assert data["counts"]["needs_you"] == 3

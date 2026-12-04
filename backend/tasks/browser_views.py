@@ -87,12 +87,12 @@ class BrowserOpenView(LocalView):
         get_object_or_404(Task.objects.only("id"), pk=pk)
         data = Address(data=request.data)
         data.is_valid(raise_exception=True)
-        return dispatch_preview(HOST.open, str(pk), data.validated_data["url"], status=201)
+        return dispatch_preview("open", str(pk), data.validated_data["url"], status=201)
 
 
 class BrowserSessionView(LocalView):
     def get(self, request, pk, session):
-        return dispatch_preview(HOST.frame, str(pk), session)
+        return dispatch_preview("frame", str(pk), session)
 
     def post(self, request, pk, session):
         action = request.data.get("action") if isinstance(request.data, dict) else None
@@ -100,16 +100,14 @@ class BrowserSessionView(LocalView):
             return Response({"detail": "Unknown browser action."}, status=400)
         data = ACTIONS[action](data=request.data)
         data.is_valid(raise_exception=True)
-        return dispatch_preview(
-            HOST.action, str(pk), session, action, data.validated_data, status=204
-        )
+        return dispatch_preview("action", str(pk), session, action, data.validated_data, status=204)
 
     def delete(self, request, pk, session):
-        return dispatch_preview(HOST.close, str(pk), session, status=204)
+        return dispatch_preview("close", str(pk), session, status=204)
 
 
 class BrowserPickView(LocalView):
     def post(self, request, pk, session):
         data = AnnotationPick(data=request.data)
         data.is_valid(raise_exception=True)
-        return dispatch_preview(HOST.pick, str(pk), session, data.validated_data)
+        return dispatch_preview("pick", str(pk), session, data.validated_data)

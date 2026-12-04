@@ -122,6 +122,7 @@ export function BrowserPanel({
     height?: string
   }>({})
   const [error, setError] = useState('')
+  const [needsReopen, setNeedsReopen] = useState(false)
   const [mode, setMode] = useState<BrowserPick['kind'] | null>(null)
   const [target, setTarget] = useState<BrowserTarget | null>(null)
   const [selection, setSelection] = useState<BrowserRect | null>(null)
@@ -202,9 +203,10 @@ export function BrowserPanel({
           setFrame(updated)
       } catch (cause) {
         if (controller.signal.aborted || handle.current?.id !== current) return
-        if (cause instanceof ApiError && cause.status === 404) {
+        if (cause instanceof ApiError && [404, 504].includes(cause.status)) {
           handle.current = null
           setSession(null)
+          setNeedsReopen(true)
         }
         setError(
           cause instanceof Error
@@ -407,6 +409,11 @@ export function BrowserPanel({
         if (handle.current === current) setError('')
       } catch (cause) {
         if (handle.current === current) {
+          if (cause instanceof ApiError && [404, 504].includes(cause.status)) {
+            handle.current = null
+            setSession(null)
+            setNeedsReopen(true)
+          }
           setError(
             cause instanceof Error
               ? cause.message
@@ -450,14 +457,21 @@ export function BrowserPanel({
       setSession(opened.session)
       setFrame(opened)
       setAddress(null)
+      setNeedsReopen(false)
       if (current) void closeBrowser(taskId, current.id).catch(() => {})
     } catch (cause) {
-      if (mounted.current)
+      if (mounted.current) {
+        if (cause instanceof ApiError && cause.status === 504) {
+          handle.current = null
+          setSession(null)
+          setNeedsReopen(true)
+        }
         setError(
           cause instanceof Error && !(cause instanceof TypeError)
             ? cause.message
             : 'Enter a public HTTP or HTTPS address, or an HTTP localhost address.',
         )
+      }
     } finally {
       if (mounted.current) setOpening(false)
     }
@@ -583,7 +597,7 @@ export function BrowserPanel({
             className="button button-primary"
             disabled={opening || !(address ?? frame?.url)?.trim()}
           >
-            Go
+            {needsReopen ? 'Reopen' : 'Go'}
           </button>
         </form>
         {session && canAnnotate && (

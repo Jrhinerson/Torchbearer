@@ -3,9 +3,12 @@ from importlib import import_module
 import pytest
 from django.apps import apps
 from django.db import connection
+from django.db.models import F
 from django.urls import reverse
 from projects.models import Project
+from projects.readiness import project_readiness
 
+from . import workflow
 from .conftest import csrf
 from .git import git
 from .models import Repository, Task
@@ -67,6 +70,30 @@ def test_selected_git_project_registers_execution_repository(local_client, repos
     )
     assert response.status_code == 201
     assert Repository.objects.get(id=response.json()["repository"]).path == project.path
+
+
+@pytest.mark.django_db(transaction=True)
+def test_start_rejects_task_updated_during_repository_check(repository, monkeypatch, fake_cli):
+    project = Project.objects.create(name="Saved project", path=repository.path)
+    task = Task.objects.create(
+        title="Plan later", project=project, repository=repository, routing_mode="frontier"
+    )
+
+    def check_project(project):
+        assert not connection.in_atomic_block
+        Task.objects.filter(pk=task.pk).update(revision=F("revision") + 1)
+        return project_readiness(project)
+
+    monkeypatch.setattr(workflow, "project_readiness", check_project)
+    fake_cli("codex")
+    with pytest.raises(workflow.Conflict, match="The task changed"):
+        workflow.act(task.pk, action="start", revision=task.revision)
+
+    task.refresh_from_db()
+    assert task.status == "backlog"
+    assert task.revision == 1
+    assert not task.runs.exists()
+    assert not task.decisions.exists()
 
 
 def test_ordinary_folder_project_remains_a_valid_backlog_task(local_client, tmp_path):

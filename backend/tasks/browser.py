@@ -1,23 +1,31 @@
-"""Keep Playwright and task preview sessions on one thread in the local Django process."""
+"""Run task previews in a disposable Playwright process."""
 
 import atexit
 import base64
-from concurrent.futures import Future
+import json
+import os
+import sys
+import traceback
 from dataclasses import dataclass
+from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Lock, Thread
 from time import monotonic
 from uuid import uuid4
 
+from django.conf import settings
 from playwright.sync_api import Browser, CDPSession, Error, Page, Playwright, sync_playwright
 
 from .browser_proxy import PreviewProxy, preview_scope
+from .processes import ProcessTree
 
 WIDTH, HEIGHT = 1100, 700
 MIN_VIEWPORT, MAX_WIDTH, MAX_HEIGHT = 160, 3840, 2160
 IDLE_SECONDS = 10 * 60
 MAX_SESSIONS = 4
 BROWSER_TIMEOUT = 5000
+PREVIEW_DEADLINE = 22
+PREVIEW_QUEUE_WAIT = 5
 
 PICK_TARGET = """({kind, x, y, right, bottom}) => {
     const page = { kind, url: location.href, title: document.title.slice(0, 120) };
@@ -203,58 +211,16 @@ class Session:
                 page.keyboard.insert_text(data["text"])
 
 
-class PreviewHost:
+class PreviewSessions:
     def __init__(self):
-        self.jobs = Queue(maxsize=32)
-        self.lock = Lock()
-        self.thread = None
         self.playwright: Playwright | None = None
         self.sessions: dict[str, Session] = {}
 
-    def call(self, method, *args):
-        with self.lock:
-            if self.thread is None:
-                self.thread = Thread(target=self.run, name="browser-preview", daemon=True)
-                self.thread.start()
-                atexit.register(self.shutdown)
-        future = Future()
-        try:
-            self.jobs.put_nowait((future, method, args))
-            return future.result(timeout=25)
-        except TimeoutError as error:
-            future.cancel()
-            raise PreviewError("The browser did not respond. Try again.", 503) from error
-        except Full as error:
-            raise PreviewError("The browser is busy. Try again.", 503) from error
-
-    def run(self):
-        try:
-            while True:
-                self.expire()
-                try:
-                    job = self.jobs.get(timeout=15)
-                except Empty:
-                    continue
-                if job is None:
-                    break
-                future, method, args = job
-                if future.set_running_or_notify_cancel():
-                    try:
-                        future.set_result(method(*args))
-                    except Exception as error:
-                        future.set_exception(error)
-        finally:
-            for session in self.sessions.values():
-                session.close()
-            if self.playwright:
-                self.playwright.stop()
-
     def shutdown(self):
-        try:
-            self.jobs.put(None, timeout=1)
-        except Full:
-            return
-        self.thread.join(timeout=2)
+        for session in self.sessions.values():
+            session.close()
+        if self.playwright:
+            self.playwright.stop()
 
     def expire(self):
         cutoff = monotonic() - IDLE_SECONDS
@@ -297,6 +263,7 @@ class PreviewHost:
             page = context.new_page()
             context.on("page", lambda popup: popup.close())
             page.set_default_timeout(BROWSER_TIMEOUT)
+            page.set_default_navigation_timeout(BROWSER_TIMEOUT)
             protocol = context.new_cdp_session(page)
             session = Session(task_id, proxy, browser, page, protocol, monotonic())
             page.on("framenavigated", lambda frame: session.advance())
@@ -331,4 +298,144 @@ class PreviewHost:
         session.close()
 
 
+def serve_previews():
+    sessions = PreviewSessions()
+    methods = {
+        "open": sessions.open,
+        "frame": sessions.frame,
+        "action": sessions.action,
+        "pick": sessions.pick,
+        "close": sessions.close,
+    }
+    requests = Queue(maxsize=1)
+
+    def read_requests():
+        for line in sys.stdin.buffer:
+            requests.put(line)
+        requests.put(None)
+
+    Thread(target=read_requests, daemon=True).start()
+    try:
+        while True:
+            sessions.expire()
+            try:
+                line = requests.get(timeout=15)
+            except Empty:
+                continue
+            if line is None:
+                break
+            try:
+                method, args = json.loads(line)
+                response = {"result": methods[method](*args)}
+            except PreviewError as error:
+                response = {"error": str(error), "status": error.status}
+            except (ValueError, Error) as error:
+                if isinstance(error, ValueError):
+                    response = {"error": str(error), "status": 400}
+                else:
+                    response = {"error": "Chromium could not complete the request.", "status": 422}
+            except Exception:
+                traceback.print_exc()
+                return
+            sys.stdout.buffer.write(json.dumps(response).encode() + b"\n")
+            sys.stdout.buffer.flush()
+    finally:
+        sessions.shutdown()
+
+
+class PreviewTransport:
+    def __init__(self):
+        env = {
+            **os.environ,
+            "DJANGO_SETTINGS_MODULE": os.environ.get("DJANGO_SETTINGS_MODULE", "config.settings"),
+            "TORCHBEARER_FRONTEND_PORT": str(settings.FRONTEND_PORT),
+            "TORCHBEARER_BACKEND_PORT": str(settings.BACKEND_PORT),
+        }
+        self.tree = ProcessTree(
+            [sys.executable, "-m", "tasks.browser"], Path(__file__).resolve().parents[1], env
+        )
+        self.requests = Queue(maxsize=1)
+        self.responses = Queue(maxsize=1)
+        Thread(target=self.exchange, daemon=True).start()
+        Thread(target=self.drain_errors, daemon=True).start()
+
+    def exchange(self):
+        process = self.tree.process
+        while (request := self.requests.get()) is not None:
+            try:
+                process.stdin.write(request)
+                process.stdin.flush()
+                response = json.loads(process.stdout.readline())
+            except OSError, ValueError:
+                self.responses.put(None)
+                return
+            self.responses.put(response)
+
+    def drain_errors(self):
+        try:
+            for line in self.tree.process.stderr:
+                sys.stderr.write(line.decode(errors="replace"))
+        except OSError, ValueError:
+            pass
+
+    def close(self):
+        try:
+            self.requests.put_nowait(None)
+        except Full:
+            pass
+        finally:
+            self.tree.close()
+
+
+class PreviewHost:
+    def __init__(self):
+        self.lock = Lock()
+        self.transport: PreviewTransport | None = None
+        atexit.register(self.shutdown)
+
+    def shutdown(self):
+        with self.lock:
+            self.reset()
+
+    def reset(self):
+        if self.transport:
+            transport, self.transport = self.transport, None
+            transport.close()
+
+    def call(self, method, *args):
+        if not self.lock.acquire(timeout=PREVIEW_QUEUE_WAIT):
+            raise PreviewError("The task browser is busy. Try again.", 503)
+        try:
+            if self.transport is None:
+                if method != "open":
+                    raise PreviewError(
+                        "This browser session has closed. Open the address again.", 404
+                    )
+                try:
+                    self.transport = PreviewTransport()
+                except OSError as error:
+                    raise PreviewError(
+                        "Could not start the task browser. Try again.", 503
+                    ) from error
+            self.transport.requests.put_nowait(json.dumps((method, args)).encode() + b"\n")
+            try:
+                response = self.transport.responses.get(timeout=PREVIEW_DEADLINE)
+            except Empty as error:
+                self.reset()
+                raise PreviewError(
+                    "The task browser timed out. Reopen the address.", 504
+                ) from error
+            if response is None:
+                self.reset()
+                raise PreviewError("The task browser stopped. Reopen the address.", 504)
+            if "error" in response:
+                raise PreviewError(response["error"], response["status"])
+            return response["result"]
+        finally:
+            self.lock.release()
+
+
 HOST = PreviewHost()
+
+if __name__ == "__main__":
+    serve_previews()

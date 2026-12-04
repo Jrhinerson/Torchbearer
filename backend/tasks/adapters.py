@@ -115,6 +115,7 @@ def preflight(agent):
             raise ValueError(f"Install {LABELS[agent]} and add it to PATH.")
         info = subprocess.run(
             [*command, "--version"],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=15,
             check=False,
