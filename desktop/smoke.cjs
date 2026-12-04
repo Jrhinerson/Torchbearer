@@ -51,6 +51,7 @@ async function smoke() {
     ...process.env,
     TORCHBEARER_DATA_DIR: dataDir,
     TORCHBEARER_GITHUB_CLI_ENABLED: '0',
+    TORCHBEARER_DISABLE_UPDATE_CHECKS: '1',
     TORCHBEARER_CLAUDE_COMMAND: '[]',
     TORCHBEARER_CODEX_COMMAND: '[]',
     TORCHBEARER_PI_COMMAND: '[]',
@@ -72,6 +73,13 @@ async function smoke() {
   try {
     app = await launch()
     const board = await app.firstWindow({ timeout: 75_000 })
+    if (executable) {
+      await board
+        .getByRole('button', { name: 'App updates', exact: true })
+        .click()
+      await board.getByRole('button', { name: 'Check for updates' }).waitFor()
+      await board.keyboard.press('Escape')
+    }
     if (process.platform === 'win32') {
       await board
         .locator('html[data-window-controls="overlay"]')

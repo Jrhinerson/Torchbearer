@@ -11,6 +11,7 @@ const { randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { createInterface } = require('node:readline')
+const { createUpdates } = require('./updates.cjs')
 
 const windows = process.platform === 'win32'
 const dataDir = path.resolve(
@@ -24,6 +25,73 @@ let service
 let mainWindow
 let quitting = false
 let stopped = false
+
+function stopService() {
+  if (!service || stopped) return Promise.resolve()
+  return new Promise((resolve) => {
+    const deadline = setTimeout(() => service.kill(), 12_000)
+    service.once('close', () => {
+      clearTimeout(deadline)
+      resolve()
+    })
+    service.stdin.end()
+  })
+}
+
+function enableUpdates(origin, token) {
+  const { autoUpdater } = require('electron-updater')
+  const sender = (event) =>
+    event.sender === mainWindow?.webContents &&
+    event.senderFrame === event.sender.mainFrame
+  const updates = createUpdates({
+    updater: autoUpdater,
+    publish: (state) =>
+      mainWindow?.webContents.send('torchbearer:update-state', state),
+    async reserveRestart() {
+      const response = await fetch(`${origin}/desktop/reserve-update/`, {
+        method: 'POST',
+        headers: { 'X-Torchbearer-Update': token },
+        signal: AbortSignal.timeout(5000),
+      })
+      if (response.status === 409) return false
+      if (response.status === 204) return true
+      throw new Error(`Could not reserve restart (${response.status})`)
+    },
+    async install(quitAndInstall) {
+      if (quitting) return
+      quitting = true
+      await stopService()
+      const recover = (error) => {
+        dialog.showErrorBox('Torchbearer update failed', error.message)
+        app.relaunch()
+        app.quit()
+      }
+      autoUpdater.once('error', recover)
+      try {
+        quitAndInstall()
+      } catch (error) {
+        recover(error)
+      }
+    },
+  })
+  ipcMain.handle('torchbearer:update-state', (event) =>
+    sender(event) ? updates.snapshot() : null,
+  )
+  ipcMain.handle('torchbearer:update-action', (event, action) => {
+    if (sender(event) && !quitting) void updates.action(action)
+  })
+  if (process.env.TORCHBEARER_DISABLE_UPDATE_CHECKS === '1') return
+  const first = setTimeout(() => void updates.check(true), 15_000)
+  const recurring = setInterval(
+    () => void updates.check(true),
+    4 * 60 * 60 * 1000,
+  )
+  app.once('before-quit', () => {
+    clearTimeout(first)
+    clearInterval(recurring)
+    updates.dispose()
+  })
+}
 
 function startService(token) {
   const root = app.isPackaged
@@ -208,7 +276,11 @@ async function openWindow() {
       },
     }),
     webPreferences: {
-      ...(windows && { preload: path.join(__dirname, 'window-chrome.cjs') }),
+      preload: path.join(__dirname, 'window-chrome.cjs'),
+      additionalArguments: [
+        ...(windows ? ['--torchbearer-overlay'] : []),
+        ...(app.isPackaged ? ['--torchbearer-updates'] : []),
+      ],
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -231,6 +303,7 @@ async function openWindow() {
     mainWindow = undefined
   })
   mainWindow.once('ready-to-show', () => mainWindow?.show())
+  if (app.isPackaged) enableUpdates(origin, token)
   await mainWindow.loadURL(origin)
 }
 
@@ -246,13 +319,7 @@ if (!app.requestSingleInstanceLock()) {
     quitting = true
     if (!service || stopped) return
     event.preventDefault()
-    if (service.stdin.writableEnded) return
-    const deadline = setTimeout(() => service.kill(), 12_000)
-    service.once('close', () => {
-      clearTimeout(deadline)
-      app.quit()
-    })
-    service.stdin.end()
+    if (!service.stdin.writableEnded) void stopService().then(() => app.quit())
   })
   app.whenReady().then(openWindow).catch(showError)
 }

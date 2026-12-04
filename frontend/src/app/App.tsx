@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import AppUpdates from './AppUpdates'
 import type { MouseEvent } from 'react'
 import { locationChanged, navigateTo } from '../lib/navigation'
 import { ProjectProvider } from '../features/projects/projectState'
@@ -172,6 +173,7 @@ function AppShell() {
             </span>
             Torchbearer
           </a>
+          <AppUpdates />
         </header>
         <div
           className="app-layout"
