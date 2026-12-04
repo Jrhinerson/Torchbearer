@@ -8,7 +8,6 @@ import { graphErrors } from './graph'
 interface WorkflowDraft {
   base: WorkflowGraphDetail
   graph: WorkflowGraph
-  skillIds: string[]
 }
 
 function errorMessages(value: unknown): string[] {
@@ -32,13 +31,8 @@ export function useWorkflowEditor(
   const [latest, setLatest] = useState<WorkflowGraphDetail | null>(null)
   const [navigation, setNavigation] = useState<(() => void) | null>(null)
   const busy = pending !== null
-  const skillsChanged =
-    draft &&
-    JSON.stringify(draft.skillIds) !== JSON.stringify(draft.base.skill_ids)
   const dirty = Boolean(
-    draft &&
-    (skillsChanged ||
-      JSON.stringify(draft.graph) !== JSON.stringify(draft.base.graph)),
+    draft && JSON.stringify(draft.graph) !== JSON.stringify(draft.base.graph),
   )
   const errors = draft ? graphErrors(draft.graph) : []
 
@@ -75,15 +69,12 @@ export function useWorkflowEditor(
     setDraft({
       base: detail,
       graph: structuredClone(detail.graph),
-      skillIds: [...detail.skill_ids],
     })
   }
 
-  function updateDraft(
-    changes: Partial<Pick<WorkflowDraft, 'graph' | 'skillIds'>>,
-  ) {
+  function change(graph: WorkflowGraph) {
     if (busy) return
-    setDraft((current) => current && { ...current, ...changes })
+    setDraft((current) => current && { ...current, graph })
     setFieldErrors([])
     setNotice('')
     if (!conflict) setError('')
@@ -106,7 +97,6 @@ export function useWorkflowEditor(
         draft.base.key,
         draft.graph,
         draft.base.revision,
-        skillsChanged ? draft.skillIds : undefined,
       )
       onSaved(result)
       reset()
@@ -184,9 +174,7 @@ export function useWorkflowEditor(
     latest,
     navigation,
     start,
-    change: (graph: WorkflowGraph) => updateDraft({ graph }),
-    changeSkills: (skillIds: string[]) =>
-      updateDraft({ skillIds: [...skillIds].sort() }),
+    change,
     cancel,
     save,
     loadLatest,

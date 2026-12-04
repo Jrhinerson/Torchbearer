@@ -86,6 +86,7 @@ def test_skills_round_trip_as_part_of_individual_steps(client):
     data = payload()
     scope, implement, validate, *_ = data["graph"]["nodes"]
     scope["skill_ids"] = ["research"]
+    del implement["skill_ids"]
     validate["skill_ids"] = ["research", "tdd"]
 
     response = save(client, data)
@@ -94,7 +95,7 @@ def test_skills_round_trip_as_part_of_individual_steps(client):
     saved = client.get(url).json()
     assert saved["graph"]["nodes"] == data["graph"]["nodes"]
     assert "skill_ids" not in implement
-    assert saved["skill_ids"] == []
+    assert saved["skill_ids"] == ["handoff"]
 
     del validate["skill_ids"]
     assert save(client, data).status_code == 409
@@ -174,6 +175,7 @@ def test_only_authored_graphs_can_be_saved(client):
 
 @pytest.mark.parametrize("verification", ["missing", "wrong-token", "untrusted-origin"])
 def test_graph_saves_require_csrf(client, verification):
+    data = payload()
     token = client.get(reverse("csrf-token")).json()["csrfToken"]
     headers = {"HTTP_X_CSRFTOKEN": "wrong" if verification == "wrong-token" else token}
     if verification == "missing":
@@ -182,9 +184,9 @@ def test_graph_saves_require_csrf(client, verification):
         headers["HTTP_ORIGIN"] = "https://untrusted.example"
     response = client.patch(
         reverse("workflow-graph", kwargs={"key": "plan-execute"}),
-        payload(),
+        data,
         format="json",
         **headers,
     )
     assert response.status_code == 403
-    assert WorkflowDefinition.objects.get(pk="plan-execute").graph_revision == 1
+    assert WorkflowDefinition.objects.get(pk="plan-execute").graph_revision == data["revision"]

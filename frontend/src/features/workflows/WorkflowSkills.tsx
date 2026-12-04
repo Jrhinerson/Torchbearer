@@ -109,31 +109,22 @@ export function WorkflowSkills({
   catalogue,
   onChange,
   disabled,
-  scope = 'workflow',
 }: {
   skillIds: string[]
   catalogue: SkillsCatalogue
-  onChange?: (ids: string[]) => void
+  onChange: (ids: string[]) => void
   disabled: boolean
-  scope?: 'workflow' | 'step'
 }) {
   const headingId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
   const names = new Map(
     catalogue.skills?.map((skill) => [skill.id, skill.name]),
   )
-  const Heading = scope === 'step' ? 'h3' : 'h2'
-
   return (
-    <section
-      className={
-        scope === 'step' ? 'workflow-step-skills' : 'surface workflow-skills'
-      }
-      aria-labelledby={headingId}
-    >
-      <Heading id={headingId} ref={heading} tabIndex={-1}>
-        {scope === 'step' ? 'Step skills' : 'Skills'}
-      </Heading>
+    <section className="workflow-step-skills" aria-labelledby={headingId}>
+      <h3 id={headingId} ref={heading} tabIndex={-1}>
+        Step skills
+      </h3>
       {skillIds.length ? (
         <ul className="workflow-attached-skills" aria-label="Attached skills">
           {skillIds.map((id) => {
@@ -141,20 +132,18 @@ export function WorkflowSkills({
             return (
               <li key={id}>
                 <span>{name}</span>
-                {onChange && (
-                  <button
-                    type="button"
-                    className="button button-quiet"
-                    aria-label={`Remove ${name}`}
-                    disabled={disabled}
-                    onClick={() => {
-                      onChange(skillIds.filter((item) => item !== id))
-                      heading.current?.focus()
-                    }}
-                  >
-                    Remove
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="button button-quiet"
+                  aria-label={`Remove ${name}`}
+                  disabled={disabled}
+                  onClick={() => {
+                    onChange(skillIds.filter((item) => item !== id))
+                    heading.current?.focus()
+                  }}
+                >
+                  Remove
+                </button>
               </li>
             )
           })}
@@ -162,14 +151,12 @@ export function WorkflowSkills({
       ) : (
         <p className="workflow-muted">No skills attached.</p>
       )}
-      {onChange && (
-        <WorkflowSkillPicker
-          catalogue={catalogue}
-          skillIds={skillIds}
-          onAdd={(id) => onChange([...skillIds, id])}
-          disabled={disabled}
-        />
-      )}
+      <WorkflowSkillPicker
+        catalogue={catalogue}
+        skillIds={skillIds}
+        onAdd={(id) => onChange([...skillIds, id])}
+        disabled={disabled}
+      />
     </section>
   )
 }
