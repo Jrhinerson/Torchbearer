@@ -1,4 +1,11 @@
-const { app, BrowserWindow, dialog, session, shell } = require('electron')
+const {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  session,
+  shell,
+} = require('electron')
 const { spawn } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const fs = require('node:fs')
@@ -192,12 +199,34 @@ async function openWindow() {
     width: 1440,
     height: 950,
     show: false,
+    ...(windows && {
+      titleBarStyle: 'hidden',
+      titleBarOverlay: {
+        color: '#00000000',
+        symbolColor: '#f5f6f8',
+        height: 64,
+      },
+    }),
     webPreferences: {
+      ...(windows && { preload: path.join(__dirname, 'window-chrome.cjs') }),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
     },
   })
+  if (windows) {
+    mainWindow.removeMenu()
+    ipcMain.on('torchbearer:window-theme', (event, light) => {
+      if (
+        event.sender !== mainWindow?.webContents ||
+        typeof light !== 'boolean'
+      )
+        return
+      mainWindow.setTitleBarOverlay({
+        symbolColor: light ? '#222832' : '#f5f6f8',
+      })
+    })
+  }
   mainWindow.on('closed', () => {
     mainWindow = undefined
   })

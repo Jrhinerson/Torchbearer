@@ -72,6 +72,34 @@ async function smoke() {
   try {
     app = await launch()
     const board = await app.firstWindow({ timeout: 75_000 })
+    if (process.platform === 'win32') {
+      await board
+        .locator('html[data-window-controls="overlay"]')
+        .waitFor({ state: 'attached' })
+      const chrome = await board.evaluate(() => {
+        const overlay = navigator.windowControlsOverlay
+        const controls = overlay.getTitlebarAreaRect()
+        const header = document
+          .querySelector('.app-header')
+          .getBoundingClientRect()
+        return (
+          overlay.visible &&
+          controls.height > 0 &&
+          controls.height <= header.height
+        )
+      })
+      assert.equal(
+        chrome,
+        true,
+        'Native window controls should fit in the app header',
+      )
+      assert.equal(
+        await app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows()[0].isMenuBarVisible(),
+        ),
+        false,
+      )
+    }
     await board.getByRole('button', { name: 'New Task', exact: true }).click()
     const composer = board.getByRole('dialog', {
       name: 'New task',

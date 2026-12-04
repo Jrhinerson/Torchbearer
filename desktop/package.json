@@ -24,6 +24,7 @@
     "artifactName": "Torchbearer-${version}-${os}-${arch}.${ext}",
     "files": [
       "main.cjs",
+      "window-chrome.cjs",
       "package.json"
     ],
     "extraResources": [
