@@ -69,13 +69,17 @@ def checked_workspace(task):
     return path
 
 
+def prepare_local_workspace(task):
+    source = repository_path(task.repository.path)
+    task.workspace_path = source
+    task.branch = current_branch(source)
+    task.base_commit = git(source, "rev-parse", "HEAD")
+
+
 def ensure_workspace(task):
     if task.workspace_mode == Task.WorkspaceMode.LOCAL:
         if not task.workspace_path:
-            source = repository_path(task.repository.path)
-            task.workspace_path = source
-            task.branch = current_branch(source)
-            task.base_commit = git(source, "rev-parse", "HEAD")
+            prepare_local_workspace(task)
             task.save(update_fields=["workspace_path", "branch", "base_commit"])
         return checked_workspace(task)
 

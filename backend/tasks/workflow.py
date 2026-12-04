@@ -16,8 +16,8 @@ from .cli import resolve_command
 from .git import branch_commit, repository_path
 from .models import AgentRun, Decision, Repository, Task
 from .routing import NEXT_STAGE, Agent, Approach, agent_for, validate_routing
-from .workspaces import ensure_workspace, repository_for_project, validate_base_branch
 from .workspaces import fingerprint as workspace_fingerprint
+from .workspaces import prepare_local_workspace, repository_for_project, validate_base_branch
 
 ACTIVE = [AgentRun.State.QUEUED, AgentRun.State.RUNNING]
 
@@ -111,12 +111,41 @@ def resolve_checkout_settings(task, settings):
             raise ValidationError({"workspace_mode": str(error)}) from error
 
 
-@transaction.atomic
-def update_settings(task_id, *, revision, **settings):
-    if not Task.objects.filter(pk=task_id, revision=revision).update(revision=F("revision") + 1):
-        get_object_or_404(Task, pk=task_id)
+def task_at_revision(task_id, revision):
+    task = get_object_or_404(
+        Task.objects.select_related("repository", "project__clone_operation"), pk=task_id
+    )
+    if task.revision != revision:
         raise Conflict()
-    task = Task.objects.get(pk=task_id)
+    return task
+
+
+def claim_revision(task):
+    if not Task.objects.filter(pk=task.pk, revision=task.revision).update(
+        revision=F("revision") + 1
+    ):
+        raise Conflict()
+    task.revision += 1
+
+
+def project_version(project):
+    if project is None:
+        return None
+    operation = getattr(project, "clone_operation", None)
+    return project.revision, project.path, operation.state if operation else None
+
+
+def check_project_version(project, expected):
+    if project is not None:
+        current = Project.objects.select_related("clone_operation").filter(pk=project.pk).first()
+        if project_version(current) != expected:
+            raise Conflict()
+
+
+def update_settings(task_id, *, revision, **settings):
+    task = task_at_revision(task_id, revision)
+    project = settings.get("project", task.project)
+    version = project_version(project)
     if "chat_stage" in settings:
         stage = settings["chat_stage"]
         if task.routing_mode is None:
@@ -133,7 +162,9 @@ def update_settings(task_id, *, revision, **settings):
             task.chat_settings[stage] = value
         else:
             task.chat_settings.pop(stage, None)
-        task.save(update_fields=["chat_settings", "updated_at"])
+        with transaction.atomic():
+            claim_revision(task)
+            task.save(update_fields=["chat_settings", "updated_at"])
         return task
     if task.completed_at or task.runs.filter(state__in=ACTIVE).exists():
         raise Conflict("Cancel or wait for active work before updating task settings.")
@@ -166,18 +197,17 @@ def update_settings(task_id, *, revision, **settings):
         resolve_checkout_settings(task, settings)
     for field, value in settings.items():
         setattr(task, field, value)
-    task.save(update_fields=[*settings, "updated_at"])
+    with transaction.atomic():
+        claim_revision(task)
+        check_project_version(project, version)
+        task.save(update_fields=[*settings, "updated_at"])
     return task
 
 
-@transaction.atomic
 def act(task_id, *, action, revision, run_id=None, fingerprint="", feedback=""):
-    # Acquire SQLite's write lock before reading state. The revision is also the action's CAS token.
-    changed = Task.objects.filter(pk=task_id, revision=revision).update(revision=F("revision") + 1)
-    if not changed:
-        get_object_or_404(Task, pk=task_id)
-        raise Conflict()
-    task = Task.objects.select_related("repository", "project__clone_operation").get(pk=task_id)
+    task = task_at_revision(task_id, revision)
+    project = task.project
+    version = project_version(project)
     if task.completed_at and action != "retro":
         raise Conflict("This task is already approved.")
     if task.routing_mode is None:
@@ -249,54 +279,68 @@ def act(task_id, *, action, revision, run_id=None, fingerprint="", feedback=""):
     else:
         raise Conflict("Unknown workflow action.")
     agent = None
+    new_repository = None
+    workspace_fields = []
+    baseline = ""
     execution_stage = action if action in {"refine", "retro"} else target
     if action in {"refine", "retro"} or (target in NEXT_STAGE and not task.completed_at):
-        if not run and previous == "backlog" and task.project:
-            readiness = project_readiness(task.project)
+        if not run and previous == "backlog" and project:
+            readiness = project_readiness(project)
             if readiness != "ready":
                 raise Conflict(MESSAGES[readiness])
             if not task.repository:
-                task.repository, _ = Repository.objects.get_or_create(
-                    path=task.project.path, defaults={"name": task.project.name}
-                )
+                new_repository = Repository(path=project.path, name=project.name)
+                task.repository = new_repository
         if not task.repository:
             raise Conflict("Choose a repository before starting agent work.")
         agent = available_agent(task, execution_stage)
-    Decision.objects.create(
-        task=task,
-        run=run,
-        action=action,
-        from_stage=previous,
-        to_stage=target,
-        task_revision=task.revision,
-        feedback=feedback,
-        review_fingerprint=run.review_fingerprint if run else "",
-    )
-    task.status = target
-    task.save(update_fields=["status", "completed_at", "repository", "updated_at"])
-    if agent:
         try:
             if not task.workspace_path:
                 if task.workspace_mode == Task.WorkspaceMode.LOCAL:
-                    ensure_workspace(task)
+                    prepare_local_workspace(task)
+                    workspace_fields = ["workspace_path", "branch", "base_commit"]
                 elif task.base_branch:
                     branch_commit(task.repository.path, task.base_branch)
             baseline = workspace_fingerprint(task) if task.workspace_path else ""
         except (OSError, ValueError) as error:
             raise Conflict(str(error)) from error
-        AgentRun.objects.create(
+        execution_settings = settings_snapshot(task, execution_stage, agent)
+
+    with transaction.atomic():
+        claim_revision(task)
+        check_project_version(project, version)
+        if new_repository:
+            task.repository, _ = Repository.objects.get_or_create(
+                path=new_repository.path, defaults={"name": new_repository.name}
+            )
+        Decision.objects.create(
             task=task,
-            sequence=(run.sequence + 1 if run else 1),
-            stage=execution_stage,
-            input_context={
-                "workflow": workflow_snapshot(task),
-                "result_contract": workflow_snapshot(task).get("result_contract", 1),
-            },
-            agent=agent,
-            execution_settings=settings_snapshot(task, execution_stage, agent),
+            run=run,
+            action=action,
+            from_stage=previous,
+            to_stage=target,
+            task_revision=task.revision,
             feedback=feedback,
-            input_fingerprint=baseline,
+            review_fingerprint=run.review_fingerprint if run else "",
         )
+        task.status = target
+        task.save(
+            update_fields=["status", "completed_at", "repository", "updated_at", *workspace_fields]
+        )
+        if agent:
+            AgentRun.objects.create(
+                task=task,
+                sequence=(run.sequence + 1 if run else 1),
+                stage=execution_stage,
+                input_context={
+                    "workflow": workflow_snapshot(task),
+                    "result_contract": workflow_snapshot(task).get("result_contract", 1),
+                },
+                agent=agent,
+                execution_settings=execution_settings,
+                feedback=feedback,
+                input_fingerprint=baseline,
+            )
     return task
 
 
