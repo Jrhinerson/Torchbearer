@@ -54,14 +54,27 @@ def execute_legacy(turn, execute):
 def session_enabled(agent):
     if agent in {"antigravity", "opencode"}:
         return True
+    if agent == "claude" and not claude_sdk_configured():
+        return False
     return (
-        agent in {"codex", "pi"}
+        agent in {"codex", "pi", "claude"}
         and os.environ.get(f"TORCHBEARER_{agent.upper()}_TRANSPORT") == "session"
     )
 
 
 def steering_enabled(agent):
     return session_enabled(agent) and agent in {"codex", "pi"}
+
+
+def claude_sdk_configured():
+    return bool(os.environ.get("ANTHROPIC_API_KEY")) or any(
+        os.environ.get(name) == "1"
+        for name in (
+            "CLAUDE_CODE_USE_BEDROCK",
+            "CLAUDE_CODE_USE_VERTEX",
+            "CLAUDE_CODE_USE_FOUNDRY",
+        )
+    )
 
 
 def execute_turn(turn, pool, legacy):
@@ -82,5 +95,9 @@ def execute_turn(turn, pool, legacy):
         from .pi_session import execute_pi
 
         return execute_pi(turn, pool)
+    if agent == "claude" and session_enabled(agent):
+        from .claude_session import execute_claude
+
+        return execute_claude(turn, pool)
     result, _ = execute_legacy(turn, legacy)
     return result

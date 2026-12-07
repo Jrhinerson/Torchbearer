@@ -51,12 +51,14 @@ def validate_review(task, run, fingerprint):
 
 
 def available_agent(task, stage):
+    from .provider_turns import session_enabled
+
     try:
         agent = agent_for(task, stage)
         available = resolve_command(agent)
     except ValueError as error:
         raise Conflict(str(error)) from error
-    if not available:
+    if not available and not (agent == Agent.CLAUDE and session_enabled(agent)):
         raise Conflict(f"{Agent(agent).label} is not installed on PATH.")
     return agent
 

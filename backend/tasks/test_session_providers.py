@@ -3,7 +3,7 @@ import queue
 
 import pytest
 
-from . import acp_session, opencode_session, pi_session
+from . import acp_session, claude_session, opencode_session, pi_session
 from .models import Task
 from .worker import Worker
 
@@ -13,6 +13,41 @@ REPORT = {
     "details": "Continue in the same workspace.",
     "tests": [],
 }
+
+
+class ClaudePeer:
+    def __init__(self, command, cwd):
+        self.incoming = queue.Queue()
+        assert command[-1].endswith("claude_bridge.py")
+
+    def send(self, request):
+        options = request["options"]
+        assert options["output_format"]["type"] == "json_schema"
+        assert "Bash" not in options["tools"]
+        for record in [
+            {"type": "session", "reference": "sdk-session"},
+            {"type": "result", "structured_output": REPORT, "session_id": "sdk-session"},
+        ]:
+            self.incoming.put((record, len(json.dumps(record))))
+
+    def close(self):
+        pass
+
+
+@pytest.mark.django_db
+def test_credential_config_selects_claude_sdk(repository, monkeypatch, tmp_path, settings):
+    settings.DATA_DIR = tmp_path / "data"
+    monkeypatch.setenv("TORCHBEARER_CLAUDE_TRANSPORT", "session")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fixture-key")
+    monkeypatch.setattr(claude_session, "JsonChannel", ClaudePeer)
+    task = Task.objects.create(title="Claude plan", repository=repository, frontier_agent="claude")
+    task.runs.create(sequence=1, stage="plan", agent="claude")
+    worker = Worker()
+    assert worker.run_once()
+    run = task.runs.first()
+    assert run.state == "succeeded", run.error
+    assert run.result == REPORT
+    assert run.session.provider_ref == "sdk-session"
 
 
 class AcpPeer:

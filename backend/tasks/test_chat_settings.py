@@ -267,9 +267,12 @@ def test_chat_settings_migration_preserves_existing_attempts(source):
         assert migrated.execution_settings == execution
         assert migrated.result["summary"] == "Preserved"
         assert migrated.activity == activity and migrated.usage == usage
-        assert executor.loader.graph.leaf_nodes("tasks") == [
-            ("tasks", "0017_merge_chat_settings_and_usage")
-        ]
+        (tasks_head,) = executor.loader.graph.leaf_nodes("tasks")
+        assert (
+            "tasks",
+            "0017_merge_chat_settings_and_usage",
+        ) in executor.loader.graph.forwards_plan(tasks_head)
+        assert migrated.session_id is None and not migrated.live_text
     finally:
         MigrationExecutor(connection).migrate(latest)
 

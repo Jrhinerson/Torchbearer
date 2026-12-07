@@ -61,7 +61,7 @@ def agent_catalog():
     for agent, label in LABELS.items():
         try:
             command = resolve_command(agent)
-            available = command is not None
+            available = command is not None or (agent == Agent.CLAUDE and session_enabled(agent))
         except ValueError:
             command = None
             available = False
