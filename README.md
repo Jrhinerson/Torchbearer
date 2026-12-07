@@ -170,13 +170,17 @@ In Integrate and Code Review, choose the action in the composer: **Revise** reru
 
 When upgrading from column routing, stop the launcher before applying migrations and restart afterward. Open an unfinished existing task through its title or **Review step** to choose routing once after queued or running work finishes or is cancelled. Existing attempt agents and history are retained. Unfinished tasks in Test, Code Review, or Final Approval return to Integrate to produce current validation evidence; obsolete active attempts are interrupted and all historical reports remain readable. Completed tasks remain unchanged.
 
-The worker processes one run at a time. Queued runs survive shutdown, while runs interrupted by a worker crash require explicit retry after reviewing the workspace. An offline notice appears when no worker is available; start with `python scripts/dev.py`, or run `.venv/Scripts/python.exe backend/manage.py runagentworker` separately on Windows (`.venv/bin/python` on macOS/Linux). Running Django alone does not start the worker.
+The worker can run two tasks in separate workspaces at once. Set `TORCHBEARER_CONCURRENT_TASKS` to a value from 1 through 8 to change the limit. Turns sharing a checkout run sequentially. Queued work survives shutdown, and interrupted attempts require explicit retry after reviewing the workspace. Start the worker with `python scripts/dev.py` or `backend/manage.py runagentworker` in this worktree's Python environment.
+
+Workspace replies stream as agents work. Use **Queue message** to send a follow-up after the current turn or **Steer now** when the agent supports immediate input. Answer agent questions and permission prompts in the conversation. Workflow approval still requires a validated report for the current workspace snapshot.
 
 Approvals are bound to both the latest result and the code snapshot. Edits after review invalidate approval, and edits after queuing block the next run once a checkout is bound to the task. Plan and Code Review results are blocked if tracked or untracked non-ignored workspace files change; ignored test caches can be generated. CLI tool permissions still apply, and CLIs run as the current OS user. Task checkouts containing submodules or nested repositories are not supported yet. Prepare required dependencies in the task checkout before validation.
 
 Logs retain the last 128,000 characters per run. JSONL records are limited to 2 MiB and total CLI output to 20 MiB. Exceeding either limit fails the run.
 
-Adapters use [Codex non-interactive JSON output](https://learn.chatgpt.com/docs/non-interactive-mode), [Claude Code's structured headless interface](https://code.claude.com/docs/en/headless), and [Pi's JSON mode](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md). Windows npm wrappers are resolved to their underlying Node entry points, keeping prompts off command shells. For nonstandard installations, `TORCHBEARER_CODEX_COMMAND`, `TORCHBEARER_CLAUDE_COMMAND`, and `TORCHBEARER_PI_COMMAND` accept JSON arrays containing an executable and fixed arguments; shell-script overrides are rejected. Set these only in the launcher's environment, never through the task UI.
+Codex uses [App Server](https://learn.chatgpt.com/docs/app-server), Pi uses [RPC](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md), Antigravity uses [native ACP](https://antigravity.google/docs/cli/acp/), and OpenCode uses its [native HTTP API](https://opencode.ai/docs/build/api). Install Antigravity CLI 1.5.1+ or OpenCode 1.18.29+ and authenticate using the provider's CLI before selecting it. OpenCode's server binds to loopback with a generated password.
+
+Claude uses the [Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) when `ANTHROPIC_API_KEY` or a supported Claude cloud-provider environment is configured. Otherwise it uses the installed CLI. Set `TORCHBEARER_CODEX_TRANSPORT`, `TORCHBEARER_CLAUDE_TRANSPORT`, or `TORCHBEARER_PI_TRANSPORT` to `legacy` to select the previous runner. Custom `TORCHBEARER_<AGENT>_COMMAND` values accept JSON arrays of executable and fixed arguments. Codex, Claude, and Pi command overrides keep the legacy transport unless explicitly configured with `session`.
 
 ## Engineering practices
 
@@ -217,6 +221,6 @@ Individual API tests: `.venv\Scripts\python.exe -m pytest -q` on Windows, or `.v
 - [Task routing plan](docs/plans/005-task-agent-routing.md): per-task approaches, detailed handoffs, Code Review, migration, and cleanup.
 - [PR description draft](docs/pr-001-foundation.md): behavior, scope, and local validation results.
 
-The application supports an Operations board, frozen task-specific workflows, reviewed discovery decisions, reusable projects, per-task agent routing, isolated task worktrees, retained evidence, and explicit human approval. Automatic merging, custom stage prompts, model selectors, and parallel execution remain future work.
+The application supports an Operations board, frozen task-specific workflows, reviewed discovery decisions, reusable projects, per-task agent routing, isolated worktrees, concurrent task conversations, retained evidence, and explicit human approval.
 
 GitHub Actions is configured for Windows and Linux. All work is committed locally; the user handles pushing and opening a PR after their approval. Hosted CI has not run as part of local implementation.

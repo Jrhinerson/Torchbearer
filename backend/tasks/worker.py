@@ -1,21 +1,27 @@
 """One durable local worker per data directory. Interrupted work is never auto-repeated."""
 
-import json
 import os
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connections, transaction
 from django.db.models import F
 from django.utils import timezone
 
 from .adapters import RunnerFailure, execute
+from .conversation_attachments import attachment_context
+from .conversation_events import publish, publish_activity, publish_text
+from .conversation_inputs import abandon_steers, dispatch_follow_ups
+from .conversation_requests import expire
 from .execution import policy_for
 from .models import AgentRun, Task, WorkerStatus
 from .prompts import prompt_for
+from .provider_turns import Turn, execute_turn
+from .session_runtime import SessionPool
 from .workspaces import ensure_workspace, fingerprint
 
 
@@ -60,6 +66,7 @@ def worker_status():
         ),
         "heartbeat": row.heartbeat if row else None,
         "active_run": row.active_run_id if row else None,
+        "worker_id": row.worker_id if row else None,
     }
 
 
@@ -71,6 +78,8 @@ class Worker:
         self.stop = stop or threading.Event()
         self.paused = paused or threading.Event()
         self.last_heartbeat = 0
+        self.sessions = SessionPool()
+        self.workspace_setup = threading.Lock()
 
     def heartbeat(self, active=None, force=False):
         if force or time.monotonic() - self.last_heartbeat >= 1:
@@ -86,7 +95,11 @@ class Worker:
 
     @transaction.atomic
     def recover(self):
-        abandoned = list(AgentRun.objects.filter(state="running").values_list("task_id", flat=True))
+        abandoned_runs = AgentRun.objects.filter(state="running")
+        abandoned = list(abandoned_runs.values_list("task_id", flat=True))
+        for run in abandoned_runs.only("id"):
+            abandon_steers(run)
+            expire(run)
         AgentRun.objects.filter(state="running").update(
             state="interrupted",
             finished_at=timezone.now(),
@@ -99,14 +112,31 @@ class Worker:
     def claim(self):
         if self.paused.is_set():
             return None
-        run = AgentRun.objects.filter(state="queued").order_by("created_at", "id").first()
-        if not run or not AgentRun.objects.filter(pk=run.pk, state="queued").update(
-            state="running", worker_id=self.id, started_at=timezone.now()
-        ):
-            return None
-        Task.objects.filter(pk=run.task_id).update(revision=F("revision") + 1)
-        run.refresh_from_db()
-        return run
+        occupied = set(
+            AgentRun.objects.filter(state="running").values_list("workspace_key", flat=True)
+        )
+        queued = (
+            AgentRun.objects.filter(state="queued")
+            .select_related("task__repository")
+            .order_by("created_at", "id")
+        )
+        for run in queued.iterator(chunk_size=32):
+            task = run.task
+            if task.workspace_mode == Task.WorkspaceMode.LOCAL and task.repository:
+                path = task.repository.path
+            else:
+                path = str(settings.DATA_DIR / "workspaces" / str(task.pk))
+            key = os.path.normcase(os.path.normpath(path))
+            if key in occupied:
+                continue
+            if AgentRun.objects.filter(pk=run.pk, state="queued").update(
+                state="running", worker_id=self.id, started_at=timezone.now(), workspace_key=key
+            ):
+                Task.objects.filter(pk=run.task_id).update(revision=F("revision") + 1)
+                run.refresh_from_db()
+                publish(run, "state")
+                return run
+        return None
 
     @transaction.atomic
     def finish(self, run, state, result, error, snapshot, usage):
@@ -128,13 +158,22 @@ class Worker:
         Task.objects.filter(pk=run.task_id).update(
             revision=F("revision") + 1, updated_at=timezone.now()
         )
+        abandon_steers(run)
+        expire(run)
+        publish(run, "state")
 
     def run_once(self):
+        dispatch_follow_ups(self.paused)
         run = self.claim()
         if run is None:
             self.heartbeat()
             return False
         self.heartbeat(run, force=True)
+        self.process(run, single=True)
+        self.heartbeat(force=True)
+        return True
+
+    def process(self, run, single=False):
         state, result, error, snapshot = "failed", {}, "", ""
         usage = None
         last_check = 0
@@ -145,7 +184,8 @@ class Worker:
             if self.stop.is_set():
                 return "interrupted"
             if time.monotonic() - last_check >= 0.2:
-                self.heartbeat(run)
+                if single:
+                    self.heartbeat(run)
                 cancelled = AgentRun.objects.get(pk=run.pk).cancel_requested
                 last_check = time.monotonic()
             return "cancelled" if cancelled else None
@@ -155,7 +195,8 @@ class Worker:
             usage = observed
 
         try:
-            workspace = ensure_workspace(run.task)
+            with self.workspace_setup:
+                workspace = ensure_workspace(run.task)
             before = fingerprint(run.task)
             if run.input_fingerprint and before != run.input_fingerprint:
                 raise RunnerFailure(
@@ -164,30 +205,31 @@ class Worker:
                 )
             run.input_fingerprint = before
             run.input_context = prompt_for(run)
+            if context := attachment_context(run):
+                run.input_context["conversation_context"] = context
             AgentRun.objects.filter(pk=run.pk).update(
                 input_context=run.input_context, input_fingerprint=before
             )
             if stop := should_stop():
                 raise RunnerFailure("The run was stopped before launch.", stop)
-            result, _ = execute(
-                run.agent,
-                run.stage,
-                json.dumps(run.input_context, ensure_ascii=False),
-                workspace,
-                settings.DATA_DIR / "run-artifacts" / str(run.id) / "result.schema.json",
+            turn = Turn(
+                run=run,
+                workspace=workspace,
+                schema_path=settings.DATA_DIR
+                / "run-artifacts"
+                / str(run.id)
+                / "result.schema.json",
                 on_log=lambda log: AgentRun.objects.filter(pk=run.pk).update(log=log),
-                on_activity=lambda activity: AgentRun.objects.filter(
-                    pk=run.pk, state="running", worker_id=self.id
-                ).update(activity=activity),
+                on_activity=lambda activity: publish_activity(run, activity),
                 should_stop=should_stop,
                 on_started=lambda version: AgentRun.objects.filter(pk=run.pk).update(
                     cli_version=version
                 ),
                 timeout=settings.TORCHBEARER_RUN_TIMEOUT,
-                workflow=run.input_context.get("workflow"),
-                execution_settings=run.execution_settings,
                 on_usage=record_usage,
+                on_text=lambda text: publish_text(run, text),
             )
+            result = execute_turn(turn, self.sessions, execute)
             snapshot = fingerprint(run.task)
             if (
                 not policy_for(run.stage, run.input_context.get("workflow")).can_write
@@ -209,20 +251,44 @@ class Worker:
             state, error = "failed", f"{type(failure).__name__}: {failure}"
         finally:
             self.finish(run, state, result, error, snapshot, usage)
-            self.heartbeat(force=True)
-        return True
+
+    def process_slot(self, run):
+        try:
+            self.process(run)
+        finally:
+            connections.close_all()
+
+    def run_pool(self):
+        capacity = settings.TORCHBEARER_CONCURRENT_TASKS
+        with ThreadPoolExecutor(max_workers=capacity, thread_name_prefix="agent-turn") as executor:
+            running = set()
+            try:
+                while not self.stop.is_set():
+                    for future in [future for future in running if future.done()]:
+                        running.remove(future)
+                        future.result()
+                    self.heartbeat()
+                    if len(running) < capacity:
+                        dispatch_follow_ups(self.paused)
+                    while (
+                        len(running) < capacity and not self.stop.is_set() and (run := self.claim())
+                    ):
+                        running.add(executor.submit(self.process_slot, run))
+                    self.stop.wait(0.15)
+            finally:
+                self.stop.set()
 
     def run(self, once=False):
         with WorkerLock():
             self.recover()
             try:
-                while not self.stop.is_set():
-                    worked = self.run_once()
-                    if once:
-                        break
-                    if not worked:
-                        self.stop.wait(0.2)
+                if once:
+                    if not self.stop.is_set():
+                        self.run_once()
+                else:
+                    self.run_pool()
             finally:
+                self.sessions.close()
                 WorkerStatus.objects.filter(pk=1, worker_id=self.id).update(
                     running=False, active_run=None, heartbeat=timezone.now()
                 )

@@ -2,7 +2,7 @@ import uuid
 
 from django.db import models
 
-from .routing import Agent, Approach, Stage, SupportStage
+from .routing import FRONTIER_AGENTS, Agent, Approach, Stage, SupportStage
 
 
 class Repository(models.Model):
@@ -42,7 +42,7 @@ class Task(models.Model):
     )
     frontier_agent = models.CharField(
         max_length=20,
-        choices=[(agent, agent.label) for agent in Agent if agent != Agent.PI],
+        choices=[(agent, agent.label) for agent in FRONTIER_AGENTS],
         default=Agent.CODEX,
         null=True,
         blank=True,
@@ -79,7 +79,7 @@ class Task(models.Model):
                     | models.Q(
                         routing_mode__in=["frontier", "hybrid"],
                         routing_mode__isnull=False,
-                        frontier_agent__in=["codex", "claude"],
+                        frontier_agent__in=FRONTIER_AGENTS,
                         frontier_agent__isnull=False,
                     )
                 ),
@@ -89,6 +89,16 @@ class Task(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class AgentSession(models.Model):
+    """A provider conversation scoped to one visit to a task stage."""
+
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="agent_sessions")
+    stage = models.CharField(max_length=20)
+    agent = models.CharField(max_length=20)
+    scope_key = models.CharField(max_length=64)
+    provider_ref = models.CharField(max_length=512, blank=True)
 
 
 class AgentRun(models.Model):
@@ -108,10 +118,12 @@ class AgentRun(models.Model):
         max_length=20, choices=[*Stage.choices, *SupportStage.choices, ("test", "Test (legacy)")]
     )
     agent = models.CharField(max_length=20, choices=Agent.choices)
+    session = models.ForeignKey(AgentSession, null=True, blank=True, on_delete=models.SET_NULL)
     state = models.CharField(max_length=20, choices=State.choices, default=State.QUEUED)
     feedback = models.TextField(blank=True)
     result = models.JSONField(default=dict)
     activity = models.JSONField(default=list)
+    live_text = models.TextField(blank=True)
     usage = models.JSONField(null=True, blank=True)
     log = models.TextField(blank=True)
     error = models.TextField(blank=True)
@@ -121,6 +133,7 @@ class AgentRun(models.Model):
     execution_settings = models.JSONField(default=dict, blank=True)
     cli_version = models.CharField(max_length=64, blank=True)
     worker_id = models.UUIDField(null=True, blank=True)
+    workspace_key = models.CharField(max_length=4096, blank=True)
     cancel_requested = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
@@ -141,7 +154,76 @@ class AgentRun(models.Model):
                 condition=models.Q(state__in=["queued", "running"]),
                 name="one_active_run_per_task",
             ),
+            models.UniqueConstraint(
+                fields=["workspace_key"],
+                condition=models.Q(state="running") & ~models.Q(workspace_key=""),
+                name="one_running_turn_per_workspace",
+            ),
         ]
+
+
+class ConversationEvent(models.Model):
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="conversation_events")
+    run = models.ForeignKey(AgentRun, on_delete=models.CASCADE, related_name="+")
+    kind = models.CharField(max_length=24)
+    data = models.JSONField(default=dict)
+
+    class Meta:
+        indexes = [models.Index(fields=["task", "id"])]
+
+
+class ConversationInput(models.Model):
+    class Kind(models.TextChoices):
+        QUEUE = "queue", "Queue"
+        STEER = "steer", "Steer"
+
+    class State(models.TextChoices):
+        PENDING = "pending", "Pending"
+        SENDING = "sending", "Sending"
+        SENT = "sent", "Sent"
+        FAILED = "failed", "Failed"
+
+    id = models.UUIDField(primary_key=True, editable=False)
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="+")
+    target = models.ForeignKey(AgentRun, on_delete=models.CASCADE, related_name="+")
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    state = models.CharField(max_length=8, choices=State.choices, default=State.PENDING)
+    text = models.TextField()
+    error = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["task", "state", "kind"])]
+
+
+class ConversationRequest(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    run = models.ForeignKey(AgentRun, on_delete=models.CASCADE, related_name="+")
+    kind = models.CharField(max_length=12)
+    title = models.CharField(max_length=200)
+    detail = models.TextField(blank=True)
+    fields = models.JSONField(default=list)
+    answer = models.JSONField(null=True)
+    expired = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+
+class ConversationAttachment(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="+")
+    run = models.ForeignKey(
+        AgentRun, null=True, on_delete=models.CASCADE, related_name="attachments"
+    )
+    queued_input = models.ForeignKey(
+        ConversationInput, null=True, on_delete=models.CASCADE, related_name="attachments"
+    )
+    name = models.CharField(max_length=500)
+    mime = models.CharField(max_length=32, blank=True)
+    payload = models.BinaryField(blank=True, default=bytes)
 
 
 class Decision(models.Model):

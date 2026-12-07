@@ -1,11 +1,14 @@
 from django.conf import settings
 from django.db import transaction
 from django.db.models import F
+from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.utils.http import parse_etags
+from django.views import View
 from django.views.decorators.csrf import csrf_protect
 from rest_framework import generics
+from rest_framework import serializers as fields
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -71,6 +74,118 @@ class TaskFlowView(LocalView):
             status=304 if unchanged else 200,
             headers={"ETag": etag, "Cache-Control": "no-store"},
         )
+
+
+class ConversationEventsView(View):
+    """Serve the browser's EventSource media type directly through Django."""
+
+    def get(self, request, pk):
+        from .conversation_events import stream
+
+        get_object_or_404(Task.objects.only("pk"), pk=pk)
+        try:
+            after = max(0, min(2**63 - 1, int(request.headers.get("Last-Event-ID", "0"))))
+        except ValueError:
+            after = 0
+        return StreamingHttpResponse(
+            stream(pk, after),
+            content_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
+
+
+class ConversationInputSerializer(fields.Serializer):
+    id = fields.UUIDField()
+    run = fields.UUIDField()
+    kind = fields.ChoiceField(choices=["queue", "steer"])
+    text = fields.CharField(max_length=4000)
+    attachments = fields.ListField(child=fields.UUIDField(), max_length=4, required=False)
+
+
+class ConversationInputsView(LocalView):
+    def get(self, request, pk):
+        from .conversation_inputs import inputs_for
+
+        return Response(inputs_for(get_object_or_404(Task, pk=pk)))
+
+    def post(self, request, pk):
+        from .conversation_inputs import input_data, submit_input
+
+        task = get_object_or_404(Task, pk=pk)
+        body = ConversationInputSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        return Response(input_data(submit_input(task, **body.validated_data)), status=201)
+
+
+class ConversationInputView(LocalView):
+    def patch(self, request, pk, input_id):
+        from .conversation_inputs import inputs_for, update_input
+
+        task = get_object_or_404(Task, pk=pk)
+        text = fields.CharField(max_length=4000).run_validation(request.data.get("text"))
+        update_input(task, input_id, text)
+        return Response(inputs_for(task))
+
+    def delete(self, request, pk, input_id):
+        from .conversation_inputs import inputs_for, update_input
+
+        task = get_object_or_404(Task, pk=pk)
+        update_input(task, input_id, None)
+        return Response(inputs_for(task))
+
+
+class ConversationRequestsView(LocalView):
+    def get(self, request, pk):
+        from .conversation_requests import requests_for
+
+        return Response(requests_for(get_object_or_404(Task, pk=pk)))
+
+
+class ConversationRequestView(LocalView):
+    def post(self, request, pk, request_id):
+        from .conversation_requests import answer_request, present
+
+        answers = fields.DictField(child=fields.CharField(max_length=2000)).run_validation(
+            request.data.get("answers")
+        )
+        return Response(
+            present(answer_request(get_object_or_404(Task, pk=pk), request_id, answers))
+        )
+
+
+class ConversationAttachmentsView(LocalView):
+    def get(self, request, pk):
+        from .conversation_attachments import metadata
+        from .models import ConversationAttachment
+
+        get_object_or_404(Task.objects.only("pk"), pk=pk)
+        draft = ConversationAttachment.objects.filter(
+            task_id=pk, run__isnull=True, queued_input__isnull=True
+        ).defer("payload")[:20]
+        return Response([metadata(item) for item in draft])
+
+    def post(self, request, pk):
+        from .conversation_attachments import add_attachment, metadata
+
+        task = get_object_or_404(Task, pk=pk)
+        name = fields.CharField(max_length=500).run_validation(request.data.get("name"))
+        image = fields.CharField(max_length=440000, allow_blank=True).run_validation(
+            request.data.get("image", "")
+        )
+        return Response(metadata(add_attachment(task, name, image)), status=201)
+
+
+class ConversationAttachmentView(LocalView):
+    def delete(self, request, pk, attachment_id):
+        from .models import ConversationAttachment
+
+        deleted, _ = ConversationAttachment.objects.filter(
+            task_id=pk,
+            pk=attachment_id,
+            run__isnull=True,
+            queued_input__isnull=True,
+        ).delete()
+        return Response(status=204 if deleted else 404)
 
 
 @method_decorator(csrf_protect, name="dispatch")

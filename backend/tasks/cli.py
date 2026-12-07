@@ -34,13 +34,18 @@ def resolve_command(agent):
         if Path(command[0]).suffix.lower() in {".cmd", ".bat", ".ps1"}:
             raise ValueError("Use the underlying executable, not a shell script, in CLI overrides.")
         return command
-    executable = shutil.which(agent)
+    executable = shutil.which("agy" if agent == Agent.ANTIGRAVITY else agent)
     if not executable:
         return None
     path = Path(executable)
     if path.suffix.lower() in {".cmd", ".bat", ".ps1"}:
+        if agent == Agent.OPENCODE:
+            for package in ("opencode-ai", "@opencode/cli"):
+                binary = path.parent / "node_modules" / package / "bin" / "opencode.exe"
+                if binary.is_file():
+                    return [str(binary)]
         node = shutil.which("node")
-        for package in PACKAGES[agent]:
+        for package in PACKAGES.get(agent, []):
             entry = path.parent / "node_modules" / package
             if node and entry.is_file():
                 return [node, str(entry)]
@@ -50,12 +55,13 @@ def resolve_command(agent):
 
 def agent_catalog():
     from .capabilities import capabilities
+    from .provider_turns import images_enabled, session_enabled, steering_enabled
 
     catalog = []
     for agent, label in LABELS.items():
         try:
             command = resolve_command(agent)
-            available = command is not None
+            available = command is not None or (agent == Agent.CLAUDE and session_enabled(agent))
         except ValueError:
             command = None
             available = False
@@ -65,6 +71,9 @@ def agent_catalog():
                 "label": label,
                 "kind": "local" if agent == Agent.PI else "frontier",
                 "available": available,
+                "interactive": session_enabled(agent),
+                "steering": steering_enabled(agent),
+                "images": images_enabled(agent),
                 **capabilities(agent, command),
             }
         )

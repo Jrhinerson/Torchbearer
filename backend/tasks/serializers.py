@@ -54,6 +54,7 @@ class ActionSerializer(serializers.Serializer):
     run_id = serializers.UUIDField(required=False)
     fingerprint = serializers.CharField(required=False, allow_blank=True, max_length=64)
     feedback = serializers.CharField(required=False, allow_blank=True, max_length=4000)
+    attachments = serializers.ListField(child=serializers.UUIDField(), max_length=4, required=False)
 
 
 class RepositorySerializer(serializers.ModelSerializer):

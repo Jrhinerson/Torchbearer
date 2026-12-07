@@ -69,6 +69,8 @@ def test_catalog_classifies_agents_without_global_assignments(local_client):
         "codex": "frontier",
         "claude": "frontier",
         "pi": "local",
+        "antigravity": "frontier",
+        "opencode": "frontier",
     }
     assert (
         local_client.patch(

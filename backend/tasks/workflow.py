@@ -51,12 +51,14 @@ def validate_review(task, run, fingerprint):
 
 
 def available_agent(task, stage):
+    from .provider_turns import session_enabled
+
     try:
         agent = agent_for(task, stage)
         available = resolve_command(agent)
     except ValueError as error:
         raise Conflict(str(error)) from error
-    if not available:
+    if not available and not (agent == Agent.CLAUDE and session_enabled(agent)):
         raise Conflict(f"{Agent(agent).label} is not installed on PATH.")
     return agent
 
@@ -211,7 +213,17 @@ def update_settings(task_id, *, revision, **settings):
     return task
 
 
-def act(task_id, *, action, revision, run_id=None, fingerprint="", feedback=""):
+def act(
+    task_id,
+    *,
+    action,
+    revision,
+    run_id=None,
+    fingerprint="",
+    feedback="",
+    queued_input=None,
+    attachments=(),
+):
     task = task_at_revision(task_id, revision)
     project = task.project
     version = project_version(project)
@@ -314,6 +326,14 @@ def act(task_id, *, action, revision, run_id=None, fingerprint="", feedback=""):
         execution_settings = settings_snapshot(task, execution_stage, agent)
 
     with transaction.atomic():
+        if queued_input:
+            from .models import ConversationInput
+
+            delivered = ConversationInput.objects.filter(
+                pk=queued_input, task_id=task_id, kind="queue", state="pending", text=feedback
+            ).update(state="sent")
+            if not delivered:
+                raise Conflict("This follow-up was edited or removed.")
         claim_revision(task)
         check_project_version(project, version)
         if new_repository:
@@ -335,7 +355,10 @@ def act(task_id, *, action, revision, run_id=None, fingerprint="", feedback=""):
             update_fields=["status", "completed_at", "repository", "updated_at", *workspace_fields]
         )
         if agent:
-            AgentRun.objects.create(
+            from .conversation_attachments import bind_attachments
+            from .models import ConversationAttachment
+
+            created = AgentRun.objects.create(
                 task=task,
                 sequence=(run.sequence + 1 if run else 1),
                 stage=execution_stage,
@@ -348,6 +371,24 @@ def act(task_id, *, action, revision, run_id=None, fingerprint="", feedback=""):
                 feedback=feedback,
                 input_fingerprint=baseline,
             )
+            bind_attachments(task_id, attachments, run=created)
+            if queued_input:
+                ConversationAttachment.objects.filter(
+                    task_id=task_id, queued_input_id=queued_input
+                ).update(queued_input=None, run=created)
+            if action == "retry" and run:
+                ConversationAttachment.objects.bulk_create(
+                    [
+                        ConversationAttachment(
+                            task_id=task_id,
+                            run=created,
+                            name=item.name,
+                            mime=item.mime,
+                            payload=item.payload,
+                        )
+                        for item in run.attachments.all()
+                    ]
+                )
     return task
 
 

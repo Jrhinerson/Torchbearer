@@ -3,7 +3,7 @@ import type { Project } from '../projects/api'
 
 export type Stage = 'plan' | 'integrate' | 'code_review'
 export type SupportStage = 'refine' | 'retro'
-export type Agent = 'codex' | 'claude' | 'pi'
+export type Agent = 'codex' | 'claude' | 'pi' | 'antigravity' | 'opencode'
 export type Approach = 'frontier' | 'hybrid' | 'local_only'
 export type FrontierAgent = Exclude<Agent, 'pi'>
 export type WorkspaceMode = 'worktree' | 'local'
@@ -44,6 +44,9 @@ export interface Routing {
     label: string
     kind: 'frontier' | 'local'
     available: boolean
+    interactive?: boolean
+    steering?: boolean
+    images?: boolean
     models?: AgentModel[]
     capability_note?: string
     sandboxes?: string[]
@@ -97,6 +100,7 @@ export interface TaskUsageSummary {
   }
 }
 export interface Run extends RunSummary {
+  session?: number | null
   execution_settings?: ChatSettings & { effective_sandbox?: string }
   result: {
     outcome?: string
@@ -113,6 +117,7 @@ export interface Run extends RunSummary {
   }
   log: string
   activity?: RunActivityItem[]
+  live_text?: string
   usage?: RunUsage | null
   duration_ms?: number | null
   feedback: string
@@ -122,6 +127,8 @@ export interface Run extends RunSummary {
   started_at: string | null
   finished_at: string | null
   input_context?: {
+    conversation_context?: { name: string; kind: 'image' | 'workspace_file' }[]
+    provider_commands?: { name: string; description: string }[]
     artifacts?: {
       implementation?: {
         run_id: string
@@ -302,6 +309,91 @@ export async function writeJson<T>(
   })
 }
 
+export interface ConversationInput {
+  id: string
+  run: string
+  kind: 'queue' | 'steer'
+  state: 'pending' | 'sending' | 'sent' | 'failed'
+  text: string
+  error: string
+}
+
+export interface ConversationRequest {
+  id: string
+  run: string
+  kind: 'question' | 'permission'
+  title: string
+  detail: string
+  fields: {
+    id: string
+    label: string
+    free_text?: boolean
+    options?: { id: string; label: string }[]
+  }[]
+  expired: boolean
+  answered: boolean
+}
+
+export const getConversationRequests = (taskId: string, signal?: AbortSignal) =>
+  requestJson<ConversationRequest[]>(`tasks/${taskId}/requests/`, { signal })
+
+export const answerConversationRequest = (
+  taskId: string,
+  id: string,
+  answers: Record<string, string>,
+) =>
+  writeJson<ConversationRequest>(`tasks/${taskId}/requests/${id}/`, 'POST', {
+    answers,
+  })
+
+export const getConversationInputs = (taskId: string, signal?: AbortSignal) =>
+  requestJson<ConversationInput[]>(`tasks/${taskId}/inputs/`, { signal })
+
+export const sendConversationInput = (
+  taskId: string,
+  input: Pick<ConversationInput, 'id' | 'run' | 'kind' | 'text'> & {
+    attachments?: string[]
+  },
+) => writeJson<ConversationInput>(`tasks/${taskId}/inputs/`, 'POST', input)
+
+export interface ConversationAttachment {
+  id: string
+  name: string
+  mime: string
+}
+
+export const getConversationAttachments = (
+  taskId: string,
+  signal: AbortSignal,
+) =>
+  requestJson<ConversationAttachment[]>(`tasks/${taskId}/attachments/`, {
+    signal,
+  })
+
+export const addConversationAttachment = (
+  taskId: string,
+  name: string,
+  image = '',
+) =>
+  writeJson<ConversationAttachment>(`tasks/${taskId}/attachments/`, 'POST', {
+    name,
+    image,
+  })
+
+export const removeConversationAttachment = (taskId: string, id: string) =>
+  writeJson<void>(`tasks/${taskId}/attachments/${id}/`, 'DELETE')
+
+export const changeConversationInput = (
+  taskId: string,
+  id: string,
+  text?: string,
+) =>
+  writeJson<ConversationInput[]>(
+    `tasks/${taskId}/inputs/${id}/`,
+    text === undefined ? 'DELETE' : 'PATCH',
+    text === undefined ? undefined : { text },
+  )
+
 export function createTask({
   title,
   description,
@@ -387,12 +479,14 @@ export const performAction = (
   action: TaskAction,
   run?: Run,
   feedback = '',
+  attachments: string[] = [],
 ) =>
   writeJson<Task>(`tasks/${task.id}/actions/`, 'POST', {
     action,
     revision: task.revision,
     ...(run ? { run_id: run.id, fingerprint: run.review_fingerprint } : {}),
     feedback,
+    ...(attachments.length ? { attachments } : {}),
   })
 export const cancelRun = (task: Task) =>
   writeJson<Task>(

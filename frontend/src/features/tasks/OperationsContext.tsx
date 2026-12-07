@@ -20,14 +20,15 @@ export function AgentActivity({
             {!agent.available
               ? 'Not installed'
               : agent.running
-                ? 'Running'
+                ? agent.running > 1
+                  ? `${agent.running} running`
+                  : 'Running'
                 : agent.queued
                   ? `${agent.queued} queued`
                   : 'Idle'}
           </span>
         </div>
       ))}
-      <p className="workflow-hint">Task activity · one worker</p>
     </section>
   )
 }

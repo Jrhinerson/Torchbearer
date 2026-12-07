@@ -5,13 +5,23 @@ import { agentLabel } from './api'
 import type { Agent, Routing, Task } from './api'
 import { taskCardStatus } from './taskCardStatus'
 
-const logos: Record<Agent, string> = {
+const logos: Partial<Record<Agent, string>> = {
   codex: codexLogo,
   claude: claudeLogo,
   pi: piLogo,
 }
 
 export function AgentLogo({ agent }: { agent: Agent }) {
+  if (!logos[agent]) {
+    return (
+      <span
+        className="task-agent-logo task-agent-unassigned"
+        aria-hidden="true"
+      >
+        {agent === 'antigravity' ? 'A' : 'O'}
+      </span>
+    )
+  }
   return (
     <img
       className="task-agent-logo"

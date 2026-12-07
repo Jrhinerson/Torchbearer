@@ -1225,6 +1225,18 @@ main {
   height: var(--control-size);
   border-radius: 50%;
 }
+.planning-turn-actions {
+  display: flex;
+  grid-column: 3;
+  grid-row: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2);
+}
+.planning-turn-actions .planning-send {
+  flex: none;
+}
 .planning-send svg {
   width: 1.25rem;
   height: 1.25rem;
@@ -1257,7 +1269,7 @@ main {
   .planning-composer-context {
     grid-column: 1 / -1;
   }
-  .planning-send {
+  .planning-turn-actions {
     grid-column: 2;
     grid-row: 2;
   }
@@ -1624,6 +1636,52 @@ main {
 .workflow-completed {
   margin: 0;
   padding-block: var(--space-3);
+}
+
+.agent-request {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+}
+
+.conversation-attachment-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex-wrap: wrap;
+}
+
+.conversation-attachment-actions .field {
+  flex: 1 1 12rem;
+}
+
+.attachment-names {
+  margin: 0.5rem 0 0;
+  padding-inline-start: 1.25rem;
+}
+
+.agent-request h3,
+.agent-request p {
+  margin: 0;
+}
+
+.agent-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.agent-request-questions,
+.agent-request-questions label {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.agent-request-questions > button {
+  justify-self: start;
 }
 
 @media (max-width: 47.5rem) {

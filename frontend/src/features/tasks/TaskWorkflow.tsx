@@ -23,6 +23,7 @@ import type {
 import { useProjectReadiness } from '../projects/useProjectReadiness'
 import { TaskRoutingEditor } from './TaskRouting'
 import { WorkflowConversation } from './WorkflowConversation'
+import { useConversationEvents } from './useConversationEvents'
 import { taskStageLabel } from './workflowLabels'
 import { TaskFlow } from './TaskFlow'
 import { DecisionInspector } from './DecisionInspector'
@@ -246,6 +247,16 @@ export function TaskWorkspacePage({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
+  const refreshConversation = useCallback(
+    () => setReload((value) => value + 1),
+    [],
+  )
+  const liveHistory = useConversationEvents(
+    taskId,
+    Boolean(history && !history.read_only),
+    history,
+    refreshConversation,
+  )
   const [browserOpen, setBrowserOpen] = useState(false)
   const browserToggle = useRef<HTMLButtonElement>(null)
   const [browserSplit, setBrowserSplit] = useState(45)
@@ -443,7 +454,11 @@ export function TaskWorkspacePage({
       routing?.agents.find((agent) => agent.id === task.stage_agents[next])
         ?.available === false)
 
-  async function act(action: TaskAction | 'cancel', message = '') {
+  async function act(
+    action: TaskAction | 'cancel',
+    message = '',
+    attachments: string[] = [],
+  ) {
     if (!task || acting.current) return false
     acting.current = true
     setBusy(true)
@@ -452,7 +467,7 @@ export function TaskWorkspacePage({
       const updated =
         action === 'cancel'
           ? await cancelRun(task)
-          : await performAction(task, action, run, message)
+          : await performAction(task, action, run, message, attachments)
       onTask(updated)
       return true
     } catch (cause) {
@@ -573,7 +588,8 @@ export function TaskWorkspacePage({
               }
               onClearBrowserAnnotations={() => setBrowserAnnotations([])}
               task={task}
-              history={history}
+              history={liveHistory ?? history}
+              conversationRevision={reload}
               run={run}
               routing={routing}
               active={active}
@@ -592,7 +608,9 @@ export function TaskWorkspacePage({
                       ' must be configured and installed before continuing.'
                     : '')
               }
-              onMessage={(action, message) => act(action, message)}
+              onMessage={(action, message, attachments) =>
+                act(action, message, attachments)
+              }
               onSettings={async (stage, settings) => {
                 if (acting.current)
                   throw new Error('Wait for the current update.')

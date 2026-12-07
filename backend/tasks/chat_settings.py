@@ -5,6 +5,7 @@ from rest_framework.exceptions import ValidationError
 from .capabilities import capabilities
 from .cli import resolve_command
 from .execution import policy_for
+from .provider_turns import session_enabled
 from .routing import Agent
 
 
@@ -26,7 +27,7 @@ def validate_chat_settings(value, default_agent, stage, workflow):
         command = resolve_command(agent)
     except ValueError as error:
         raise ValidationError({"agent": str(error)}) from error
-    if not command:
+    if not command and not (agent == Agent.CLAUDE and session_enabled(agent)):
         raise ValidationError({"agent": "Install this agent before selecting it."})
     catalog = capabilities(agent, command)
     model_id = value.get("model", "")
@@ -63,6 +64,7 @@ def settings_snapshot(task, stage, agent):
     return {
         **value,
         "agent": agent,
+        "transport": "session" if session_enabled(agent) else "legacy",
         "effective_sandbox": ("workspace-write" if policy.can_write else "read-only")
         if sandbox == "default"
         else sandbox,

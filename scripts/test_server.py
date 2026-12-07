@@ -54,6 +54,15 @@ def seed_browser_fixture(data_dir):
         os.environ[f"TORCHBEARER_{agent.upper()}_COMMAND"] = json.dumps(
             [sys.executable, str(ROOT / "backend/tasks/fixtures/fake_cli.py"), agent, "browser"]
         )
+    if os.environ.get("TORCHBEARER_TEST_NATIVE") == "1":
+        os.environ["TORCHBEARER_CODEX_TRANSPORT"] = "session"
+        os.environ["TORCHBEARER_CODEX_COMMAND"] = json.dumps(
+            [
+                sys.executable,
+                str(ROOT / "backend/tasks/fixtures/fake_app_server.py"),
+                "--fixture-interactive",
+            ]
+        )
 
 
 def main():
