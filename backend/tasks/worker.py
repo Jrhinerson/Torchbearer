@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from .adapters import RunnerFailure, execute
 from .conversation_events import publish, publish_activity, publish_text
+from .conversation_inputs import abandon_steers, dispatch_follow_ups
 from .execution import policy_for
 from .models import AgentRun, Task, WorkerStatus
 from .prompts import prompt_for
@@ -89,7 +90,10 @@ class Worker:
 
     @transaction.atomic
     def recover(self):
-        abandoned = list(AgentRun.objects.filter(state="running").values_list("task_id", flat=True))
+        abandoned_runs = AgentRun.objects.filter(state="running")
+        abandoned = list(abandoned_runs.values_list("task_id", flat=True))
+        for run in abandoned_runs.only("id"):
+            abandon_steers(run)
         AgentRun.objects.filter(state="running").update(
             state="interrupted",
             finished_at=timezone.now(),
@@ -132,9 +136,11 @@ class Worker:
         Task.objects.filter(pk=run.task_id).update(
             revision=F("revision") + 1, updated_at=timezone.now()
         )
+        abandon_steers(run)
         publish(run, "state")
 
     def run_once(self):
+        dispatch_follow_ups(self.paused)
         run = self.claim()
         if run is None:
             self.heartbeat()

@@ -7,6 +7,7 @@ from django.utils.decorators import method_decorator
 from django.utils.http import parse_etags
 from django.views.decorators.csrf import csrf_protect
 from rest_framework import generics
+from rest_framework import serializers as fields
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -88,6 +89,45 @@ class ConversationEventsView(LocalView):
             content_type="text/event-stream",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
+
+
+class ConversationInputSerializer(fields.Serializer):
+    id = fields.UUIDField()
+    run = fields.UUIDField()
+    kind = fields.ChoiceField(choices=["queue", "steer"])
+    text = fields.CharField(max_length=4000)
+
+
+class ConversationInputsView(LocalView):
+    def get(self, request, pk):
+        from .conversation_inputs import inputs_for
+
+        return Response(inputs_for(get_object_or_404(Task, pk=pk)))
+
+    def post(self, request, pk):
+        from .conversation_inputs import input_data, submit_input
+
+        task = get_object_or_404(Task, pk=pk)
+        body = ConversationInputSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        return Response(input_data(submit_input(task, **body.validated_data)), status=201)
+
+
+class ConversationInputView(LocalView):
+    def patch(self, request, pk, input_id):
+        from .conversation_inputs import inputs_for, update_input
+
+        task = get_object_or_404(Task, pk=pk)
+        text = fields.CharField(max_length=4000).run_validation(request.data.get("text"))
+        update_input(task, input_id, text)
+        return Response(inputs_for(task))
+
+    def delete(self, request, pk, input_id):
+        from .conversation_inputs import inputs_for, update_input
+
+        task = get_object_or_404(Task, pk=pk)
+        update_input(task, input_id, None)
+        return Response(inputs_for(task))
 
 
 @method_decorator(csrf_protect, name="dispatch")

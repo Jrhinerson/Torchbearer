@@ -585,6 +585,7 @@ export function TaskWorkspacePage({
               onClearBrowserAnnotations={() => setBrowserAnnotations([])}
               task={task}
               history={liveHistory ?? history}
+              conversationRevision={reload}
               run={run}
               routing={routing}
               active={active}

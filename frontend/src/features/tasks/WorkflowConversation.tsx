@@ -1,7 +1,13 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { agentLabel } from './api'
+import {
+  agentLabel,
+  changeConversationInput,
+  getConversationInputs,
+  sendConversationInput,
+} from './api'
 import type {
   Routing,
+  ConversationInput,
   Run,
   RunActivityItem,
   RunHistory,
@@ -36,6 +42,7 @@ const messageLimit = 4000
 export function WorkflowConversation({
   task,
   history,
+  conversationRevision = 0,
   run,
   routing,
   active,
@@ -62,6 +69,7 @@ export function WorkflowConversation({
   onRemoveBrowserAnnotation: (id: string) => void
   onClearBrowserAnnotations: () => void
   history: RunHistory
+  conversationRevision?: number
   run: Run | undefined
   routing: Routing | null
   active: boolean
@@ -82,6 +90,27 @@ export function WorkflowConversation({
   const retrospective = completed && task.latest_run?.stage === 'retro'
   const support = refining || retrospective
   const readOnly = Boolean(history.read_only) || (completed && !retrospective)
+  const [inputs, setInputs] = useState<ConversationInput[]>([])
+  const [inputError, setInputError] = useState('')
+  const [inputBusy, setInputBusy] = useState(false)
+  const [editing, setEditing] = useState<string>()
+  const inputRequest = useRef<{
+    id: string
+    run: string
+    kind: 'steer' | 'queue'
+    text: string
+  } | null>(null)
+  useEffect(() => {
+    if (history.read_only) return
+    const request = new AbortController()
+    void getConversationInputs(task.id, request.signal).then(
+      (messages) => {
+        if (!request.signal.aborted) setInputs(messages)
+      },
+      () => {},
+    )
+    return () => request.abort()
+  }, [task.id, history.read_only, conversationRevision])
   const finalReview = task.status === 'final_approval' && !retrospective
   const currentStage = refining
     ? 'refine'
@@ -139,13 +168,22 @@ export function WorkflowConversation({
     agent &&
     routing?.agents.find((entry) => entry.id === agent)?.available === false,
   )
+  const liveAgent = routing?.agents.find(
+    (entry) => entry.id === task.latest_run?.agent,
+  )
+  const canQueue = Boolean(
+    active && liveAgent?.interactive && !finalReview && !readOnly,
+  )
+  const canSteer =
+    canQueue && liveAgent?.steering && task.latest_run?.state === 'running'
   const canSend = Boolean(
     run &&
     task.routing_mode &&
     agent &&
     !unavailable &&
-    !active &&
+    (!active || canQueue) &&
     !busy &&
+    !inputBusy &&
     !readOnly,
   )
   const ready = run?.state === 'succeeded'
@@ -233,18 +271,69 @@ export function WorkflowConversation({
     if (thread.current) thread.current.scrollTop = thread.current.scrollHeight
   }
 
-  async function send() {
-    if (!canSend || !feedback || overLimit || submitting.current) return
+  async function send(kind: 'queue' | 'steer' = 'queue') {
+    if ((!canSend && !editing) || !feedback || overLimit || submitting.current)
+      return
     submitting.current = true
     jumpToLatest()
     try {
-      if (await onMessage(action, feedback)) {
-        setDraft('')
-        onClearBrowserAnnotations()
+      setInputError('')
+      if (editing) {
+        setInputBusy(true)
+        setInputs(await changeConversationInput(task.id, editing, feedback))
+        setEditing(undefined)
+      } else if (canQueue && task.latest_run) {
+        setInputBusy(true)
+        const desired = { run: task.latest_run.id, kind, text: feedback }
+        const pending = inputRequest.current
+        inputRequest.current =
+          pending &&
+          pending.run === desired.run &&
+          pending.kind === kind &&
+          pending.text === feedback
+            ? pending
+            : { ...desired, id: crypto.randomUUID() }
+        const accepted = await sendConversationInput(
+          task.id,
+          inputRequest.current,
+        )
+        setInputs((previous) => [
+          ...previous.filter((item) => item.id !== accepted.id),
+          accepted,
+        ])
+        inputRequest.current = null
+      } else if (!(await onMessage(action, feedback))) {
+        return
       }
+      setDraft('')
+      onClearBrowserAnnotations()
+    } catch (cause) {
+      setInputError(
+        cause instanceof Error
+          ? cause.message
+          : 'The message could not be sent.',
+      )
     } finally {
+      setInputBusy(false)
       submitting.current = false
       composer.current?.focus()
+    }
+  }
+
+  async function removeInput(id: string) {
+    try {
+      setInputError('')
+      setInputs(await changeConversationInput(task.id, id))
+      if (editing === id) {
+        setEditing(undefined)
+        setDraft('')
+      }
+    } catch (cause) {
+      setInputError(
+        cause instanceof Error
+          ? cause.message
+          : 'The message could not be removed.',
+      )
     }
   }
 
@@ -290,6 +379,12 @@ export function WorkflowConversation({
                 run={attempt}
                 routing={routing}
                 current={attempt.id === task.latest_run?.id}
+                steers={inputs.filter(
+                  (item) =>
+                    item.run === attempt.id &&
+                    item.kind === 'steer' &&
+                    item.state === 'sent',
+                )}
                 live={
                   attempt.id === liveRun?.id &&
                   !task.latest_run?.cancel_requested
@@ -418,6 +513,67 @@ export function WorkflowConversation({
                 void send()
               }}
             >
+              {inputs.some((item) => item.state !== 'sent') && (
+                <ul
+                  className="composer-browser-annotations"
+                  aria-label="Conversation follow-ups"
+                >
+                  {inputs
+                    .filter((item) => item.state !== 'sent')
+                    .map((item) => (
+                      <li key={item.id}>
+                        <div className="composer-browser-note">
+                          <span>
+                            {item.error ||
+                              (item.kind === 'steer'
+                                ? 'Sending instruction'
+                                : 'Queued for the next reply')}
+                          </span>
+                          <span>{item.text}</span>
+                        </div>
+                        {item.kind === 'queue' && item.state === 'pending' && (
+                          <button
+                            type="button"
+                            className="button button-quiet"
+                            onClick={() => {
+                              setEditing(item.id)
+                              setDraft(item.text)
+                              composer.current?.focus()
+                            }}
+                          >
+                            Edit
+                          </button>
+                        )}
+                        {item.state === 'failed' && (
+                          <button
+                            type="button"
+                            className="button button-quiet"
+                            onClick={() => {
+                              setDraft(item.text)
+                              composer.current?.focus()
+                            }}
+                          >
+                            Use draft
+                          </button>
+                        )}
+                        {item.state !== 'sending' && (
+                          <button
+                            type="button"
+                            className="button button-quiet"
+                            onClick={() => void removeInput(item.id)}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                </ul>
+              )}
+              {inputError && (
+                <p role="alert" className="feedback feedback-error">
+                  {inputError}
+                </p>
+              )}
               {browserAnnotations.length > 0 && (
                 <ul
                   className="composer-browser-annotations"
@@ -554,14 +710,37 @@ export function WorkflowConversation({
                       <rect x="5" y="5" width="10" height="10" rx="1.5" />
                     </svg>
                   </button>
-                ) : (
+                ) : null}
+                {canSteer && !editing && (
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={!canSend || !feedback || overLimit}
+                    onClick={() => void send('steer')}
+                  >
+                    Steer now
+                  </button>
+                )}
+                {(!active || canQueue || editing) && (
                   <button
                     className="button button-primary button-icon planning-send"
                     type="submit"
-                    aria-label={sendLabel}
-                    title={sendLabel}
-                    aria-busy={busy}
-                    disabled={!canSend || !feedback || overLimit}
+                    aria-label={
+                      editing
+                        ? 'Save queued message'
+                        : canQueue
+                          ? 'Queue message'
+                          : sendLabel
+                    }
+                    title={
+                      editing
+                        ? 'Save queued message'
+                        : canQueue
+                          ? 'Queue message'
+                          : sendLabel
+                    }
+                    aria-busy={busy || inputBusy}
+                    disabled={(!canSend && !editing) || !feedback || overLimit}
                   >
                     <svg aria-hidden="true" viewBox="0 0 20 20">
                       <path d="M10 16V4m-5 5 5-5 5 5" />
@@ -592,11 +771,13 @@ function ConversationTurn({
   routing,
   current,
   live,
+  steers,
 }: {
   run: Run
   routing: Routing | null
   current: boolean
   live: boolean
+  steers: ConversationInput[]
 }) {
   const hasReply = Boolean(run.result.summary || run.result.details)
   const partialReply = !hasReply && run.live_text
@@ -621,6 +802,14 @@ function ConversationTurn({
           <MessageActions text={run.feedback} timestamp={run.created_at} />
         </li>
       )}
+      {steers.map((message) => (
+        <li key={message.id} className="planning-message planning-message-user">
+          <span className="sr-only">You steered this reply</span>
+          <div className="planning-user-bubble">
+            <PlanningMessage>{message.text}</PlanningMessage>
+          </div>
+        </li>
+      ))}
       {(hasReply ||
         partialReply ||
         failure ||

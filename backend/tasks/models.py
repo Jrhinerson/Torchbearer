@@ -166,6 +166,31 @@ class ConversationEvent(models.Model):
         indexes = [models.Index(fields=["task", "id"])]
 
 
+class ConversationInput(models.Model):
+    class Kind(models.TextChoices):
+        QUEUE = "queue", "Queue"
+        STEER = "steer", "Steer"
+
+    class State(models.TextChoices):
+        PENDING = "pending", "Pending"
+        SENDING = "sending", "Sending"
+        SENT = "sent", "Sent"
+        FAILED = "failed", "Failed"
+
+    id = models.UUIDField(primary_key=True, editable=False)
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="+")
+    target = models.ForeignKey(AgentRun, on_delete=models.CASCADE, related_name="+")
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    state = models.CharField(max_length=8, choices=State.choices, default=State.PENDING)
+    text = models.TextField()
+    error = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["task", "state", "kind"])]
+
+
 class Decision(models.Model):
     task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="decisions")
     run = models.ForeignKey(AgentRun, null=True, on_delete=models.PROTECT)

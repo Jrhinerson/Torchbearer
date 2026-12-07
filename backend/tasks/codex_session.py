@@ -1,6 +1,9 @@
 """Interactive Codex App Server turns over JSON-RPC."""
 
+import time
+
 from .adapters import RunnerFailure, preflight
+from .conversation_inputs import finish_steer, take_steer
 from .session_runtime import JsonChannel, LiveTurn, save_provider_ref, session_prompt
 
 ITEM_TYPES = {
@@ -28,13 +31,35 @@ def execute_codex(turn, pool):
     item_id = None
     result = None
     usage = None
+    steering = {}
+    last_steer_check = 0
 
     def handle(message):
-        nonlocal final, item_id, result, turn_id, usage
+        nonlocal final, item_id, result, turn_id, usage, last_steer_check
+        now = time.monotonic()
+        if turn_id and not steering and now - last_steer_check >= 0.2:
+            last_steer_check = now
+            if follow_up := take_steer(turn.run):
+                command_id = channel.request(
+                    "turn/steer",
+                    {
+                        "threadId": session.provider_ref,
+                        "expectedTurnId": turn_id,
+                        "input": [{"type": "text", "text": follow_up.text, "text_elements": []}],
+                    },
+                )
+                steering[command_id] = follow_up
         if message is None:
             return
         method = message.get("method")
         params = message.get("params") or {}
+        if not method and (follow_up := steering.pop(message.get("id"), None)):
+            error = message.get("error") or {}
+            finish_steer(
+                follow_up,
+                str(error.get("message") or "The turn could not be steered.") if error else "",
+            )
+            return
         if "id" in message and method:
             if method.endswith("/requestApproval") and method in {
                 "item/commandExecution/requestApproval",

@@ -44,6 +44,8 @@ export interface Routing {
     label: string
     kind: 'frontier' | 'local'
     available: boolean
+    interactive?: boolean
+    steering?: boolean
     models?: AgentModel[]
     capability_note?: string
     sandboxes?: string[]
@@ -302,6 +304,34 @@ export async function writeJson<T>(
     signal,
   })
 }
+
+export interface ConversationInput {
+  id: string
+  run: string
+  kind: 'queue' | 'steer'
+  state: 'pending' | 'sending' | 'sent' | 'failed'
+  text: string
+  error: string
+}
+
+export const getConversationInputs = (taskId: string, signal?: AbortSignal) =>
+  requestJson<ConversationInput[]>(`tasks/${taskId}/inputs/`, { signal })
+
+export const sendConversationInput = (
+  taskId: string,
+  input: Pick<ConversationInput, 'id' | 'run' | 'kind' | 'text'>,
+) => writeJson<ConversationInput>(`tasks/${taskId}/inputs/`, 'POST', input)
+
+export const changeConversationInput = (
+  taskId: string,
+  id: string,
+  text?: string,
+) =>
+  writeJson<ConversationInput[]>(
+    `tasks/${taskId}/inputs/${id}/`,
+    text === undefined ? 'DELETE' : 'PATCH',
+    text === undefined ? undefined : { text },
+  )
 
 export function createTask({
   title,

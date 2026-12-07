@@ -4,6 +4,8 @@ from .browser_views import BrowserOpenView, BrowserPickView, BrowserSessionView
 from .views import (
     CancelRunView,
     ConversationEventsView,
+    ConversationInputsView,
+    ConversationInputView,
     TaskActionView,
     TaskDeleteView,
     TaskFlowView,
@@ -19,6 +21,8 @@ urlpatterns = [
     path("<uuid:pk>/runs/", TaskRunsView.as_view(), name="task-runs"),
     path("<uuid:pk>/flow/", TaskFlowView.as_view(), name="task-flow"),
     path("<uuid:pk>/events/", ConversationEventsView.as_view(), name="task-events"),
+    path("<uuid:pk>/inputs/", ConversationInputsView.as_view(), name="task-inputs"),
+    path("<uuid:pk>/inputs/<uuid:input_id>/", ConversationInputView.as_view(), name="task-input"),
     path("<uuid:pk>/workspace/", WorkspaceView.as_view(), name="task-workspace"),
     path("<uuid:pk>/browser/", BrowserOpenView.as_view(), name="task-browser"),
     path("<uuid:pk>/browser/<slug:session>/", BrowserSessionView.as_view(), name="browser-session"),

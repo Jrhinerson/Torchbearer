@@ -211,7 +211,7 @@ def update_settings(task_id, *, revision, **settings):
     return task
 
 
-def act(task_id, *, action, revision, run_id=None, fingerprint="", feedback=""):
+def act(task_id, *, action, revision, run_id=None, fingerprint="", feedback="", queued_input=None):
     task = task_at_revision(task_id, revision)
     project = task.project
     version = project_version(project)
@@ -314,6 +314,14 @@ def act(task_id, *, action, revision, run_id=None, fingerprint="", feedback=""):
         execution_settings = settings_snapshot(task, execution_stage, agent)
 
     with transaction.atomic():
+        if queued_input:
+            from .models import ConversationInput
+
+            delivered = ConversationInput.objects.filter(
+                pk=queued_input, task_id=task_id, kind="queue", state="pending", text=feedback
+            ).update(state="sent")
+            if not delivered:
+                raise Conflict("This follow-up was edited or removed.")
         claim_revision(task)
         check_project_version(project, version)
         if new_repository:
