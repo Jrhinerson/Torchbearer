@@ -3,6 +3,7 @@
 import time
 
 from .adapters import RunnerFailure, preflight
+from .codex_requests import answer_codex_request
 from .conversation_inputs import finish_steer, take_steer
 from .session_runtime import JsonChannel, LiveTurn, save_provider_ref, session_prompt
 
@@ -60,27 +61,10 @@ def execute_codex(turn, pool):
                 str(error.get("message") or "The turn could not be steered.") if error else "",
             )
             return
-        if "id" in message and method:
-            if method.endswith("/requestApproval") and method in {
-                "item/commandExecution/requestApproval",
-                "item/fileChange/requestApproval",
-            }:
-                channel.send(
-                    {"jsonrpc": "2.0", "id": message["id"], "result": {"decision": "decline"}}
-                )
-            else:
-                channel.send(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": message["id"],
-                        "error": {
-                            "code": -32601,
-                            "message": "This request is unavailable in the current stage.",
-                        },
-                    }
-                )
-            return
         if params.get("threadId") not in (None, session.provider_ref):
+            return
+        if "id" in message and method:
+            answer_codex_request(channel, live, message)
             return
         if method == "turn/started" and not turn_id:
             turn_id = (params.get("turn") or {}).get("id")
@@ -138,7 +122,9 @@ def execute_codex(turn, pool):
             channel.send({"jsonrpc": "2.0", "method": "initialized"})
             options = {
                 "cwd": str(turn.workspace),
-                "approvalPolicy": "never",
+                "approvalPolicy": (
+                    "on-request" if sandbox_for(turn.run)["type"] == "workspaceWrite" else "never"
+                ),
                 "sandbox": (
                     "workspace-write"
                     if sandbox_for(turn.run)["type"] == "workspaceWrite"

@@ -130,6 +130,25 @@ class ConversationInputView(LocalView):
         return Response(inputs_for(task))
 
 
+class ConversationRequestsView(LocalView):
+    def get(self, request, pk):
+        from .conversation_requests import requests_for
+
+        return Response(requests_for(get_object_or_404(Task, pk=pk)))
+
+
+class ConversationRequestView(LocalView):
+    def post(self, request, pk, request_id):
+        from .conversation_requests import answer_request, present
+
+        answers = fields.DictField(child=fields.CharField(max_length=2000)).run_validation(
+            request.data.get("answers")
+        )
+        return Response(
+            present(answer_request(get_object_or_404(Task, pk=pk), request_id, answers))
+        )
+
+
 @method_decorator(csrf_protect, name="dispatch")
 class RepositoryListView(generics.ListCreateAPIView):
     authentication_classes = []

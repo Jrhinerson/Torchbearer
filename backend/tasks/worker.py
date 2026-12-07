@@ -14,6 +14,7 @@ from django.utils import timezone
 from .adapters import RunnerFailure, execute
 from .conversation_events import publish, publish_activity, publish_text
 from .conversation_inputs import abandon_steers, dispatch_follow_ups
+from .conversation_requests import expire
 from .execution import policy_for
 from .models import AgentRun, Task, WorkerStatus
 from .prompts import prompt_for
@@ -94,6 +95,7 @@ class Worker:
         abandoned = list(abandoned_runs.values_list("task_id", flat=True))
         for run in abandoned_runs.only("id"):
             abandon_steers(run)
+            expire(run)
         AgentRun.objects.filter(state="running").update(
             state="interrupted",
             finished_at=timezone.now(),
@@ -137,6 +139,7 @@ class Worker:
             revision=F("revision") + 1, updated_at=timezone.now()
         )
         abandon_steers(run)
+        expire(run)
         publish(run, "state")
 
     def run_once(self):

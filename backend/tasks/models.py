@@ -191,6 +191,21 @@ class ConversationInput(models.Model):
         indexes = [models.Index(fields=["task", "state", "kind"])]
 
 
+class ConversationRequest(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    run = models.ForeignKey(AgentRun, on_delete=models.CASCADE, related_name="+")
+    kind = models.CharField(max_length=12)
+    title = models.CharField(max_length=200)
+    detail = models.TextField(blank=True)
+    fields = models.JSONField(default=list)
+    answer = models.JSONField(null=True)
+    expired = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+
 class Decision(models.Model):
     task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="decisions")
     run = models.ForeignKey(AgentRun, null=True, on_delete=models.PROTECT)

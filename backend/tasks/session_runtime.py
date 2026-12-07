@@ -9,7 +9,8 @@ import time
 from collections import OrderedDict
 
 from .adapters import MAX_OUTPUT, MAX_RECORD, Events, RunnerFailure, validate_result
-from .models import AgentRun, AgentSession
+from .conversation_requests import ask
+from .models import AgentRun, AgentSession, ConversationRequest
 from .processes import ProcessTree
 
 
@@ -119,6 +120,8 @@ class LiveTurn:
         self.text = ""
         self.last_update = 0
         self.text_dirty = False
+        self.requests = {}
+        self.last_request_check = 0
 
     def check(self):
         if state := self.turn.should_stop():
@@ -128,6 +131,19 @@ class LiveTurn:
             )
         if time.monotonic() >= self.deadline:
             raise RunnerFailure("The agent exceeded the run timeout. Review its workspace.")
+        if self.requests and time.monotonic() - self.last_request_check >= 0.16:
+            self.last_request_check = time.monotonic()
+            answers = ConversationRequest.objects.filter(
+                pk__in=self.requests, answer__isnull=False
+            ).values_list("pk", "answer")
+            for identifier, answer in answers:
+                self.requests.pop(identifier)(answer)
+
+    def ask(self, kind, title, detail, fields, respond):
+        if fields and (item := ask(self.turn.run, kind, title, detail, fields)):
+            self.requests[item.pk] = respond
+            return True
+        return False
 
     def receive(self, channel, handle=lambda message: None):
         while True:

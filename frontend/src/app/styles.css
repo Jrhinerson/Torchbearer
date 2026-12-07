@@ -1626,6 +1626,36 @@ main {
   padding-block: var(--space-3);
 }
 
+.agent-request {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+}
+
+.agent-request h3,
+.agent-request p {
+  margin: 0;
+}
+
+.agent-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.agent-request-questions,
+.agent-request-questions label {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.agent-request-questions > button {
+  justify-self: start;
+}
+
 @media (max-width: 47.5rem) {
   .app-sidebar {
     flex-basis: 6rem;

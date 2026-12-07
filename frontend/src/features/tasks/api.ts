@@ -314,6 +314,34 @@ export interface ConversationInput {
   error: string
 }
 
+export interface ConversationRequest {
+  id: string
+  run: string
+  kind: 'question' | 'permission'
+  title: string
+  detail: string
+  fields: {
+    id: string
+    label: string
+    free_text?: boolean
+    options?: { id: string; label: string }[]
+  }[]
+  expired: boolean
+  answered: boolean
+}
+
+export const getConversationRequests = (taskId: string, signal?: AbortSignal) =>
+  requestJson<ConversationRequest[]>(`tasks/${taskId}/requests/`, { signal })
+
+export const answerConversationRequest = (
+  taskId: string,
+  id: string,
+  answers: Record<string, string>,
+) =>
+  writeJson<ConversationRequest>(`tasks/${taskId}/requests/${id}/`, 'POST', {
+    answers,
+  })
+
 export const getConversationInputs = (taskId: string, signal?: AbortSignal) =>
   requestJson<ConversationInput[]>(`tasks/${taskId}/inputs/`, { signal })
 

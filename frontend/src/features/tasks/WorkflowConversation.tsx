@@ -1,13 +1,16 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   agentLabel,
+  answerConversationRequest,
   changeConversationInput,
   getConversationInputs,
+  getConversationRequests,
   sendConversationInput,
 } from './api'
 import type {
   Routing,
   ConversationInput,
+  ConversationRequest,
   Run,
   RunActivityItem,
   RunHistory,
@@ -16,6 +19,7 @@ import type {
   Task,
 } from './api'
 import { PlanningMessage } from './PlanningMessage'
+import { AgentRequest } from './AgentRequests'
 import { MessageActions } from './MessageActions'
 import { AgentLogo } from './TaskAgent'
 import { ChatSettings } from './ChatSettings'
@@ -91,6 +95,7 @@ export function WorkflowConversation({
   const support = refining || retrospective
   const readOnly = Boolean(history.read_only) || (completed && !retrospective)
   const [inputs, setInputs] = useState<ConversationInput[]>([])
+  const [requests, setRequests] = useState<ConversationRequest[]>([])
   const [inputError, setInputError] = useState('')
   const [inputBusy, setInputBusy] = useState(false)
   const [editing, setEditing] = useState<string>()
@@ -109,8 +114,21 @@ export function WorkflowConversation({
       },
       () => {},
     )
+    void getConversationRequests(task.id, request.signal).then(
+      (pending) => {
+        if (!request.signal.aborted) setRequests(pending)
+      },
+      () => {},
+    )
     return () => request.abort()
   }, [task.id, history.read_only, conversationRevision])
+
+  async function onAnswer(id: string, answers: Record<string, string>) {
+    const resolved = await answerConversationRequest(task.id, id, answers)
+    setRequests((previous) =>
+      previous.map((request) => (request.id === id ? resolved : request)),
+    )
+  }
   const finalReview = task.status === 'final_approval' && !retrospective
   const currentStage = refining
     ? 'refine'
@@ -390,9 +408,22 @@ export function WorkflowConversation({
                   !task.latest_run?.cancel_requested
                 }
               />
+              {requests
+                .filter((request) => request.run === attempt.id)
+                .map((request) => (
+                  <li
+                    key={request.id}
+                    className="planning-message planning-message-agent"
+                  >
+                    <AgentRequest request={request} onAnswer={onAnswer} />
+                  </li>
+                ))}
             </Fragment>
           ))}
           {active &&
+            !requests.some(
+              (request) => !request.answered && !request.expired,
+            ) &&
             ((!liveRun?.activity?.length && !liveRun?.live_text) ||
               task.latest_run?.cancel_requested) && (
               <li className="planning-message planning-message-agent">
