@@ -33,7 +33,14 @@ def task_queryset():
         Prefetch(
             "runs",
             queryset=AgentRun.objects.only(
-                "task_id", "stage", "agent", "state", "sequence", "error", "cancel_requested"
+                "task_id",
+                "stage",
+                "agent",
+                "state",
+                "sequence",
+                "error",
+                "cancel_requested",
+                "worker_id",
             ).order_by("-sequence")[:1],
             to_attr="operation_runs",
         )
@@ -71,6 +78,18 @@ def owner_for(task, stage):
         return agent_for(task, stage)
     except ValueError:
         return None
+
+
+def is_worker_run(run, worker):
+    return bool(
+        run
+        and run.state == "running"
+        and worker["available"]
+        and (
+            (run.worker_id and run.worker_id == worker.get("worker_id"))
+            or run.id == worker.get("active_run")
+        )
+    )
 
 
 def projection(task, worker):
@@ -141,12 +160,7 @@ def projection(task, worker):
             task.status, STAGE_LABELS.get(task.status, "Backlog")
         ),
         "workflow_name": snapshot["name"],
-        "running": bool(
-            run
-            and state == "running"
-            and worker["available"]
-            and str(worker["active_run"]) == str(run.id)
-        ),
+        "running": is_worker_run(run, worker),
     }
 
 
@@ -242,14 +256,7 @@ def overview(params):
             bool(run and run.agent == agent["id"] and run.state == "queued") for run in runs
         )
         agent["running"] = sum(
-            bool(
-                run
-                and run.agent == agent["id"]
-                and run.state == "running"
-                and worker["available"]
-                and str(worker["active_run"]) == str(run.id)
-            )
-            for run in runs
+            bool(run and run.agent == agent["id"] and is_worker_run(run, worker)) for run in runs
         )
     return {
         **({"read_only": True} if settings.DEMO_MODE else {}),
@@ -440,6 +447,7 @@ def flow_etag(task):
         "sequence",
         "error",
         "cancel_requested",
+        "worker_id",
         "activity",
         "live_text",
         "log",
@@ -457,7 +465,7 @@ def flow_etag(task):
         "version": run.cli_version if run else "",
         "started": run.started_at if run else None,
         "finished": run.finished_at if run else None,
-        "worker": [worker["available"], str(worker["active_run"])],
+        "worker": [worker["available"], str(worker["active_run"]), str(worker["worker_id"])],
         "read_only": settings.DEMO_MODE,
         "execution": execution_status(task, run) if task.status == "backlog" else None,
     }

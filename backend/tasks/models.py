@@ -133,6 +133,7 @@ class AgentRun(models.Model):
     execution_settings = models.JSONField(default=dict, blank=True)
     cli_version = models.CharField(max_length=64, blank=True)
     worker_id = models.UUIDField(null=True, blank=True)
+    workspace_key = models.CharField(max_length=4096, blank=True)
     cancel_requested = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
@@ -152,6 +153,11 @@ class AgentRun(models.Model):
                 fields=["task"],
                 condition=models.Q(state__in=["queued", "running"]),
                 name="one_active_run_per_task",
+            ),
+            models.UniqueConstraint(
+                fields=["workspace_key"],
+                condition=models.Q(state="running") & ~models.Q(workspace_key=""),
+                name="one_running_turn_per_workspace",
             ),
         ]
 

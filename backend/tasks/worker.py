@@ -4,10 +4,11 @@ import os
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connections, transaction
 from django.db.models import F
 from django.utils import timezone
 
@@ -65,6 +66,7 @@ def worker_status():
         ),
         "heartbeat": row.heartbeat if row else None,
         "active_run": row.active_run_id if row else None,
+        "worker_id": row.worker_id if row else None,
     }
 
 
@@ -77,6 +79,7 @@ class Worker:
         self.paused = paused or threading.Event()
         self.last_heartbeat = 0
         self.sessions = SessionPool()
+        self.workspace_setup = threading.Lock()
 
     def heartbeat(self, active=None, force=False):
         if force or time.monotonic() - self.last_heartbeat >= 1:
@@ -109,15 +112,31 @@ class Worker:
     def claim(self):
         if self.paused.is_set():
             return None
-        run = AgentRun.objects.filter(state="queued").order_by("created_at", "id").first()
-        if not run or not AgentRun.objects.filter(pk=run.pk, state="queued").update(
-            state="running", worker_id=self.id, started_at=timezone.now()
-        ):
-            return None
-        Task.objects.filter(pk=run.task_id).update(revision=F("revision") + 1)
-        run.refresh_from_db()
-        publish(run, "state")
-        return run
+        occupied = set(
+            AgentRun.objects.filter(state="running").values_list("workspace_key", flat=True)
+        )
+        queued = (
+            AgentRun.objects.filter(state="queued")
+            .select_related("task__repository")
+            .order_by("created_at", "id")
+        )
+        for run in queued.iterator(chunk_size=32):
+            task = run.task
+            if task.workspace_mode == Task.WorkspaceMode.LOCAL and task.repository:
+                path = task.repository.path
+            else:
+                path = str(settings.DATA_DIR / "workspaces" / str(task.pk))
+            key = os.path.normcase(os.path.normpath(path))
+            if key in occupied:
+                continue
+            if AgentRun.objects.filter(pk=run.pk, state="queued").update(
+                state="running", worker_id=self.id, started_at=timezone.now(), workspace_key=key
+            ):
+                Task.objects.filter(pk=run.task_id).update(revision=F("revision") + 1)
+                run.refresh_from_db()
+                publish(run, "state")
+                return run
+        return None
 
     @transaction.atomic
     def finish(self, run, state, result, error, snapshot, usage):
@@ -150,6 +169,11 @@ class Worker:
             self.heartbeat()
             return False
         self.heartbeat(run, force=True)
+        self.process(run, single=True)
+        self.heartbeat(force=True)
+        return True
+
+    def process(self, run, single=False):
         state, result, error, snapshot = "failed", {}, "", ""
         usage = None
         last_check = 0
@@ -160,7 +184,8 @@ class Worker:
             if self.stop.is_set():
                 return "interrupted"
             if time.monotonic() - last_check >= 0.2:
-                self.heartbeat(run)
+                if single:
+                    self.heartbeat(run)
                 cancelled = AgentRun.objects.get(pk=run.pk).cancel_requested
                 last_check = time.monotonic()
             return "cancelled" if cancelled else None
@@ -170,7 +195,8 @@ class Worker:
             usage = observed
 
         try:
-            workspace = ensure_workspace(run.task)
+            with self.workspace_setup:
+                workspace = ensure_workspace(run.task)
             before = fingerprint(run.task)
             if run.input_fingerprint and before != run.input_fingerprint:
                 raise RunnerFailure(
@@ -225,19 +251,42 @@ class Worker:
             state, error = "failed", f"{type(failure).__name__}: {failure}"
         finally:
             self.finish(run, state, result, error, snapshot, usage)
-            self.heartbeat(force=True)
-        return True
+
+    def process_slot(self, run):
+        try:
+            self.process(run)
+        finally:
+            connections.close_all()
+
+    def run_pool(self):
+        capacity = settings.TORCHBEARER_CONCURRENT_TASKS
+        with ThreadPoolExecutor(max_workers=capacity, thread_name_prefix="agent-turn") as executor:
+            running = set()
+            try:
+                while not self.stop.is_set():
+                    for future in [future for future in running if future.done()]:
+                        running.remove(future)
+                        future.result()
+                    self.heartbeat()
+                    if len(running) < capacity:
+                        dispatch_follow_ups(self.paused)
+                    while (
+                        len(running) < capacity and not self.stop.is_set() and (run := self.claim())
+                    ):
+                        running.add(executor.submit(self.process_slot, run))
+                    self.stop.wait(0.15)
+            finally:
+                self.stop.set()
 
     def run(self, once=False):
         with WorkerLock():
             self.recover()
             try:
-                while not self.stop.is_set():
-                    worked = self.run_once()
-                    if once:
-                        break
-                    if not worked:
-                        self.stop.wait(0.2)
+                if once:
+                    if not self.stop.is_set():
+                        self.run_once()
+                else:
+                    self.run_pool()
             finally:
                 self.sessions.close()
                 WorkerStatus.objects.filter(pk=1, worker_id=self.id).update(
