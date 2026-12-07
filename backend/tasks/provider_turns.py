@@ -1,6 +1,7 @@
 """The worker owns turns and workflow state. Providers translate a turn into agent I/O."""
 
 import json
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,3 +49,16 @@ def execute_legacy(turn, execute):
         on_usage=turn.on_usage,
         on_text=turn.on_text,
     )
+
+
+def session_enabled(agent):
+    return agent == "codex" and os.environ.get("TORCHBEARER_CODEX_TRANSPORT") == "session"
+
+
+def execute_turn(turn, pool, legacy):
+    if session_enabled(turn.run.agent):
+        from .codex_session import execute_codex
+
+        return execute_codex(turn, pool)
+    result, _ = execute_legacy(turn, legacy)
+    return result

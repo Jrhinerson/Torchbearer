@@ -16,7 +16,8 @@ from .conversation_events import publish, publish_activity, publish_text
 from .execution import policy_for
 from .models import AgentRun, Task, WorkerStatus
 from .prompts import prompt_for
-from .provider_turns import Turn, execute_legacy
+from .provider_turns import Turn, execute_turn
+from .session_runtime import SessionPool
 from .workspaces import ensure_workspace, fingerprint
 
 
@@ -72,6 +73,7 @@ class Worker:
         self.stop = stop or threading.Event()
         self.paused = paused or threading.Event()
         self.last_heartbeat = 0
+        self.sessions = SessionPool()
 
     def heartbeat(self, active=None, force=False):
         if force or time.monotonic() - self.last_heartbeat >= 1:
@@ -189,7 +191,7 @@ class Worker:
                 on_usage=record_usage,
                 on_text=lambda text: publish_text(run, text),
             )
-            result, _ = execute_legacy(turn, execute)
+            result = execute_turn(turn, self.sessions, execute)
             snapshot = fingerprint(run.task)
             if (
                 not policy_for(run.stage, run.input_context.get("workflow")).can_write
@@ -225,6 +227,7 @@ class Worker:
                     if not worked:
                         self.stop.wait(0.2)
             finally:
+                self.sessions.close()
                 WorkerStatus.objects.filter(pk=1, worker_id=self.id).update(
                     running=False, active_run=None, heartbeat=timezone.now()
                 )
