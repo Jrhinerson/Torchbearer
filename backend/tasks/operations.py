@@ -441,6 +441,7 @@ def flow_etag(task):
         "error",
         "cancel_requested",
         "activity",
+        "live_text",
         "log",
         "cli_version",
         "started_at",
@@ -451,6 +452,7 @@ def flow_etag(task):
     payload = {
         "task": TaskSerializer(task).data,
         "activity": run.activity if run else [],
+        "live_text": run.live_text if run else "",
         "log": run.log if run else "",
         "version": run.cli_version if run else "",
         "started": run.started_at if run else None,

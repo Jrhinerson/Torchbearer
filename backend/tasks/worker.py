@@ -12,6 +12,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from .adapters import RunnerFailure, execute
+from .conversation_events import publish, publish_activity, publish_text
 from .execution import policy_for
 from .models import AgentRun, Task, WorkerStatus
 from .prompts import prompt_for
@@ -106,6 +107,7 @@ class Worker:
             return None
         Task.objects.filter(pk=run.task_id).update(revision=F("revision") + 1)
         run.refresh_from_db()
+        publish(run, "state")
         return run
 
     @transaction.atomic
@@ -128,6 +130,7 @@ class Worker:
         Task.objects.filter(pk=run.task_id).update(
             revision=F("revision") + 1, updated_at=timezone.now()
         )
+        publish(run, "state")
 
     def run_once(self):
         run = self.claim()
@@ -177,15 +180,14 @@ class Worker:
                 / str(run.id)
                 / "result.schema.json",
                 on_log=lambda log: AgentRun.objects.filter(pk=run.pk).update(log=log),
-                on_activity=lambda activity: AgentRun.objects.filter(
-                    pk=run.pk, state="running", worker_id=self.id
-                ).update(activity=activity),
+                on_activity=lambda activity: publish_activity(run, activity),
                 should_stop=should_stop,
                 on_started=lambda version: AgentRun.objects.filter(pk=run.pk).update(
                     cli_version=version
                 ),
                 timeout=settings.TORCHBEARER_RUN_TIMEOUT,
                 on_usage=record_usage,
+                on_text=lambda text: publish_text(run, text),
             )
             result, _ = execute_legacy(turn, execute)
             snapshot = fingerprint(run.task)

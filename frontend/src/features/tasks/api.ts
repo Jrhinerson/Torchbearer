@@ -113,6 +113,7 @@ export interface Run extends RunSummary {
   }
   log: string
   activity?: RunActivityItem[]
+  live_text?: string
   usage?: RunUsage | null
   duration_ms?: number | null
   feedback: string

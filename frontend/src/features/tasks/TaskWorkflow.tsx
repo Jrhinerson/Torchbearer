@@ -23,6 +23,7 @@ import type {
 import { useProjectReadiness } from '../projects/useProjectReadiness'
 import { TaskRoutingEditor } from './TaskRouting'
 import { WorkflowConversation } from './WorkflowConversation'
+import { useConversationEvents } from './useConversationEvents'
 import { taskStageLabel } from './workflowLabels'
 import { TaskFlow } from './TaskFlow'
 import { DecisionInspector } from './DecisionInspector'
@@ -246,6 +247,16 @@ export function TaskWorkspacePage({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
+  const refreshConversation = useCallback(
+    () => setReload((value) => value + 1),
+    [],
+  )
+  const liveHistory = useConversationEvents(
+    taskId,
+    Boolean(history && !history.read_only),
+    history,
+    refreshConversation,
+  )
   const [browserOpen, setBrowserOpen] = useState(false)
   const browserToggle = useRef<HTMLButtonElement>(null)
   const [browserSplit, setBrowserSplit] = useState(45)
@@ -573,7 +584,7 @@ export function TaskWorkspacePage({
               }
               onClearBrowserAnnotations={() => setBrowserAnnotations([])}
               task={task}
-              history={history}
+              history={liveHistory ?? history}
               run={run}
               routing={routing}
               active={active}

@@ -298,7 +298,7 @@ export function WorkflowConversation({
             </Fragment>
           ))}
           {active &&
-            (!liveRun?.activity?.length ||
+            ((!liveRun?.activity?.length && !liveRun?.live_text) ||
               task.latest_run?.cancel_requested) && (
               <li className="planning-message planning-message-agent">
                 <p role="status" className="planning-reply-status">
@@ -599,6 +599,7 @@ function ConversationTurn({
   live: boolean
 }) {
   const hasReply = Boolean(run.result.summary || run.result.details)
+  const partialReply = !hasReply && run.live_text
   const activity = run.activity ?? []
   const failure =
     run.state === 'cancelled'
@@ -620,7 +621,11 @@ function ConversationTurn({
           <MessageActions text={run.feedback} timestamp={run.created_at} />
         </li>
       )}
-      {(hasReply || failure || activity.length > 0 || run.log) && (
+      {(hasReply ||
+        partialReply ||
+        failure ||
+        activity.length > 0 ||
+        run.log) && (
         <li
           className="planning-message planning-message-agent workflow-run"
           data-stage={run.stage}
@@ -660,6 +665,7 @@ function ConversationTurn({
           {activity.length > 0 && (
             <RunActivity activity={activity} live={live} />
           )}
+          {partialReply && <PlanningMessage>{partialReply}</PlanningMessage>}
           {run.result.summary && (
             <p className="planning-message-summary">{run.result.summary}</p>
           )}

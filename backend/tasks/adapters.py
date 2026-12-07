@@ -462,6 +462,7 @@ def execute(
     execution_settings=None,
     on_activity=lambda activity: None,
     on_usage=lambda usage: None,
+    on_text=lambda text: None,
 ):
     command, version = preflight(agent)
     schema_path.parent.mkdir(parents=True, exist_ok=True)
@@ -552,7 +553,25 @@ def execute(
             log = (log + text)[-LOG_LIMIT:]
             log_dirty = True
             if source == "stdout" and text.strip():
-                usage.feed(parser.feed(text))
+                event = parser.feed(text)
+                usage.feed(event)
+                message = event.get("message")
+                if event.get("type") in {"assistant", "message_end"} and isinstance(message, dict):
+                    content = message.get("content")
+                    if message.get("role") == "assistant" and isinstance(content, list):
+                        on_text(
+                            "\n".join(
+                                part["text"]
+                                for part in content
+                                if isinstance(part, dict)
+                                and part.get("type") == "text"
+                                and isinstance(part.get("text"), str)
+                            )
+                        )
+                if agent == "codex" and event.get("type") == "item.completed":
+                    item = event.get("item")
+                    if isinstance(item, dict) and item.get("type") == "agent_message":
+                        on_text(str(item.get("text") or ""))
             flush()
         code = tree.process.wait()
         stream_complete = code == 0 and parser.complete and not parser.failure

@@ -19,6 +19,7 @@ class Turn:
     on_started: Callable
     on_activity: Callable
     on_usage: Callable
+    on_text: Callable
 
     @property
     def workflow(self):
@@ -45,4 +46,5 @@ def execute_legacy(turn, execute):
         workflow=turn.workflow,
         execution_settings=run.execution_settings,
         on_usage=turn.on_usage,
+        on_text=turn.on_text,
     )

@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import transaction
 from django.db.models import F
+from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.utils.http import parse_etags
@@ -70,6 +71,22 @@ class TaskFlowView(LocalView):
             None if unchanged else flow(task),
             status=304 if unchanged else 200,
             headers={"ETag": etag, "Cache-Control": "no-store"},
+        )
+
+
+class ConversationEventsView(LocalView):
+    def get(self, request, pk):
+        from .conversation_events import stream
+
+        get_object_or_404(Task.objects.only("pk"), pk=pk)
+        try:
+            after = max(0, min(2**63 - 1, int(request.headers.get("Last-Event-ID", "0"))))
+        except ValueError:
+            after = 0
+        return StreamingHttpResponse(
+            stream(pk, after),
+            content_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
 
 
