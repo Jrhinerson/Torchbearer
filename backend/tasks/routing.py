@@ -7,6 +7,8 @@ class Agent(models.TextChoices):
     CODEX = "codex", "Codex"
     CLAUDE = "claude", "Claude Code"
     PI = "pi", "Pi"
+    ANTIGRAVITY = "antigravity", "Antigravity"
+    OPENCODE = "opencode", "OpenCode"
 
 
 class Stage(models.TextChoices):
@@ -26,7 +28,7 @@ class Approach(models.TextChoices):
     LOCAL = "local_only", "Local Only"
 
 
-FRONTIER_AGENTS = [Agent.CODEX, Agent.CLAUDE]
+FRONTIER_AGENTS = [Agent.CODEX, Agent.CLAUDE, Agent.ANTIGRAVITY, Agent.OPENCODE]
 NEXT_STAGE = {
     Stage.PLAN: Stage.INTEGRATE,
     Stage.INTEGRATE: Stage.CODE_REVIEW,
@@ -42,7 +44,7 @@ def validate_routing(mode, frontier_agent):
         if frontier_agent is not None:
             raise ValueError("Local Only cannot select a frontier agent.")
     elif frontier_agent not in FRONTIER_AGENTS:
-        raise ValueError("Choose Codex or Claude Code as the frontier agent.")
+        raise ValueError("Choose a frontier agent for this routing approach.")
 
 
 def agent_for(task, stage):

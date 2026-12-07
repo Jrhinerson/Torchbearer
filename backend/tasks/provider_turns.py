@@ -52,13 +52,24 @@ def execute_legacy(turn, execute):
 
 
 def session_enabled(agent):
+    if agent in {"antigravity", "opencode"}:
+        return True
     return agent == "codex" and os.environ.get("TORCHBEARER_CODEX_TRANSPORT") == "session"
 
 
 def execute_turn(turn, pool, legacy):
-    if session_enabled(turn.run.agent):
+    agent = turn.run.agent
+    if agent == "codex" and session_enabled(agent):
         from .codex_session import execute_codex
 
         return execute_codex(turn, pool)
+    if agent == "antigravity":
+        from .acp_session import execute_acp
+
+        return execute_acp(turn, pool)
+    if agent == "opencode":
+        from .opencode_session import execute_opencode
+
+        return execute_opencode(turn, pool)
     result, _ = execute_legacy(turn, legacy)
     return result

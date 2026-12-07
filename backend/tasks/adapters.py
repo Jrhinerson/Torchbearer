@@ -38,7 +38,13 @@ RESULT_SCHEMA = {
     },
     "required": ["outcome", "summary", "details", "tests"],
 }
-MINIMUM_VERSIONS = {"codex": (0, 162, 0), "claude": (2, 1, 259), "pi": (0, 74, 0)}
+MINIMUM_VERSIONS = {
+    "codex": (0, 162, 0),
+    "claude": (2, 1, 259),
+    "pi": (0, 74, 0),
+    "antigravity": (1, 5, 1),
+    "opencode": (1, 18, 29),
+}
 MAX_RECORD = 2 * 1024 * 1024
 MAX_OUTPUT = 20 * 1024 * 1024
 LOG_LIMIT = 128000

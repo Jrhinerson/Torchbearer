@@ -1,0 +1,140 @@
+import json
+import queue
+
+import pytest
+
+from . import acp_session, opencode_session
+from .models import Task
+from .worker import Worker
+
+REPORT = {
+    "outcome": "complete",
+    "summary": "The provider returned an inspectable report.",
+    "details": "Continue in the same workspace.",
+    "tests": [],
+}
+
+
+class AcpPeer:
+    alive = True
+
+    def __init__(self, command, cwd):
+        assert command[-1] == "acp"
+        self.incoming = queue.Queue()
+        self.sequence = 0
+        self.mode = None
+
+    def enqueue(self, message):
+        self.incoming.put((message, len(json.dumps(message))))
+
+    def request(self, method, params):
+        self.sequence += 1
+        result = {}
+        if method == "initialize":
+            result = {"protocolVersion": 1}
+        elif method == "session/new":
+            result = {"sessionId": "acp-session"}
+        elif method == "session/set_mode":
+            self.mode = params["modeId"]
+        elif method == "session/prompt":
+            assert self.mode == "plan"
+            self.enqueue(
+                {
+                    "method": "session/update",
+                    "params": {
+                        "sessionId": "acp-session",
+                        "update": {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"type": "text", "text": json.dumps(REPORT)},
+                        },
+                    },
+                }
+            )
+            result = {"stopReason": "end_turn"}
+        self.enqueue({"id": self.sequence, "result": result})
+        return self.sequence
+
+    def close(self):
+        self.alive = False
+
+
+class OpenCodePeer:
+    alive = True
+
+    def __init__(self, command, cwd, version):
+        self.version = version
+        self.v2 = version.startswith("2")
+        self.incoming = queue.Queue()
+
+    def wait_ready(self, live):
+        pass
+
+    def request(self, method, path, data=None):
+        if path == "/session":
+            if self.v2:
+                assert {"action": "*", "resource": "*", "effect": "deny"} in data["permissions"]
+            else:
+                assert {"permission": "*", "pattern": "*", "action": "deny"} in data["permission"]
+            return {"id": "session-test"}
+        if self.v2:
+            assert path.endswith("/prompt")
+            frames = [
+                ("session.text.ended", {"id": "reply", "text": json.dumps(REPORT)}),
+                ("session.execution.succeeded", {}),
+            ]
+        else:
+            assert path.endswith("/prompt_async")
+            frames = [
+                ("message.updated", {"info": {"id": "reply", "role": "assistant"}}),
+                (
+                    "message.part.updated",
+                    {
+                        "part": {
+                            "id": "reply-part",
+                            "messageID": "reply",
+                            "type": "text",
+                            "text": json.dumps(REPORT),
+                        }
+                    },
+                ),
+                ("session.idle", {}),
+            ]
+        for event, payload in frames:
+            message = {"type": event, "data": {"sessionID": "session-test", **payload}}
+            self.incoming.put((message, len(json.dumps(message))))
+
+    def close(self):
+        self.alive = False
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("agent", "version"),
+    [
+        ("antigravity", "1.5.22"),
+        ("opencode", "1.18.29"),
+        ("opencode", "2.0.28"),
+    ],
+)
+def test_native_session_reports_remain_reviewable(
+    agent, version, repository, monkeypatch, tmp_path, settings
+):
+    settings.DATA_DIR = tmp_path / "data"
+    if agent == "antigravity":
+        monkeypatch.setattr(acp_session, "JsonChannel", AcpPeer)
+        monkeypatch.setattr(acp_session, "preflight", lambda _: (["agy"], version))
+    else:
+        monkeypatch.setattr(opencode_session, "OpenCodeServer", OpenCodePeer)
+        monkeypatch.setattr(opencode_session, "preflight", lambda _: (["opencode"], version))
+    task = Task.objects.create(title="Plan a feature", repository=repository, frontier_agent=agent)
+    task.runs.create(sequence=1, stage="plan", agent=agent)
+    worker = Worker()
+    try:
+        assert worker.run_once()
+        run = task.runs.first()
+        assert run.state == "succeeded", run.error
+        assert run.result == REPORT
+        assert run.review_fingerprint
+        assert run.session.provider_ref
+    finally:
+        worker.sessions.close()

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import queue
+import re
 import threading
 import time
 from collections import OrderedDict
@@ -192,6 +193,21 @@ class LiveTurn:
     def result(self, value):
         self.flush(force=True)
         return validate_result(value, self.turn.run.stage, self.turn.workflow)
+
+    def text_result(self, value):
+        """Validate a terminal JSON report when the protocol has no output schema."""
+        text = (value or "").strip()
+        candidates = list(
+            re.finditer(r'\{\s*"(?:outcome|summary|details|tests|artifacts|workflow_steps)"', text)
+        )
+        for match in reversed(candidates[-30:]):
+            try:
+                report, offset = json.JSONDecoder().raw_decode(text[match.start() :])
+            except ValueError:
+                continue
+            if text[match.start() + offset :].strip() in {"", "```"}:
+                return self.result(report)
+        return self.result(text)
 
 
 class SessionPool:

@@ -34,13 +34,18 @@ def resolve_command(agent):
         if Path(command[0]).suffix.lower() in {".cmd", ".bat", ".ps1"}:
             raise ValueError("Use the underlying executable, not a shell script, in CLI overrides.")
         return command
-    executable = shutil.which(agent)
+    executable = shutil.which("agy" if agent == Agent.ANTIGRAVITY else agent)
     if not executable:
         return None
     path = Path(executable)
     if path.suffix.lower() in {".cmd", ".bat", ".ps1"}:
+        if agent == Agent.OPENCODE:
+            for package in ("opencode-ai", "@opencode/cli"):
+                binary = path.parent / "node_modules" / package / "bin" / "opencode.exe"
+                if binary.is_file():
+                    return [str(binary)]
         node = shutil.which("node")
-        for package in PACKAGES[agent]:
+        for package in PACKAGES.get(agent, []):
             entry = path.parent / "node_modules" / package
             if node and entry.is_file():
                 return [node, str(entry)]

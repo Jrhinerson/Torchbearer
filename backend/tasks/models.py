@@ -2,7 +2,7 @@ import uuid
 
 from django.db import models
 
-from .routing import Agent, Approach, Stage, SupportStage
+from .routing import FRONTIER_AGENTS, Agent, Approach, Stage, SupportStage
 
 
 class Repository(models.Model):
@@ -42,7 +42,7 @@ class Task(models.Model):
     )
     frontier_agent = models.CharField(
         max_length=20,
-        choices=[(agent, agent.label) for agent in Agent if agent != Agent.PI],
+        choices=[(agent, agent.label) for agent in FRONTIER_AGENTS],
         default=Agent.CODEX,
         null=True,
         blank=True,
@@ -79,7 +79,7 @@ class Task(models.Model):
                     | models.Q(
                         routing_mode__in=["frontier", "hybrid"],
                         routing_mode__isnull=False,
-                        frontier_agent__in=["codex", "claude"],
+                        frontier_agent__in=FRONTIER_AGENTS,
                         frontier_agent__isnull=False,
                     )
                 ),
