@@ -54,7 +54,14 @@ def execute_legacy(turn, execute):
 def session_enabled(agent):
     if agent in {"antigravity", "opencode"}:
         return True
-    return agent == "codex" and os.environ.get("TORCHBEARER_CODEX_TRANSPORT") == "session"
+    return (
+        agent in {"codex", "pi"}
+        and os.environ.get(f"TORCHBEARER_{agent.upper()}_TRANSPORT") == "session"
+    )
+
+
+def steering_enabled(agent):
+    return session_enabled(agent) and agent in {"codex", "pi"}
 
 
 def execute_turn(turn, pool, legacy):
@@ -71,5 +78,9 @@ def execute_turn(turn, pool, legacy):
         from .opencode_session import execute_opencode
 
         return execute_opencode(turn, pool)
+    if agent == "pi" and session_enabled(agent):
+        from .pi_session import execute_pi
+
+        return execute_pi(turn, pool)
     result, _ = execute_legacy(turn, legacy)
     return result

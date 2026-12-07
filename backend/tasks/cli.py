@@ -55,7 +55,7 @@ def resolve_command(agent):
 
 def agent_catalog():
     from .capabilities import capabilities
-    from .provider_turns import session_enabled
+    from .provider_turns import session_enabled, steering_enabled
 
     catalog = []
     for agent, label in LABELS.items():
@@ -72,7 +72,7 @@ def agent_catalog():
                 "kind": "local" if agent == Agent.PI else "frontier",
                 "available": available,
                 "interactive": session_enabled(agent),
-                "steering": agent == Agent.CODEX and session_enabled(agent),
+                "steering": steering_enabled(agent),
                 **capabilities(agent, command),
             }
         )

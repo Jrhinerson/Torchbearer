@@ -3,7 +3,7 @@ import queue
 
 import pytest
 
-from . import acp_session, opencode_session
+from . import acp_session, opencode_session, pi_session
 from .models import Task
 from .worker import Worker
 
@@ -105,6 +105,59 @@ class OpenCodePeer:
 
     def close(self):
         self.alive = False
+
+
+class PiPeer:
+    alive = True
+
+    def __init__(self, command, cwd):
+        self.incoming = queue.Queue()
+        self.sequence = 0
+        assert command[command.index("--mode") + 1] == "rpc"
+        assert command[command.index("--tools") + 1] == "read,grep,find,ls"
+
+    def send(self, request):
+        kind = request["type"]
+        records = [{"type": "response", "command": kind, "id": request["id"], "success": True}]
+        if kind == "prompt":
+            records += [
+                {
+                    "type": "message_end",
+                    "message": {
+                        "role": "assistant",
+                        "content": [
+                            {"type": "text", "text": json.dumps(REPORT)},
+                        ],
+                    },
+                },
+                {"type": "agent_end"},
+            ]
+        for record in records:
+            self.incoming.put((record, len(json.dumps(record))))
+
+    def close(self):
+        self.alive = False
+
+
+@pytest.mark.django_db
+def test_pi_rpc_produces_reviewable_report(repository, monkeypatch, tmp_path, settings):
+    settings.DATA_DIR = tmp_path / "data"
+    monkeypatch.setenv("TORCHBEARER_PI_TRANSPORT", "session")
+    monkeypatch.setattr(pi_session, "JsonChannel", PiPeer)
+    monkeypatch.setattr(pi_session, "preflight", lambda _: (["pi"], "0.80.6"))
+    task = Task.objects.create(
+        title="Local plan", repository=repository, routing_mode="local_only", frontier_agent=None
+    )
+    task.runs.create(sequence=1, stage="plan", agent="pi")
+    worker = Worker()
+    try:
+        assert worker.run_once()
+        run = task.runs.first()
+        assert run.state == "succeeded", run.error
+        assert run.result == REPORT
+        assert run.review_fingerprint and run.session
+    finally:
+        worker.sessions.close()
 
 
 @pytest.mark.django_db

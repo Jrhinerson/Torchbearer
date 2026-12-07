@@ -6,7 +6,7 @@ from rest_framework.exceptions import ValidationError
 
 from .conversation_events import publish
 from .models import AgentRun, ConversationInput
-from .provider_turns import session_enabled
+from .provider_turns import steering_enabled
 
 ACTIVE_STATES = [AgentRun.State.QUEUED, AgentRun.State.RUNNING]
 FOLLOW_UP_ACTION = {"plan": "plan_message", "refine": "refine", "retro": "retro"}
@@ -54,8 +54,7 @@ def submit_input(task, *, id, run, kind, text):
         raise Conflict("The turn has changed. Refresh the conversation before sending.")
     if kind == "steer" and (
         latest.state != AgentRun.State.RUNNING
-        or not session_enabled(latest.agent)
-        or latest.agent != "codex"
+        or not steering_enabled(latest.agent)
     ):
         raise Conflict("This turn supports queued follow-ups.")
     if ConversationInput.objects.filter(task=task, state__in=["pending", "sending"]).count() >= 12:
