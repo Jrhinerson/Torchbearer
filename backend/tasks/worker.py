@@ -1,6 +1,5 @@
 """One durable local worker per data directory. Interrupted work is never auto-repeated."""
 
-import json
 import os
 import threading
 import time
@@ -16,6 +15,7 @@ from .adapters import RunnerFailure, execute
 from .execution import policy_for
 from .models import AgentRun, Task, WorkerStatus
 from .prompts import prompt_for
+from .provider_turns import Turn, execute_legacy
 from .workspaces import ensure_workspace, fingerprint
 
 
@@ -169,12 +169,13 @@ class Worker:
             )
             if stop := should_stop():
                 raise RunnerFailure("The run was stopped before launch.", stop)
-            result, _ = execute(
-                run.agent,
-                run.stage,
-                json.dumps(run.input_context, ensure_ascii=False),
-                workspace,
-                settings.DATA_DIR / "run-artifacts" / str(run.id) / "result.schema.json",
+            turn = Turn(
+                run=run,
+                workspace=workspace,
+                schema_path=settings.DATA_DIR
+                / "run-artifacts"
+                / str(run.id)
+                / "result.schema.json",
                 on_log=lambda log: AgentRun.objects.filter(pk=run.pk).update(log=log),
                 on_activity=lambda activity: AgentRun.objects.filter(
                     pk=run.pk, state="running", worker_id=self.id
@@ -184,10 +185,9 @@ class Worker:
                     cli_version=version
                 ),
                 timeout=settings.TORCHBEARER_RUN_TIMEOUT,
-                workflow=run.input_context.get("workflow"),
-                execution_settings=run.execution_settings,
                 on_usage=record_usage,
             )
+            result, _ = execute_legacy(turn, execute)
             snapshot = fingerprint(run.task)
             if (
                 not policy_for(run.stage, run.input_context.get("workflow")).can_write

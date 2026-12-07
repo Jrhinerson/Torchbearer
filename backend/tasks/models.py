@@ -91,6 +91,16 @@ class Task(models.Model):
         return self.title
 
 
+class AgentSession(models.Model):
+    """A provider conversation scoped to one visit to a task stage."""
+
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="agent_sessions")
+    stage = models.CharField(max_length=20)
+    agent = models.CharField(max_length=20)
+    scope_key = models.CharField(max_length=64)
+    provider_ref = models.CharField(max_length=512, blank=True)
+
+
 class AgentRun(models.Model):
     class State(models.TextChoices):
         QUEUED = "queued", "Queued"
@@ -108,10 +118,12 @@ class AgentRun(models.Model):
         max_length=20, choices=[*Stage.choices, *SupportStage.choices, ("test", "Test (legacy)")]
     )
     agent = models.CharField(max_length=20, choices=Agent.choices)
+    session = models.ForeignKey(AgentSession, null=True, blank=True, on_delete=models.SET_NULL)
     state = models.CharField(max_length=20, choices=State.choices, default=State.QUEUED)
     feedback = models.TextField(blank=True)
     result = models.JSONField(default=dict)
     activity = models.JSONField(default=list)
+    live_text = models.TextField(blank=True)
     usage = models.JSONField(null=True, blank=True)
     log = models.TextField(blank=True)
     error = models.TextField(blank=True)
@@ -142,6 +154,16 @@ class AgentRun(models.Model):
                 name="one_active_run_per_task",
             ),
         ]
+
+
+class ConversationEvent(models.Model):
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="conversation_events")
+    run = models.ForeignKey(AgentRun, on_delete=models.CASCADE, related_name="+")
+    kind = models.CharField(max_length=24)
+    data = models.JSONField(default=dict)
+
+    class Meta:
+        indexes = [models.Index(fields=["task", "id"])]
 
 
 class Decision(models.Model):

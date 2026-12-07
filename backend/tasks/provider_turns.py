@@ -1,0 +1,48 @@
+"""The worker owns turns and workflow state. Providers translate a turn into agent I/O."""
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from .models import AgentRun
+
+
+@dataclass(frozen=True)
+class Turn:
+    run: AgentRun
+    workspace: Path
+    schema_path: Path
+    timeout: float
+    on_log: Callable
+    should_stop: Callable
+    on_started: Callable
+    on_activity: Callable
+    on_usage: Callable
+
+    @property
+    def workflow(self):
+        return self.run.input_context.get("workflow")
+
+    @property
+    def prompt(self):
+        return json.dumps(self.run.input_context, ensure_ascii=False)
+
+
+def execute_legacy(turn, execute):
+    run = turn.run
+    return execute(
+        run.agent,
+        run.stage,
+        turn.prompt,
+        turn.workspace,
+        turn.schema_path,
+        on_log=turn.on_log,
+        on_activity=turn.on_activity,
+        should_stop=turn.should_stop,
+        on_started=turn.on_started,
+        timeout=turn.timeout,
+        workflow=turn.workflow,
+        execution_settings=run.execution_settings,
+        on_usage=turn.on_usage,
+    )
