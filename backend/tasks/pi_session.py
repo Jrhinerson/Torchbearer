@@ -102,7 +102,7 @@ def execute_pi(turn, pool):
         else:
             turn.on_started("Pi RPC")
         # Pi can emit answer events before it sends the prompt acknowledgement.
-        command("prompt", message=session_prompt(turn, resumed))
+        command("prompt", message=session_prompt(turn, resumed), images=turn.images)
         started = True
         while not complete:
             handle(live.receive(channel, handle))

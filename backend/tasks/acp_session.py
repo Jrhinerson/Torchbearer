@@ -130,7 +130,7 @@ def execute_acp(turn, pool):
             "session/prompt",
             {
                 "sessionId": session.provider_ref,
-                "prompt": [{"type": "text", "text": session_prompt(turn, resumed)}],
+                "prompt": [{"type": "text", "text": session_prompt(turn, resumed)}, *turn.images],
             },
             handle,
         )

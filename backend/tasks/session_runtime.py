@@ -282,6 +282,7 @@ def session_prompt(turn, resume):
             "feedback": turn.run.feedback,
             "instructions": turn.run.input_context["instructions"],
             "result_schema": turn.run.input_context["result_schema"],
+            "conversation_context": turn.run.input_context.get("conversation_context", []),
         },
         ensure_ascii=False,
     )

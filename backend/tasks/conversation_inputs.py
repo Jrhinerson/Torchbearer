@@ -4,6 +4,7 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef
 from rest_framework.exceptions import ValidationError
 
+from .conversation_attachments import bind_attachments
 from .conversation_events import publish
 from .models import AgentRun, ConversationInput
 from .provider_turns import steering_enabled
@@ -33,7 +34,7 @@ def inputs_for(task):
 
 
 @transaction.atomic
-def submit_input(task, *, id, run, kind, text):
+def submit_input(task, *, id, run, kind, text, attachments=()):
     from .workflow import Conflict
 
     text = text.strip()
@@ -53,13 +54,13 @@ def submit_input(task, *, id, run, kind, text):
     if not latest or latest.pk != run or latest.state not in ACTIVE_STATES:
         raise Conflict("The turn has changed. Refresh the conversation before sending.")
     if kind == "steer" and (
-        latest.state != AgentRun.State.RUNNING
-        or not steering_enabled(latest.agent)
+        attachments or latest.state != AgentRun.State.RUNNING or not steering_enabled(latest.agent)
     ):
         raise Conflict("This turn supports queued follow-ups.")
     if ConversationInput.objects.filter(task=task, state__in=["pending", "sending"]).count() >= 12:
         raise Conflict("Send or remove an existing follow-up before adding another.")
     item = ConversationInput.objects.create(pk=id, task=task, target=latest, kind=kind, text=text)
+    bind_attachments(task.pk, attachments, queued_input=item)
     publish(latest, "interaction")
     return item
 

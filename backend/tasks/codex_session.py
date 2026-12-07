@@ -145,7 +145,13 @@ def execute_codex(turn, pool):
 
         args = {
             "threadId": session.provider_ref,
-            "input": [{"type": "text", "text": session_prompt(turn, resumed), "text_elements": []}],
+            "input": [
+                {"type": "text", "text": session_prompt(turn, resumed), "text_elements": []},
+                *[
+                    {"type": "image", "url": f"data:{image['mimeType']};base64,{image['data']}"}
+                    for image in turn.images
+                ],
+            ],
             "sandboxPolicy": sandbox_for(turn.run),
             "outputSchema": turn.run.input_context["result_schema"],
         }

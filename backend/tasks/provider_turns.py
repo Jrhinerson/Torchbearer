@@ -4,8 +4,10 @@ import json
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
+from .adapters import RunnerFailure
 from .models import AgentRun
 
 
@@ -29,6 +31,12 @@ class Turn:
     @property
     def prompt(self):
         return json.dumps(self.run.input_context, ensure_ascii=False)
+
+    @cached_property
+    def images(self):
+        from .conversation_attachments import images_for_turn
+
+        return images_for_turn(self.run)
 
 
 def execute_legacy(turn, execute):
@@ -66,6 +74,10 @@ def steering_enabled(agent):
     return session_enabled(agent) and agent in {"codex", "pi"}
 
 
+def images_enabled(agent):
+    return session_enabled(agent) and agent in {"codex", "pi", "antigravity"}
+
+
 def claude_sdk_configured():
     return bool(os.environ.get("ANTHROPIC_API_KEY")) or any(
         os.environ.get(name) == "1"
@@ -79,6 +91,8 @@ def claude_sdk_configured():
 
 def execute_turn(turn, pool, legacy):
     agent = turn.run.agent
+    if not images_enabled(agent) and turn.run.attachments.exclude(mime="").exists():
+        raise RunnerFailure("This agent transport cannot receive image attachments.", "blocked")
     if agent == "codex" and session_enabled(agent):
         from .codex_session import execute_codex
 

@@ -46,6 +46,7 @@ export interface Routing {
     available: boolean
     interactive?: boolean
     steering?: boolean
+    images?: boolean
     models?: AgentModel[]
     capability_note?: string
     sandboxes?: string[]
@@ -125,6 +126,7 @@ export interface Run extends RunSummary {
   started_at: string | null
   finished_at: string | null
   input_context?: {
+    conversation_context?: { name: string; kind: 'image' | 'workspace_file' }[]
     artifacts?: {
       implementation?: {
         run_id: string
@@ -347,8 +349,37 @@ export const getConversationInputs = (taskId: string, signal?: AbortSignal) =>
 
 export const sendConversationInput = (
   taskId: string,
-  input: Pick<ConversationInput, 'id' | 'run' | 'kind' | 'text'>,
+  input: Pick<ConversationInput, 'id' | 'run' | 'kind' | 'text'> & {
+    attachments?: string[]
+  },
 ) => writeJson<ConversationInput>(`tasks/${taskId}/inputs/`, 'POST', input)
+
+export interface ConversationAttachment {
+  id: string
+  name: string
+  mime: string
+}
+
+export const getConversationAttachments = (
+  taskId: string,
+  signal: AbortSignal,
+) =>
+  requestJson<ConversationAttachment[]>(`tasks/${taskId}/attachments/`, {
+    signal,
+  })
+
+export const addConversationAttachment = (
+  taskId: string,
+  name: string,
+  image = '',
+) =>
+  writeJson<ConversationAttachment>(`tasks/${taskId}/attachments/`, 'POST', {
+    name,
+    image,
+  })
+
+export const removeConversationAttachment = (taskId: string, id: string) =>
+  writeJson<void>(`tasks/${taskId}/attachments/${id}/`, 'DELETE')
 
 export const changeConversationInput = (
   taskId: string,
@@ -446,12 +477,14 @@ export const performAction = (
   action: TaskAction,
   run?: Run,
   feedback = '',
+  attachments: string[] = [],
 ) =>
   writeJson<Task>(`tasks/${task.id}/actions/`, 'POST', {
     action,
     revision: task.revision,
     ...(run ? { run_id: run.id, fingerprint: run.review_fingerprint } : {}),
     feedback,
+    ...(attachments.length ? { attachments } : {}),
   })
 export const cancelRun = (task: Task) =>
   writeJson<Task>(

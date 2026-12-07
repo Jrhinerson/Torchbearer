@@ -454,7 +454,11 @@ export function TaskWorkspacePage({
       routing?.agents.find((agent) => agent.id === task.stage_agents[next])
         ?.available === false)
 
-  async function act(action: TaskAction | 'cancel', message = '') {
+  async function act(
+    action: TaskAction | 'cancel',
+    message = '',
+    attachments: string[] = [],
+  ) {
     if (!task || acting.current) return false
     acting.current = true
     setBusy(true)
@@ -463,7 +467,7 @@ export function TaskWorkspacePage({
       const updated =
         action === 'cancel'
           ? await cancelRun(task)
-          : await performAction(task, action, run, message)
+          : await performAction(task, action, run, message, attachments)
       onTask(updated)
       return true
     } catch (cause) {
@@ -604,7 +608,9 @@ export function TaskWorkspacePage({
                       ' must be configured and installed before continuing.'
                     : '')
               }
-              onMessage={(action, message) => act(action, message)}
+              onMessage={(action, message, attachments) =>
+                act(action, message, attachments)
+              }
               onSettings={async (stage, settings) => {
                 if (acting.current)
                   throw new Error('Wait for the current update.')

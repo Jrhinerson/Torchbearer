@@ -1,3 +1,4 @@
+import base64
 import json
 import sys
 from pathlib import Path
@@ -5,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 
+from .conversation_attachments import add_attachment
 from .conversation_inputs import submit_input, update_input
 from .models import Task
 from .worker import Worker
@@ -58,7 +60,14 @@ def test_queued_follow_up_is_editable_and_dispatched_once(
     task = Task.objects.create(title="Plan a feature", repository=repository)
     act(task.pk, action="start", revision=task.revision)
     first = task.runs.first()
-    arguments = {"id": uuid4(), "run": first.pk, "kind": "queue", "text": "Original follow-up"}
+    image = add_attachment(task, "evidence.png", base64.b64encode(b"\x89PNG\r\n\x1a\nfixture"))
+    arguments = {
+        "id": uuid4(),
+        "run": first.pk,
+        "kind": "queue",
+        "text": "Original follow-up",
+        "attachments": [image.pk],
+    }
     queued = submit_input(task, **arguments)
     assert submit_input(task, **arguments).pk == queued.pk
     update_input(task, queued.pk, "Keep validation local.")
@@ -70,5 +79,7 @@ def test_queued_follow_up_is_editable_and_dispatched_once(
         queued.refresh_from_db()
         assert queued.state == "sent"
         assert task.runs.first().result["details"] == "Keep validation local."
+        image.refresh_from_db()
+        assert image.run_id == task.runs.first().pk and image.queued_input_id is None
     finally:
         worker.sessions.close()

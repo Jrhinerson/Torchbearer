@@ -12,6 +12,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from .adapters import RunnerFailure, execute
+from .conversation_attachments import attachment_context
 from .conversation_events import publish, publish_activity, publish_text
 from .conversation_inputs import abandon_steers, dispatch_follow_ups
 from .conversation_requests import expire
@@ -178,6 +179,8 @@ class Worker:
                 )
             run.input_fingerprint = before
             run.input_context = prompt_for(run)
+            if context := attachment_context(run):
+                run.input_context["conversation_context"] = context
             AgentRun.objects.filter(pk=run.pk).update(
                 input_context=run.input_context, input_fingerprint=before
             )

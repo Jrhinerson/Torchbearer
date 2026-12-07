@@ -55,7 +55,7 @@ def resolve_command(agent):
 
 def agent_catalog():
     from .capabilities import capabilities
-    from .provider_turns import session_enabled, steering_enabled
+    from .provider_turns import images_enabled, session_enabled, steering_enabled
 
     catalog = []
     for agent, label in LABELS.items():
@@ -73,6 +73,7 @@ def agent_catalog():
                 "available": available,
                 "interactive": session_enabled(agent),
                 "steering": steering_enabled(agent),
+                "images": images_enabled(agent),
                 **capabilities(agent, command),
             }
         )

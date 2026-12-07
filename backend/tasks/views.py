@@ -96,6 +96,7 @@ class ConversationInputSerializer(fields.Serializer):
     run = fields.UUIDField()
     kind = fields.ChoiceField(choices=["queue", "steer"])
     text = fields.CharField(max_length=4000)
+    attachments = fields.ListField(child=fields.UUIDField(), max_length=4, required=False)
 
 
 class ConversationInputsView(LocalView):
@@ -147,6 +148,41 @@ class ConversationRequestView(LocalView):
         return Response(
             present(answer_request(get_object_or_404(Task, pk=pk), request_id, answers))
         )
+
+
+class ConversationAttachmentsView(LocalView):
+    def get(self, request, pk):
+        from .conversation_attachments import metadata
+        from .models import ConversationAttachment
+
+        get_object_or_404(Task.objects.only("pk"), pk=pk)
+        draft = ConversationAttachment.objects.filter(
+            task_id=pk, run__isnull=True, queued_input__isnull=True
+        ).defer("payload")[:20]
+        return Response([metadata(item) for item in draft])
+
+    def post(self, request, pk):
+        from .conversation_attachments import add_attachment, metadata
+
+        task = get_object_or_404(Task, pk=pk)
+        name = fields.CharField(max_length=500).run_validation(request.data.get("name"))
+        image = fields.CharField(max_length=440000, allow_blank=True).run_validation(
+            request.data.get("image", "")
+        )
+        return Response(metadata(add_attachment(task, name, image)), status=201)
+
+
+class ConversationAttachmentView(LocalView):
+    def delete(self, request, pk, attachment_id):
+        from .models import ConversationAttachment
+
+        deleted, _ = ConversationAttachment.objects.filter(
+            task_id=pk,
+            pk=attachment_id,
+            run__isnull=True,
+            queued_input__isnull=True,
+        ).delete()
+        return Response(status=204 if deleted else 404)
 
 
 @method_decorator(csrf_protect, name="dispatch")

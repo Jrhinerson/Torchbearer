@@ -1,15 +1,19 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   agentLabel,
+  addConversationAttachment,
   answerConversationRequest,
   changeConversationInput,
   getConversationInputs,
+  getConversationAttachments,
   getConversationRequests,
   sendConversationInput,
+  removeConversationAttachment,
 } from './api'
 import type {
   Routing,
   ConversationInput,
+  ConversationAttachment,
   ConversationRequest,
   Run,
   RunActivityItem,
@@ -20,6 +24,7 @@ import type {
 } from './api'
 import { PlanningMessage } from './PlanningMessage'
 import { AgentRequest } from './AgentRequests'
+import { ConversationAttachments } from './ConversationAttachments'
 import { MessageActions } from './MessageActions'
 import { AgentLogo } from './TaskAgent'
 import { ChatSettings } from './ChatSettings'
@@ -81,7 +86,11 @@ export function WorkflowConversation({
   canApprove: boolean
   approvalHint: string
   error: string
-  onMessage: (action: MessageAction, message: string) => Promise<boolean>
+  onMessage: (
+    action: MessageAction,
+    message: string,
+    attachments: string[],
+  ) => Promise<boolean>
   onRetry: () => void
   onStop: () => void
   onApprove: () => void
@@ -96,6 +105,7 @@ export function WorkflowConversation({
   const readOnly = Boolean(history.read_only) || (completed && !retrospective)
   const [inputs, setInputs] = useState<ConversationInput[]>([])
   const [requests, setRequests] = useState<ConversationRequest[]>([])
+  const [attachments, setAttachments] = useState<ConversationAttachment[]>([])
   const [inputError, setInputError] = useState('')
   const [inputBusy, setInputBusy] = useState(false)
   const [editing, setEditing] = useState<string>()
@@ -104,6 +114,7 @@ export function WorkflowConversation({
     run: string
     kind: 'steer' | 'queue'
     text: string
+    attachments: string[]
   } | null>(null)
   useEffect(() => {
     if (history.read_only) return
@@ -122,6 +133,17 @@ export function WorkflowConversation({
     )
     return () => request.abort()
   }, [task.id, history.read_only, conversationRevision])
+  useEffect(() => {
+    if (history.read_only) return
+    const request = new AbortController()
+    void getConversationAttachments(task.id, request.signal).then(
+      (items) => {
+        if (!request.signal.aborted) setAttachments(items)
+      },
+      () => {},
+    )
+    return () => request.abort()
+  }, [task.id, history.read_only])
 
   async function onAnswer(id: string, answers: Record<string, string>) {
     const resolved = await answerConversationRequest(task.id, id, answers)
@@ -143,9 +165,11 @@ export function WorkflowConversation({
     else conversationDrafts.delete(task.id)
     updateDraft(value)
   }
-  const feedback = [draft.trim(), ...browserAnnotations.map(annotationFeedback)]
-    .filter(Boolean)
-    .join('\n\n')
+  const feedback =
+    [draft.trim(), ...browserAnnotations.map(annotationFeedback)]
+      .filter(Boolean)
+      .join('\n\n') ||
+    (!editing && attachments.length ? 'Review the attached context.' : '')
   const overLimit = feedback.length > messageLimit
   const [action, setAction] = useState<MessageAction>(
     refining
@@ -194,6 +218,9 @@ export function WorkflowConversation({
   )
   const canSteer =
     canQueue && liveAgent?.steering && task.latest_run?.state === 'running'
+  const supportsImages = Boolean(
+    routing?.agents.find((entry) => entry.id === agent)?.images,
+  )
   const canSend = Boolean(
     run &&
     task.routing_mode &&
@@ -302,13 +329,19 @@ export function WorkflowConversation({
         setEditing(undefined)
       } else if (canQueue && task.latest_run) {
         setInputBusy(true)
-        const desired = { run: task.latest_run.id, kind, text: feedback }
+        const desired = {
+          run: task.latest_run.id,
+          kind,
+          text: feedback,
+          attachments: attachments.map((item) => item.id),
+        }
         const pending = inputRequest.current
         inputRequest.current =
           pending &&
           pending.run === desired.run &&
           pending.kind === kind &&
-          pending.text === feedback
+          pending.text === feedback &&
+          pending.attachments.join() === desired.attachments.join()
             ? pending
             : { ...desired, id: crypto.randomUUID() }
         const accepted = await sendConversationInput(
@@ -320,9 +353,16 @@ export function WorkflowConversation({
           accepted,
         ])
         inputRequest.current = null
-      } else if (!(await onMessage(action, feedback))) {
+      } else if (
+        !(await onMessage(
+          action,
+          feedback,
+          attachments.map((item) => item.id),
+        ))
+      ) {
         return
       }
+      if (!editing) setAttachments([])
       setDraft('')
       onClearBrowserAnnotations()
     } catch (cause) {
@@ -352,6 +392,32 @@ export function WorkflowConversation({
           ? cause.message
           : 'The message could not be removed.',
       )
+    }
+  }
+
+  async function changeAttachment(
+    name: string,
+    image?: string,
+    remove = false,
+  ) {
+    setInputBusy(true)
+    setInputError('')
+    try {
+      if (remove) {
+        await removeConversationAttachment(task.id, name)
+        setAttachments((items) => items.filter((item) => item.id !== name))
+      } else {
+        const added = await addConversationAttachment(task.id, name, image)
+        setAttachments((items) => [...items, added])
+      }
+    } catch (cause) {
+      setInputError(
+        cause instanceof Error
+          ? cause.message
+          : 'Could not update the attachment.',
+      )
+    } finally {
+      setInputBusy(false)
     }
   }
 
@@ -605,6 +671,18 @@ export function WorkflowConversation({
                   {inputError}
                 </p>
               )}
+              {(supportsImages ||
+                task.workspace_path ||
+                attachments.length > 0) && (
+                <ConversationAttachments
+                  items={attachments}
+                  images={supportsImages}
+                  workspace={Boolean(task.workspace_path)}
+                  disabled={busy || inputBusy || Boolean(editing)}
+                  onAdd={changeAttachment}
+                  onRemove={(id) => changeAttachment(id, undefined, true)}
+                />
+              )}
               {browserAnnotations.length > 0 && (
                 <ul
                   className="composer-browser-annotations"
@@ -742,7 +820,7 @@ export function WorkflowConversation({
                     </svg>
                   </button>
                 ) : null}
-                {canSteer && !editing && (
+                {canSteer && !editing && attachments.length === 0 && (
                   <button
                     type="button"
                     className="button button-secondary"
@@ -829,6 +907,13 @@ function ConversationTurn({
           <span className="sr-only">You</span>
           <div className="planning-user-bubble">
             <PlanningMessage>{run.feedback}</PlanningMessage>
+            {Boolean(run.input_context?.conversation_context?.length) && (
+              <ul className="attachment-names" aria-label="Turn attachments">
+                {run.input_context?.conversation_context?.map((item, index) => (
+                  <li key={index}>{item.name}</li>
+                ))}
+              </ul>
+            )}
           </div>
           <MessageActions text={run.feedback} timestamp={run.created_at} />
         </li>

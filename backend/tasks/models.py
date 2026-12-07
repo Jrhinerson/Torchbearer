@@ -206,6 +206,20 @@ class ConversationRequest(models.Model):
         ordering = ["created_at", "id"]
 
 
+class ConversationAttachment(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="+")
+    run = models.ForeignKey(
+        AgentRun, null=True, on_delete=models.CASCADE, related_name="attachments"
+    )
+    queued_input = models.ForeignKey(
+        ConversationInput, null=True, on_delete=models.CASCADE, related_name="attachments"
+    )
+    name = models.CharField(max_length=500)
+    mime = models.CharField(max_length=32, blank=True)
+    payload = models.BinaryField(blank=True, default=bytes)
+
+
 class Decision(models.Model):
     task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="decisions")
     run = models.ForeignKey(AgentRun, null=True, on_delete=models.PROTECT)

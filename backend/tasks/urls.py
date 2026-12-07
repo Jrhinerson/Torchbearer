@@ -3,6 +3,8 @@ from django.urls import path
 from .browser_views import BrowserOpenView, BrowserPickView, BrowserSessionView
 from .views import (
     CancelRunView,
+    ConversationAttachmentsView,
+    ConversationAttachmentView,
     ConversationEventsView,
     ConversationInputsView,
     ConversationInputView,
@@ -26,6 +28,12 @@ urlpatterns = [
     path("<uuid:pk>/inputs/", ConversationInputsView.as_view(), name="task-inputs"),
     path("<uuid:pk>/inputs/<uuid:input_id>/", ConversationInputView.as_view(), name="task-input"),
     path("<uuid:pk>/requests/", ConversationRequestsView.as_view(), name="task-requests"),
+    path("<uuid:pk>/attachments/", ConversationAttachmentsView.as_view(), name="task-attachments"),
+    path(
+        "<uuid:pk>/attachments/<uuid:attachment_id>/",
+        ConversationAttachmentView.as_view(),
+        name="task-attachment",
+    ),
     path(
         "<uuid:pk>/requests/<uuid:request_id>/",
         ConversationRequestView.as_view(),
