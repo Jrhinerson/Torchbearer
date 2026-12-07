@@ -13,6 +13,14 @@ export function useConversationEvents(
   useEffect(() => {
     if (!enabled || typeof EventSource === 'undefined') return
     const events = new EventSource(`/api/v1/tasks/${taskId}/events/`)
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined
+    function scheduleRefresh() {
+      if (refreshTimer) return
+      refreshTimer = setTimeout(() => {
+        refreshTimer = undefined
+        refresh()
+      }, 120)
+    }
     const update = (event: MessageEvent<string>) => {
       const { run, text, activity } = JSON.parse(event.data) as {
         run: string
@@ -27,10 +35,13 @@ export function useConversationEvents(
     }
     events.addEventListener('reply', update)
     events.addEventListener('activity', update)
-    events.addEventListener('state', refresh)
-    events.addEventListener('interaction', refresh)
-    events.addEventListener('snapshot', refresh)
-    return () => events.close()
+    events.addEventListener('state', scheduleRefresh)
+    events.addEventListener('interaction', scheduleRefresh)
+    events.addEventListener('snapshot', scheduleRefresh)
+    return () => {
+      clearTimeout(refreshTimer)
+      events.close()
+    }
   }, [taskId, enabled, refresh])
   if (!history || !live || !enabled) return history
   return {

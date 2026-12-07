@@ -217,10 +217,14 @@ export function WorkflowConversation({
     active && liveAgent?.interactive && !finalReview && !readOnly,
   )
   const canSteer =
-    canQueue && liveAgent?.steering && task.latest_run?.state === 'running'
+    canQueue &&
+    liveAgent?.steering &&
+    liveRun?.session &&
+    task.latest_run?.state === 'running'
   const supportsImages = Boolean(
     routing?.agents.find((entry) => entry.id === agent)?.images,
   )
+  const providerCommands = run?.input_context?.provider_commands ?? []
   const canSend = Boolean(
     run &&
     task.routing_mode &&
@@ -710,6 +714,31 @@ export function WorkflowConversation({
                   ))}
                 </ul>
               )}
+              {providerCommands.length > 0 && (
+                <select
+                  className="planning-mode"
+                  aria-label="Agent commands"
+                  value=""
+                  disabled={busy || inputBusy || Boolean(editing)}
+                  onChange={(event) => {
+                    if (event.target.value) {
+                      setDraft(`/${event.target.value} `)
+                      composer.current?.focus()
+                    }
+                  }}
+                >
+                  <option value="">Agent commands</option>
+                  {providerCommands.map((command) => (
+                    <option
+                      key={command.name}
+                      value={command.name}
+                      title={command.description}
+                    >
+                      /{command.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               {overLimit && (
                 <p className="feedback feedback-error" role="status">
                   Shorten the draft or remove annotations to fit 4,000
@@ -804,58 +833,62 @@ export function WorkflowConversation({
                   disabled={busy || active}
                   onSave={onSettings}
                 />
-                {active ? (
-                  <button
-                    className="button button-secondary button-icon planning-send planning-stop"
-                    type="button"
-                    aria-label="Stop reply"
-                    title="Stop reply"
-                    disabled={
-                      busy || Boolean(task.latest_run?.cancel_requested)
-                    }
-                    onClick={onStop}
-                  >
-                    <svg aria-hidden="true" viewBox="0 0 20 20">
-                      <rect x="5" y="5" width="10" height="10" rx="1.5" />
-                    </svg>
-                  </button>
-                ) : null}
-                {canSteer && !editing && attachments.length === 0 && (
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    disabled={!canSend || !feedback || overLimit}
-                    onClick={() => void send('steer')}
-                  >
-                    Steer now
-                  </button>
-                )}
-                {(!active || canQueue || editing) && (
-                  <button
-                    className="button button-primary button-icon planning-send"
-                    type="submit"
-                    aria-label={
-                      editing
-                        ? 'Save queued message'
-                        : canQueue
-                          ? 'Queue message'
-                          : sendLabel
-                    }
-                    title={
-                      editing
-                        ? 'Save queued message'
-                        : canQueue
-                          ? 'Queue message'
-                          : sendLabel
-                    }
-                    aria-busy={busy || inputBusy}
-                    disabled={(!canSend && !editing) || !feedback || overLimit}
-                  >
-                    <svg aria-hidden="true" viewBox="0 0 20 20">
-                      <path d="M10 16V4m-5 5 5-5 5 5" />
-                    </svg>
-                  </button>
-                )}
+                <div className="planning-turn-actions">
+                  {active ? (
+                    <button
+                      className="button button-secondary button-icon planning-send planning-stop"
+                      type="button"
+                      aria-label="Stop reply"
+                      title="Stop reply"
+                      disabled={
+                        busy || Boolean(task.latest_run?.cancel_requested)
+                      }
+                      onClick={onStop}
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 20 20">
+                        <rect x="5" y="5" width="10" height="10" rx="1.5" />
+                      </svg>
+                    </button>
+                  ) : null}
+                  {canSteer && !editing && attachments.length === 0 && (
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={!canSend || !feedback || overLimit}
+                      onClick={() => void send('steer')}
+                    >
+                      Steer now
+                    </button>
+                  )}
+                  {(!active || canQueue || editing) && (
+                    <button
+                      className="button button-primary button-icon planning-send"
+                      type="submit"
+                      aria-label={
+                        editing
+                          ? 'Save queued message'
+                          : canQueue
+                            ? 'Queue message'
+                            : sendLabel
+                      }
+                      title={
+                        editing
+                          ? 'Save queued message'
+                          : canQueue
+                            ? 'Queue message'
+                            : sendLabel
+                      }
+                      aria-busy={busy || inputBusy}
+                      disabled={
+                        (!canSend && !editing) || !feedback || overLimit
+                      }
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 20 20">
+                        <path d="M10 16V4m-5 5 5-5 5 5" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
               </div>
             </form>
             <p id="workflow-message-help" className="planning-composer-hint">

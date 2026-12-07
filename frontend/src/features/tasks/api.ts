@@ -100,6 +100,7 @@ export interface TaskUsageSummary {
   }
 }
 export interface Run extends RunSummary {
+  session?: number | null
   execution_settings?: ChatSettings & { effective_sandbox?: string }
   result: {
     outcome?: string
@@ -127,6 +128,7 @@ export interface Run extends RunSummary {
   finished_at: string | null
   input_context?: {
     conversation_context?: { name: string; kind: 'image' | 'workspace_file' }[]
+    provider_commands?: { name: string; description: string }[]
     artifacts?: {
       implementation?: {
         run_id: string

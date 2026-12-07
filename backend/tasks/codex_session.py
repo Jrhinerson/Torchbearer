@@ -116,7 +116,8 @@ def execute_codex(turn, pool):
                         "name": "torchbearer",
                         "title": "Torchbearer",
                         "version": "1",
-                    }
+                    },
+                    "capabilities": {"experimentalApi": True},
                 },
             )
             channel.send({"jsonrpc": "2.0", "method": "initialized"})
@@ -165,7 +166,7 @@ def execute_codex(turn, pool):
         if not turn_id:
             raise RunnerFailure("Codex did not confirm the turn.")
         while final is None:
-            handle(live.receive(channel))
+            handle(live.receive(channel, handle))
         if final.get("status") != "completed":
             error = final.get("error") or {}
             raise RunnerFailure(str(error.get("message") or "Codex did not complete the turn."))

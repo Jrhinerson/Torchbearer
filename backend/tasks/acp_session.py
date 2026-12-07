@@ -1,7 +1,33 @@
 """ACP v1 transport for the official Antigravity CLI."""
 
+import re
+
+from django.db import transaction
+from django.db.models import F
+
 from .adapters import RunnerFailure, _normalize_tool, preflight
+from .conversation_events import publish
+from .models import AgentRun, Task
+from .results import profiled
 from .session_runtime import JsonChannel, LiveTurn, save_provider_ref, session_prompt
+
+
+@transaction.atomic
+def remember_commands(run, commands):
+    if not isinstance(commands, list):
+        return
+    entries = [
+        {"name": command["name"], "description": str(command.get("description") or "")[:240]}
+        for command in commands[:24]
+        if isinstance(command, dict)
+        and isinstance(command.get("name"), str)
+        and re.fullmatch(r"[A-Za-z][\w:-]{0,47}", command["name"])
+    ]
+    if run.input_context.get("provider_commands") != entries:
+        run.input_context["provider_commands"] = entries
+        AgentRun.objects.filter(pk=run.pk).update(input_context=run.input_context)
+        Task.objects.filter(pk=run.task_id).update(revision=F("revision") + 1)
+        publish(run, "state")
 
 
 def acp_permission(live, channel, message):
@@ -36,13 +62,17 @@ def execute_acp(turn, pool):
     session = pool.prepare(turn)
     channel = pool.take(session)
     resumed = bool(session.provider_ref)
+    previous = turn.run.task.runs.filter(session=session, sequence__lt=turn.run.sequence).first()
+    known_commands = (previous.input_context.get("provider_commands") or []) if previous else []
+    if known_commands:
+        remember_commands(turn.run, known_commands)
 
     def handle(message):
         if not message:
             return
         method = message.get("method")
         params = message.get("params") or {}
-        if params.get("sessionId") not in (None, session.provider_ref):
+        if session.provider_ref and params.get("sessionId") not in (None, session.provider_ref):
             return
         if method == "session/request_permission" and "id" in message:
             acp_permission(live, channel, message)
@@ -59,6 +89,8 @@ def execute_acp(turn, pool):
             category = update.get("sessionUpdate")
             if category == "agent_message_chunk":
                 live.reply((update.get("content") or {}).get("text"), append=True)
+            elif category == "available_commands_update":
+                remember_commands(turn.run, update.get("availableCommands") or [])
             elif category in {"tool_call", "tool_call_update"}:
                 identifier = update.get("toolCallId")
                 kind, label, target = _normalize_tool(update.get("kind") or update.get("title"))
@@ -125,12 +157,19 @@ def execute_acp(turn, pool):
             )
         else:
             turn.on_started("Antigravity ACP")
+        feedback = turn.run.feedback.strip()
+        name = feedback.partition(" ")[0].removeprefix("/")
+        is_command = feedback.startswith("/") and any(
+            command["name"] == name
+            for command in turn.run.input_context.get("provider_commands", [])
+        )
+        prompt = feedback if is_command else session_prompt(turn, resumed)
         finished = live.rpc(
             channel,
             "session/prompt",
             {
                 "sessionId": session.provider_ref,
-                "prompt": [{"type": "text", "text": session_prompt(turn, resumed)}, *turn.images],
+                "prompt": [{"type": "text", "text": prompt}, *turn.images],
             },
             handle,
         )
@@ -138,7 +177,19 @@ def execute_acp(turn, pool):
             raise RunnerFailure(
                 f"Antigravity stopped with status {finished.get('stopReason', 'unknown')}."
             )
-        report = live.text_result(live.text)
+        if is_command:
+            # An out-of-band command may produce prose. It never approves a workflow stage.
+            report = {
+                "outcome": "blocked",
+                "summary": f"Command /{name} completed",
+                "details": live.text[:60000] or "Send a message to continue the workflow stage.",
+                "tests": [],
+            }
+            if profiled(turn.workflow):
+                report.update(workflow_steps=[], artifacts={"decision": None})
+            report = live.result(report)
+        else:
+            report = live.text_result(live.text)
         pool.keep(session, channel)
         channel = None
         return report

@@ -69,7 +69,7 @@ test('defaults to Frontier and Codex and edits only the chosen Backlog task', as
   ).toHaveValue('codex')
   await expect(
     composer.getByLabel('Frontier agent').locator('option'),
-  ).toHaveText(['Codex', 'Claude Code'])
+  ).toHaveText(['Codex', 'Claude Code', 'Antigravity', 'OpenCode'])
   await composer.getByRole('button', { name: 'Cancel', exact: true }).click()
   const title = `Editable routing ${Date.now()}`
   const card = await backlog(page, title, 'frontier')
@@ -456,8 +456,9 @@ test('requires one routing choice before continuing an existing started task', a
     exact: true,
   })
   await expect(review).toContainText('Choose routing before continuing')
-  await review.getByLabel('Approach', { exact: true }).focus()
-  await review.getByLabel('Approach', { exact: true }).press('End')
+  await review
+    .getByLabel('Approach', { exact: true })
+    .selectOption('local_only')
   await expect(review.getByLabel('Approach', { exact: true })).toHaveValue(
     'local_only',
   )

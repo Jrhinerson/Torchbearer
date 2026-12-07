@@ -64,10 +64,12 @@ def session_enabled(agent):
         return True
     if agent == "claude" and not claude_sdk_configured():
         return False
-    return (
-        agent in {"codex", "pi", "claude"}
-        and os.environ.get(f"TORCHBEARER_{agent.upper()}_TRANSPORT") == "session"
-    )
+    if agent not in {"codex", "pi", "claude"}:
+        return False
+    explicit = os.environ.get(f"TORCHBEARER_{agent.upper()}_TRANSPORT")
+    if explicit:
+        return explicit == "session"
+    return not os.environ.get(f"TORCHBEARER_{agent.upper()}_COMMAND")
 
 
 def steering_enabled(agent):
@@ -91,9 +93,18 @@ def claude_sdk_configured():
 
 def execute_turn(turn, pool, legacy):
     agent = turn.run.agent
-    if not images_enabled(agent) and turn.run.attachments.exclude(mime="").exists():
+    selected = turn.run.execution_settings.get("transport")
+    available = session_enabled(agent)
+    if selected == "session" and not available:
+        raise RunnerFailure(
+            "The queued session transport is unavailable. Check its configuration before retrying.",
+            "blocked",
+        )
+    session = selected != "legacy" and available
+    has_images = turn.run.attachments.exclude(mime="").exists()
+    if has_images and not (session and images_enabled(agent)):
         raise RunnerFailure("This agent transport cannot receive image attachments.", "blocked")
-    if agent == "codex" and session_enabled(agent):
+    if agent == "codex" and session:
         from .codex_session import execute_codex
 
         return execute_codex(turn, pool)
@@ -105,11 +116,11 @@ def execute_turn(turn, pool, legacy):
         from .opencode_session import execute_opencode
 
         return execute_opencode(turn, pool)
-    if agent == "pi" and session_enabled(agent):
+    if agent == "pi" and session:
         from .pi_session import execute_pi
 
         return execute_pi(turn, pool)
-    if agent == "claude" and session_enabled(agent):
+    if agent == "claude" and session:
         from .claude_session import execute_claude
 
         return execute_claude(turn, pool)

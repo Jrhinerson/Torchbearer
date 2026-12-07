@@ -6,6 +6,7 @@ import pytest
 from . import acp_session, claude_session, opencode_session, pi_session
 from .models import Task
 from .worker import Worker
+from .workflow import act
 
 REPORT = {
     "outcome": "complete",
@@ -79,8 +80,27 @@ class AcpPeer:
                     "params": {
                         "sessionId": "acp-session",
                         "update": {
+                            "sessionUpdate": "available_commands_update",
+                            "availableCommands": [
+                                {"name": "context", "description": "Inspect the active context"}
+                            ],
+                        },
+                    },
+                }
+            )
+            text = (
+                "Workspace context is current."
+                if params["prompt"][0]["text"] == "/context"
+                else json.dumps(REPORT)
+            )
+            self.enqueue(
+                {
+                    "method": "session/update",
+                    "params": {
+                        "sessionId": "acp-session",
+                        "update": {
                             "sessionUpdate": "agent_message_chunk",
-                            "content": {"type": "text", "text": json.dumps(REPORT)},
+                            "content": {"type": "text", "text": text},
                         },
                     },
                 }
@@ -214,8 +234,19 @@ def test_native_session_reports_remain_reviewable(
     else:
         monkeypatch.setattr(opencode_session, "OpenCodeServer", OpenCodePeer)
         monkeypatch.setattr(opencode_session, "preflight", lambda _: (["opencode"], version))
-    task = Task.objects.create(title="Plan a feature", repository=repository, frontier_agent=agent)
-    task.runs.create(sequence=1, stage="plan", agent=agent)
+    task = Task.objects.create(
+        title="Plan a feature", repository=repository, frontier_agent=agent, status="plan"
+    )
+    task.runs.create(
+        sequence=1,
+        stage="plan",
+        agent=agent,
+        execution_settings={
+            "agent": agent,
+            "transport": "session",
+            "effective_sandbox": "read-only",
+        },
+    )
     worker = Worker()
     try:
         assert worker.run_once()
@@ -224,5 +255,20 @@ def test_native_session_reports_remain_reviewable(
         assert run.result == REPORT
         assert run.review_fingerprint
         assert run.session.provider_ref
+        if agent == "antigravity":
+            task.refresh_from_db()
+            assert run.input_context["provider_commands"][0]["name"] == "context"
+            monkeypatch.setenv("TORCHBEARER_ANTIGRAVITY_COMMAND", '["agy"]')
+            act(
+                task.pk,
+                action="plan_message",
+                revision=task.revision,
+                run_id=run.pk,
+                feedback="/context",
+            )
+            assert worker.run_once()
+            command = task.runs.first()
+            assert command.state == "blocked" and not command.review_fingerprint
+            assert command.result["details"] == "Workspace context is current."
     finally:
         worker.sessions.close()

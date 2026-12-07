@@ -26,7 +26,7 @@ repository = Repository.objects.create(
     name='Recovery fixture', path=os.environ['TEST_REPOSITORY_PATH']
 )
 ids = []
-for title in ['Interrupted task', 'Queued task']:
+for title in ['Interrupted task one', 'Interrupted task two', 'Queued task']:
     task = Task.objects.create(title=title, repository=repository)
     act(task.id, action='start', revision=0)
     ids.append(str(task.id))
@@ -40,6 +40,7 @@ def test_hard_worker_exit_kills_children_and_preserves_the_queue(repository, tmp
         **os.environ,
         "DJANGO_SETTINGS_MODULE": "config.settings",
         "TORCHBEARER_DATA_DIR": str(data),
+        "TORCHBEARER_CONCURRENT_TASKS": "2",
         "TORCHBEARER_CODEX_COMMAND": json.dumps([sys.executable, str(FAKE), "codex", "hang"]),
         "TEST_REPOSITORY_PATH": repository.path,
     }
@@ -47,23 +48,25 @@ def test_hard_worker_exit_kills_children_and_preserves_the_queue(repository, tmp
         [sys.executable, "-c", SEED], cwd=ROOT, env=env, capture_output=True, text=True, timeout=20
     )
     assert seeded.returncode == 0, seeded.stderr
-    first, second = json.loads(seeded.stdout)
+    first, second, queued = json.loads(seeded.stdout)
     command = [sys.executable, "backend/manage.py", "runagentworker"]
     with (tmp_path / "worker.log").open("w", encoding="utf-8") as log:
         worker = subprocess.Popen(command, cwd=ROOT, env=env, stdout=log, stderr=log)
         try:
-            heartbeat = data / "workspaces" / first / "heartbeat.txt"
+            heartbeats = [data / "workspaces" / task / "heartbeat.txt" for task in [first, second]]
             deadline = time.monotonic() + 20
-            while not heartbeat.exists():
+            while not all(heartbeat.exists() for heartbeat in heartbeats):
                 assert worker.poll() is None, "The worker exited before launching its agent."
                 assert time.monotonic() < deadline, "The fake agent did not start."
                 time.sleep(0.05)
             worker.kill()  # Intentionally kill only the worker, not its descendants.
             worker.wait(timeout=10)
             time.sleep(0.3)
-            stopped = heartbeat.read_text()
+            stopped = [heartbeat.read_text() for heartbeat in heartbeats]
             time.sleep(0.3)
-            assert heartbeat.read_text() == stopped, "An agent descendant outlived its worker."
+            assert [heartbeat.read_text() for heartbeat in heartbeats] == stopped, (
+                "An agent descendant outlived its worker."
+            )
         finally:
             if worker.poll() is None:
                 worker.kill()
@@ -75,4 +78,8 @@ def test_hard_worker_exit_kills_children_and_preserves_the_queue(repository, tmp
     assert resumed.returncode == 0, resumed.stderr
     with sqlite3.connect(data / "torchbearer.sqlite3") as connection:
         states = dict(connection.execute("SELECT task_id, state FROM tasks_agentrun"))
-    assert states == {first.replace("-", ""): "interrupted", second.replace("-", ""): "succeeded"}
+    assert states == {
+        first.replace("-", ""): "interrupted",
+        second.replace("-", ""): "interrupted",
+        queued.replace("-", ""): "succeeded",
+    }

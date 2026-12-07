@@ -1225,6 +1225,18 @@ main {
   height: var(--control-size);
   border-radius: 50%;
 }
+.planning-turn-actions {
+  display: flex;
+  grid-column: 3;
+  grid-row: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2);
+}
+.planning-turn-actions .planning-send {
+  flex: none;
+}
 .planning-send svg {
   width: 1.25rem;
   height: 1.25rem;
@@ -1257,7 +1269,7 @@ main {
   .planning-composer-context {
     grid-column: 1 / -1;
   }
-  .planning-send {
+  .planning-turn-actions {
     grid-column: 2;
     grid-row: 2;
   }

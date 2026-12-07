@@ -8,7 +8,6 @@ class Migration(migrations.Migration):
     dependencies = [
         ('projects', '0005_session_agents'),
         ('tasks', '0020_conversation_requests'),
-        ('workflows', '0022_seed_workflow_skills'),
     ]
 
     operations = [

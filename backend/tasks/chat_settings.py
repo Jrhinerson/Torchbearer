@@ -64,6 +64,7 @@ def settings_snapshot(task, stage, agent):
     return {
         **value,
         "agent": agent,
+        "transport": "session" if session_enabled(agent) else "legacy",
         "effective_sandbox": ("workspace-write" if policy.can_write else "read-only")
         if sandbox == "default"
         else sandbox,

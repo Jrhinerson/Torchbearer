@@ -54,7 +54,10 @@ def submit_input(task, *, id, run, kind, text, attachments=()):
     if not latest or latest.pk != run or latest.state not in ACTIVE_STATES:
         raise Conflict("The turn has changed. Refresh the conversation before sending.")
     if kind == "steer" and (
-        attachments or latest.state != AgentRun.State.RUNNING or not steering_enabled(latest.agent)
+        attachments
+        or latest.state != AgentRun.State.RUNNING
+        or not latest.session_id
+        or not steering_enabled(latest.agent)
     ):
         raise Conflict("This turn supports queued follow-ups.")
     if ConversationInput.objects.filter(task=task, state__in=["pending", "sending"]).count() >= 12:

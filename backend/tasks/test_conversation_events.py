@@ -15,7 +15,7 @@ def test_stream_replays_live_reply_for_requested_task(client):
         task=task, sequence=1, stage="plan", agent="codex", state="running"
     )
     publish_text(run, "Checking the project.")
-    response = client.get(f"/api/v1/tasks/{task.pk}/events/")
+    response = client.get(f"/api/v1/tasks/{task.pk}/events/", HTTP_ACCEPT="text/event-stream")
     with_response = iter(response.streaming_content)
     try:
         assert response["Content-Type"] == "text/event-stream"

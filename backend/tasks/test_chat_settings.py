@@ -44,6 +44,7 @@ def test_settings_survive_reload_and_run_snapshots_are_independent(chat_task):
     assert run.agent == "claude"
     assert run.execution_settings["model"] == "test-model"
     assert run.execution_settings["effective_sandbox"] == "read-only"
+    assert run.execution_settings["transport"] == "legacy"
     assert Worker().run_once()
     run.refresh_from_db()
     assert run.state == "succeeded", run.error

@@ -5,6 +5,7 @@ from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.utils.http import parse_etags
+from django.views import View
 from django.views.decorators.csrf import csrf_protect
 from rest_framework import generics
 from rest_framework import serializers as fields
@@ -75,7 +76,9 @@ class TaskFlowView(LocalView):
         )
 
 
-class ConversationEventsView(LocalView):
+class ConversationEventsView(View):
+    """Serve the browser's EventSource media type directly through Django."""
+
     def get(self, request, pk):
         from .conversation_events import stream
 
