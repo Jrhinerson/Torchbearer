@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../lib/api'
 import { navigateTo } from '../../lib/navigation'
+import { autoConnectGitHub, getGitHubConnection } from '../settings/api'
 import { writeJson } from './api'
 import GitHubProjectIssuePicker from './GitHubProjectIssuePicker'
 import GitHubIssueRow from './GitHubIssueRow'
@@ -27,6 +28,22 @@ type Row =
   | { kind: 'issue'; issue: GitHubIssue }
 
 type Page<T> = { items: T[]; has_next: boolean }
+
+async function ensureGitHubConnection(signal: AbortSignal) {
+  let connection = await getGitHubConnection(signal)
+  if (connection.available && !connection.account) {
+    connection = await autoConnectGitHub(signal)
+  }
+  if (!connection.available) {
+    throw new ApiError(connection.unavailable_reason, 503)
+  }
+  if (!connection.account || connection.account.reauthorization_required) {
+    throw new ApiError(
+      'Connect or reconnect GitHub in Settings to continue.',
+      409,
+    )
+  }
+}
 
 async function browse(
   step: Step,
@@ -73,6 +90,7 @@ export default function GitHubIssuePicker({
   onSelect: (issue: GitHubIssue) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const [connectionReady, setConnectionReady] = useState(false)
   const [mode, setMode] = useState<'repositories' | 'projects'>('repositories')
   const [step, setStep] = useState<Step>({ kind: 'repositories' })
   const [page, setPage] = useState(1)
@@ -88,20 +106,25 @@ export default function GitHubIssuePicker({
   useEffect(() => {
     if (mode !== 'repositories') return
     const controller = new AbortController()
-    browse(step, page, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) setResult(data)
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted)
-          setError(
-            cause instanceof ApiError
-              ? cause
-              : new ApiError('Could not load GitHub.'),
-          )
-      })
+    async function load() {
+      if (!connectionReady) {
+        await ensureGitHubConnection(controller.signal)
+        if (!controller.signal.aborted) setConnectionReady(true)
+        return
+      }
+      const data = await browse(step, page, controller.signal)
+      if (!controller.signal.aborted) setResult(data)
+    }
+    load().catch((cause: unknown) => {
+      if (!controller.signal.aborted)
+        setError(
+          cause instanceof ApiError
+            ? cause
+            : new ApiError('Could not load GitHub.'),
+        )
+    })
     return () => controller.abort()
-  }, [mode, step, page, retry])
+  }, [connectionReady, mode, step, page, retry])
 
   function changePage(nextPage: number, nextStep = step) {
     setResult(null)
@@ -159,6 +182,7 @@ export default function GitHubIssuePicker({
             type="button"
             className="button button-secondary github-browse-mode"
             aria-pressed={mode === source}
+            disabled={!connectionReady}
             onClick={() => {
               if (source === mode) return
               setMode(source)

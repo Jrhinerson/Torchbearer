@@ -78,11 +78,11 @@ Torchbearer generates a colored monogram from each project's name. Open **Projec
 ## GitHub connection
 
 Install GitHub CLI 2.81.0 or newer on the machine running Torchbearer and run
-`gh auth login --hostname github.com`. In **Settings / Connections / GitHub**,
-Torchbearer automatically connects to the active saved account. **Change account**
-lets you select another saved account. GitHub CLI manages
-OAuth consent and credentials. **Change account** verifies the selected account before
-saving it. **Disconnect** removes the Torchbearer link.
+`gh auth login --hostname github.com`. The task board's **GitHub** button and
+**Settings / Connections / GitHub** automatically link the active CLI account
+when there is no saved link. **Change account** verifies and saves another CLI
+account. GitHub CLI manages OAuth consent and credentials. **Disconnect** removes
+the Torchbearer link. Opening GitHub from the task board can link the CLI account again.
 
 On **Operations**, choose **Pull from GitHub**. Browse **Repositories** directly or
 choose **GitHub Projects**, select an owner and board, and browse issues across its

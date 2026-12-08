@@ -1,6 +1,21 @@
 import { expect, test } from '@playwright/test'
 
+const connected = {
+  available: true,
+  unavailable_reason: '',
+  account: {
+    id: 1,
+    login: 'octo',
+    name: 'Octo',
+    connected_at: '2026-01-01T00:00:00Z',
+    reauthorization_required: false,
+  },
+}
+
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/connections/github/', (route) =>
+    route.fulfill({ json: connected }),
+  )
   await page.route('https://avatars.githubusercontent.com/**', (route) =>
     route.fulfill({
       contentType: 'image/png',
@@ -10,6 +25,45 @@ test.beforeEach(async ({ page }) => {
       ),
     }),
   )
+})
+
+test('links the CLI account before the first import and reuses it when reopened', async ({
+  page,
+}) => {
+  let linkRequests = 0
+  await page.route('**/api/v1/connections/github/', (route) =>
+    route.fulfill({
+      json: linkRequests ? connected : { ...connected, account: null },
+    }),
+  )
+  await page.route(
+    '**/api/v1/connections/github/auto-connect/',
+    async (route) => {
+      expect(route.request().headers()['x-csrftoken']).toBeTruthy()
+      linkRequests++
+      await route.fulfill({ json: connected })
+    },
+  )
+  await page.route('**/api/v1/connections/github/browse/', (route) =>
+    route.fulfill(
+      linkRequests
+        ? { json: { items: [{ name: 'octo/project' }], has_next: false } }
+        : { status: 409, json: { detail: 'Connect GitHub to continue.' } },
+    ),
+  )
+
+  await page.goto('/')
+  const pull = page.getByRole('button', { name: 'GitHub', exact: true })
+  const picker = page.getByRole('dialog', { name: 'Pull from GitHub' })
+  const repository = picker.getByRole('button', { name: 'octo/project' })
+  await pull.click()
+  await expect(repository).toBeVisible()
+  await picker
+    .getByRole('button', { name: 'Close GitHub issue picker' })
+    .click()
+  await pull.click()
+  await expect(repository).toBeVisible()
+  expect(linkRequests).toBe(1)
 })
 
 test('imports a GitHub issue into an editable task and keeps its card link', async ({
@@ -133,6 +187,7 @@ test('filters a GitHub Projects board across repositories and imports the correc
 }) => {
   await page.route('**/api/v1/connections/github/**', async (route) => {
     const request = route.request()
+    if (request.method() === 'GET') return route.fallback()
     expect(request.headers()['x-csrftoken']).toBeTruthy()
     const path = new URL(request.url()).pathname
     const filters = request.postDataJSON()
@@ -230,6 +285,7 @@ test('keeps repository browsing usable if GitHub Projects needs more access', as
   page,
 }) => {
   await page.route('**/api/v1/connections/github/**', async (route) => {
+    if (route.request().method() === 'GET') return route.fallback()
     const path = new URL(route.request().url()).pathname
     if (path.endsWith('/project-owners/')) {
       await route.fulfill({ json: { owners: ['octo'] } })
