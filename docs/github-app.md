@@ -1,9 +1,9 @@
 # GitHub CLI setup and migration
 
 Install GitHub CLI 2.81.0 or newer on the machine running Torchbearer's backend.
-Sign in with `gh auth login --hostname github.com`. Open Settings / Connections /
-GitHub. Torchbearer automatically connects to the active saved CLI account.
-Choose Change account to use another saved account. A remote
+Sign in with `gh auth login --hostname github.com`. Open **GitHub** on the task
+board or **Settings / Connections / GitHub** to link the active saved CLI account.
+Choose **Change account** in Settings to use another saved account. A remote
 Torchbearer backend uses the CLI login on that remote machine.
 
 Torchbearer uses GitHub CLI's OAuth authorization and resolves the selected login
