@@ -309,8 +309,10 @@ class WorkspaceView(LocalView):
                     headers={"Cache-Control": "no-store"},
                 )
             if request.query_params.get("fingerprint") == "1":
+                reuse = request.query_params.get("reuse") == "1"
                 return Response(
-                    {"fingerprint": fingerprint(task)}, headers={"Cache-Control": "no-store"}
+                    {"fingerprint": fingerprint(task, reuse=reuse)},
+                    headers={"Cache-Control": "no-store"},
                 )
             return Response(changes(task), headers={"Cache-Control": "no-store"})
         except (OSError, ValueError) as error:

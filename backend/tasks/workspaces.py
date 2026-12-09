@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import stat
 from pathlib import Path
 
 from django.conf import settings
@@ -10,6 +11,7 @@ from rest_framework.exceptions import ValidationError
 
 from .git import branch_commit, current_branch, git, git_bytes, repository_path
 from .models import Repository, Task
+from .workspace_watch import workspace_watch
 
 
 def repository_for_project(project, *, register=True):
@@ -132,16 +134,19 @@ def _files(path):
     return sorted(set(record for record in records.split(b"\0") if record))
 
 
-def fingerprint(task):
-    path = checked_workspace(task)
-    digest = hashlib.sha256()
-    digest.update(git_bytes(path, "rev-parse", "HEAD"))
-    digest.update(
-        git_bytes(
-            path, "diff", "--no-ext-diff", "--no-textconv", "--cached", "--binary", "HEAD", "--"
-        )
+def _fingerprint_input(path):
+    head = git_bytes(path, "rev-parse", "HEAD")
+    staged = git_bytes(
+        path, "diff", "--no-ext-diff", "--no-textconv", "--cached", "--binary", "HEAD", "--"
     )
-    for name in _files(path):
+    return head, staged, _files(path)
+
+
+def _hash_workspace(path, head, staged, names):
+    digest = hashlib.sha256()
+    digest.update(head)
+    digest.update(staged)
+    for name in names:
         digest.update(b"\0path\0" + name + b"\0")
         file = path / os.fsdecode(name)
         if file.is_symlink():
@@ -159,6 +164,55 @@ def fingerprint(task):
         else:
             digest.update(b"deleted\0")
     return digest.hexdigest()
+
+
+def _watchable_files(path, names):
+    # A hard link or a path through a junction can change through an alias outside our watch.
+    parents = set()
+    for name in names:
+        relative = Path(os.fsdecode(name))
+        parents.update(relative.parents)
+        try:
+            info = (path / relative).lstat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return False
+        if stat.S_ISREG(info.st_mode) and info.st_nlink != 1:
+            return False
+        if getattr(info, "st_reparse_tag", 0) and not stat.S_ISLNK(info.st_mode):
+            return False
+    return not any(
+        (path / parent).is_symlink() or (path / parent).is_junction() for parent in parents
+    )
+
+
+def fingerprint(task, *, reuse=False):
+    path = checked_workspace(task)
+    if not reuse or os.name != "nt":
+        return _hash_workspace(path, *_fingerprint_input(path))
+
+    watch = workspace_watch(path)
+    with watch.lock:
+        root = path.stat()
+        head, staged, names = _fingerprint_input(path)
+        key = (
+            root.st_dev,
+            root.st_ino,
+            head,
+            hashlib.sha256(staged).digest(),
+            hashlib.sha256(b"\0".join(names)).digest(),
+        )
+        if cached := watch.get(key):
+            return cached
+        watch.reset()
+        value = _hash_workspace(path, head, staged, names)
+        if watch.handle is not None and _watchable_files(path, names):
+            # Starting a fresh watch after the initial Git reads can straddle a change.
+            # Cache only a result from the same checkout state observed under the watch.
+            if _fingerprint_input(path) == (head, staged, names):
+                watch.verified(key, value)
+        return value
 
 
 def changes(task):

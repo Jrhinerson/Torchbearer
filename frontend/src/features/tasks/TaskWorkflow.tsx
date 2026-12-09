@@ -464,11 +464,13 @@ export function TaskWorkspacePage({
           controller.signal,
         )
         if (controller.signal.aborted) return
-        setWorkspaceResult({
-          revision: checkedRevision,
-          fingerprint,
-          error: '',
-        })
+        setWorkspaceResult((current) =>
+          current?.revision === checkedRevision &&
+          current.fingerprint === fingerprint &&
+          !current.error
+            ? current
+            : { revision: checkedRevision, fingerprint, error: '' },
+        )
       } catch (cause) {
         if (!controller.signal.aborted) {
           setWorkspaceResult({

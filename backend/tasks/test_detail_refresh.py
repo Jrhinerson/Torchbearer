@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from rest_framework.test import APIClient
 
@@ -105,3 +107,37 @@ def test_fingerprint_only_check_detects_external_edits_without_loading_diff(
     (workspace / "README.md").write_text("An external edit\n", encoding="utf-8")
     after = client.get(path).json()
     assert after["fingerprint"] != before["fingerprint"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows checkout notification cache")
+def test_workspace_cache_detects_same_size_edit_with_restored_timestamp(
+    repository, settings, tmp_path, monkeypatch
+):
+    from . import workspaces
+    from .workspace_watch import workspace_watch
+
+    settings.DATA_DIR = tmp_path / "data"
+    task = Task.objects.create(title="Watch edits", repository=repository)
+    workspace = ensure_workspace(task)
+    file = workspace / "README.md"
+    original = file.read_bytes()
+    times = file.stat()
+    exact_hash = workspaces._hash_workspace
+    misses = []
+
+    def tracked_hash(*args):
+        misses.append(1)
+        return exact_hash(*args)
+
+    monkeypatch.setattr(workspaces, "_hash_workspace", tracked_hash)
+    try:
+        before = workspaces.fingerprint(task, reuse=True)
+        assert workspaces.fingerprint(task, reuse=True) == before
+        assert len(misses) == 1
+        file.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+        os.utime(file, ns=(times.st_atime_ns, times.st_mtime_ns))
+        after = workspaces.fingerprint(task, reuse=True)
+        assert after == workspaces.fingerprint(task)
+        assert after != before
+    finally:
+        workspace_watch.cache_clear()

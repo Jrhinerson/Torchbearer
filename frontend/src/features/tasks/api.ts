@@ -350,10 +350,13 @@ export const getHistoricalRun = (
     { signal },
   )
 export const getWorkspaceFingerprint = (id: string, signal: AbortSignal) =>
-  requestJson<{ fingerprint: string }>(`tasks/${id}/workspace/?fingerprint=1`, {
-    signal,
-    cache: 'no-store',
-  })
+  requestJson<{ fingerprint: string }>(
+    `tasks/${id}/workspace/?fingerprint=1&reuse=1`,
+    {
+      signal,
+      cache: 'no-store',
+    },
+  )
 
 export function listTasks(signal?: AbortSignal) {
   return requestJson<Task[]>('tasks/', { signal })
