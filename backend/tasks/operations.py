@@ -32,6 +32,7 @@ STAGE_LABELS = {
 GROUPS = ("backlog", "active", "needs_you", "done")
 PAGE_SIZE = 24
 BOARD_CURSOR = "torchbearer.operations.cards.v1"
+HISTORY_PAGE_SIZE = 24
 CARD_FIELDS = (
     "id",
     "title",
@@ -480,15 +481,34 @@ def current_flow_step(task, run, nodes):
     return {"stage": stage, "node_id": stage_nodes[0]["id"] if len(stage_nodes) == 1 else None}
 
 
-def flow(task):
+def flow(task, *, recent=False):
     snapshot = workflow_snapshot(task)
-    runs = list(task.runs.all())
+    if recent:
+        runs = list(
+            task.runs.only(
+                "id",
+                "stage",
+                "sequence",
+                "agent",
+                "state",
+                "cancel_requested",
+                "usage",
+                "started_at",
+                "finished_at",
+            )
+        )
+        visible = list(task.runs.all()[:HISTORY_PAGE_SIZE])
+        visible_by_id = {run.id: run for run in visible}
+    else:
+        runs = visible = list(task.runs.all())
+        visible_by_id = {}
     decisions = list(task.decisions.all())
     nodes, edges = [], []
     cutoff = 0
     for stage in Stage.values:
         run = next((run for run in runs if run.stage == stage and run.sequence > cutoff), None)
         if run:
+            run = visible_by_id.get(run.id, run)
             cutoff = run.sequence
         accepted = bool(
             run
@@ -621,7 +641,12 @@ def flow(task):
         "current_step": current_flow_step(task, runs[0] if runs else None, nodes),
         "nodes": nodes,
         "edges": edges,
-        "runs": RunSerializer(runs, many=True).data,
+        "runs": RunSerializer(visible, many=True).data,
+        **(
+            {"older_before": visible[-1].sequence if len(runs) > len(visible) else None}
+            if recent
+            else {}
+        ),
         "usage_summary": summarize_usage(runs),
         "decisions": DecisionSerializer(decisions, many=True).data,
         "operations": operation_state,

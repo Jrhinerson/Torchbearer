@@ -1,4 +1,12 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  Fragment,
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import {
   agentLabel,
   addConversationAttachment,
@@ -44,6 +52,7 @@ import {
 } from './workflowLabels'
 
 const conversationDrafts = new Map<string, string>()
+const noSteers: ConversationInput[] = []
 
 type MessageAction = 'plan_message' | 'revise' | 'send_back' | SupportStage
 const messageLimit = 4000
@@ -51,6 +60,9 @@ const messageLimit = 4000
 export function WorkflowConversation({
   task,
   history,
+  archiveBusy,
+  archiveError,
+  onLoadOlder,
   conversationRevision = 0,
   run,
   routing,
@@ -78,6 +90,9 @@ export function WorkflowConversation({
   onRemoveBrowserAnnotation: (id: string) => void
   onClearBrowserAnnotations: () => void
   history: RunHistory
+  archiveBusy: boolean
+  archiveError: string
+  onLoadOlder: () => Promise<boolean>
   conversationRevision?: number
   run: Run | undefined
   routing: Routing | null
@@ -184,13 +199,32 @@ export function WorkflowConversation({
   )
   const submitting = useRef(false)
   const thread = useRef<HTMLOListElement>(null)
+  const archiveAnchor = useRef<{
+    height: number
+    top: number
+    sequence: number
+  } | null>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (focusRequest) composer.current?.focus()
   }, [focusRequest])
   const followReplies = useRef(true)
   const [following, setFollowing] = useState(true)
-  const attempts = [...history.runs].sort((a, b) => a.sequence - b.sequence)
+  const attempts = useMemo(
+    () => [...history.runs].sort((a, b) => a.sequence - b.sequence),
+    [history.runs],
+  )
+  const steersByRun = useMemo(() => {
+    const byRun = new Map<string, ConversationInput[]>()
+    for (const item of inputs) {
+      if (item.kind !== 'steer' || item.state !== 'sent') continue
+      const messages = byRun.get(item.run)
+      if (messages) messages.push(item)
+      else byRun.set(item.run, [item])
+    }
+    return byRun
+  }, [inputs])
+  const oldestSequence = attempts[0]?.sequence
   const liveRun = active
     ? attempts.find((attempt) => attempt.id === task.latest_run?.id)
     : undefined
@@ -272,6 +306,12 @@ export function WorkflowConversation({
   useLayoutEffect(() => {
     const element = thread.current
     if (!element) return
+    const anchor = archiveAnchor.current
+    if (anchor && oldestSequence < anchor.sequence) {
+      followReplies.current = false
+      element.scrollTop = anchor.top + element.scrollHeight - anchor.height
+      archiveAnchor.current = null
+    }
     // Follow new content and layout changes only while the reader is at the end.
     // Observing rows also covers expanded diagnostics and Markdown reflow.
     const observer = new ResizeObserver(() => {
@@ -285,7 +325,7 @@ export function WorkflowConversation({
     for (const row of element.children) observer.observe(row)
     if (followReplies.current) element.scrollTop = element.scrollHeight
     return () => observer.disconnect()
-  }, [history.runs, active])
+  }, [history.runs, active, oldestSequence])
 
   useLayoutEffect(() => {
     const element = composer.current
@@ -456,6 +496,36 @@ export function WorkflowConversation({
             </div>
             <MessageActions text={openingMessage} timestamp={task.created_at} />
           </li>
+          {history.older_before && (
+            <li className="planning-message">
+              <button
+                type="button"
+                className="button button-link"
+                disabled={archiveBusy}
+                onClick={() => {
+                  const element = thread.current
+                  if (element)
+                    archiveAnchor.current = {
+                      height: element.scrollHeight,
+                      top: element.scrollTop,
+                      sequence: oldestSequence,
+                    }
+                  void onLoadOlder().then((loaded) => {
+                    if (!loaded) archiveAnchor.current = null
+                  })
+                }}
+              >
+                {archiveBusy
+                  ? 'Loading older attempts…'
+                  : 'Load older attempts'}
+              </button>
+              {archiveError && (
+                <p role="alert" className="feedback feedback-error">
+                  {archiveError}
+                </p>
+              )}
+            </li>
+          )}
           {attempts.map((attempt, index) => (
             <Fragment key={attempt.id}>
               {index > 0 && attempts[index - 1].stage !== attempt.stage && (
@@ -467,12 +537,7 @@ export function WorkflowConversation({
                 run={attempt}
                 routing={routing}
                 current={attempt.id === task.latest_run?.id}
-                steers={inputs.filter(
-                  (item) =>
-                    item.run === attempt.id &&
-                    item.kind === 'steer' &&
-                    item.state === 'sent',
-                )}
+                steers={steersByRun.get(attempt.id) ?? noSteers}
                 live={
                   attempt.id === liveRun?.id &&
                   !task.latest_run?.cancel_requested
@@ -908,7 +973,7 @@ export function WorkflowConversation({
   )
 }
 
-function ConversationTurn({
+const ConversationTurn = memo(function ConversationTurn({
   run,
   routing,
   current,
@@ -1063,7 +1128,7 @@ function ConversationTurn({
       )}
     </>
   )
-}
+})
 
 function RunUsageDetails({ run }: { run: Run }) {
   const usage = run.usage

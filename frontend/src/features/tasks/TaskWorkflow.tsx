@@ -5,6 +5,8 @@ import { navigateTo } from '../../lib/navigation'
 import {
   agentLabel,
   cancelRun,
+  getHistoricalRun,
+  getOlderRuns,
   getRouting,
   getTask,
   getTaskFlowUpdate,
@@ -14,6 +16,7 @@ import {
 } from './api'
 import type {
   Repository,
+  Run,
   Routing,
   TaskFlowData,
   RunState,
@@ -235,6 +238,10 @@ export function TaskWorkspacePage({
   selectedRunId: string | null
 }) {
   const [history, setHistory] = useState<TaskFlowData | null>(null)
+  const archiveLoaded = useRef(false)
+  const archiveRequest = useRef<AbortController | null>(null)
+  const [archiveBusy, setArchiveBusy] = useState(false)
+  const [archiveError, setArchiveError] = useState('')
   const [taskUpdate, setTaskUpdate] = useState<Task | null>(null)
   const [routing, setRouting] = useState<Routing | null>(null)
   const flowEtag = useRef<string | undefined>(undefined)
@@ -277,6 +284,11 @@ export function TaskWorkspacePage({
     BrowserAnnotation[]
   >([])
   const [inspectedRunId, setInspectedRunId] = useState(selectedRunId)
+  const [inspectedRun, setInspectedRun] = useState<Run>()
+  const [inspectError, setInspectError] = useState('')
+  const selectedAttempt = history?.runs.find(
+    (attempt) => attempt.id === inspectedRunId,
+  )
   const acting = useRef(false)
   const task =
     taskUpdate && taskUpdate.revision > (history?.revision ?? -1)
@@ -291,6 +303,72 @@ export function TaskWorkspacePage({
       : null
   const workspaceFingerprint = currentWorkspace?.fingerprint
   const workspaceError = currentWorkspace?.error ?? ''
+
+  useEffect(() => () => archiveRequest.current?.abort(), [taskId])
+
+  useEffect(() => {
+    setInspectError('')
+    if (!inspectedRunId || selectedAttempt) return
+    const controller = new AbortController()
+    void getHistoricalRun(taskId, inspectedRunId, controller.signal).then(
+      (attempt) => {
+        if (!controller.signal.aborted) setInspectedRun(attempt)
+      },
+      (cause) => {
+        if (!controller.signal.aborted)
+          setInspectError(
+            cause instanceof Error
+              ? cause.message
+              : 'Could not load the attempt.',
+          )
+      },
+    )
+    return () => controller.abort()
+  }, [taskId, inspectedRunId, selectedAttempt])
+
+  async function loadOlderRuns() {
+    const before = history?.older_before
+    if (!before || archiveRequest.current) return false
+    const previouslyVisible = history.runs
+    const controller = new AbortController()
+    archiveRequest.current = controller
+    setArchiveBusy(true)
+    setArchiveError('')
+    try {
+      const page = await getOlderRuns(taskId, before, controller.signal)
+      if (controller.signal.aborted) return false
+      archiveLoaded.current = true
+      setHistory((current) => {
+        if (!current) return current
+        const byId = new Map(
+          [...page.runs, ...previouslyVisible, ...current.runs].map(
+            (attempt) => [attempt.id, attempt],
+          ),
+        )
+        return {
+          ...current,
+          runs: [...byId.values()].sort(
+            (left, right) => right.sequence - left.sequence,
+          ),
+          older_before: page.older_before,
+        }
+      })
+      return page.runs.length > 0
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        setArchiveError(
+          cause instanceof Error
+            ? cause.message
+            : 'Could not load older attempts.',
+        )
+      return false
+    } finally {
+      if (archiveRequest.current === controller) {
+        archiveRequest.current = null
+        if (!controller.signal.aborted) setArchiveBusy(false)
+      }
+    }
+  }
 
   useEffect(() => {
     const media = window.matchMedia('(min-width: 1101px)')
@@ -321,7 +399,30 @@ export function TaskWorkspacePage({
         )
         if (controller.signal.aborted) return
         flowEtag.current = update.etag ?? undefined
-        if (update.data) setHistory(update.data)
+        const fresh = update.data
+        if (fresh)
+          setHistory((current) => {
+            if (!current) return fresh
+            const previous = new Map(
+              current.runs.map((attempt) => [attempt.id, attempt]),
+            )
+            const runs = fresh.runs.map((attempt) => {
+              const prior = previous.get(attempt.id)
+              previous.delete(attempt.id)
+              return prior &&
+                attempt.id !== fresh.latest_run_id &&
+                prior.state === attempt.state &&
+                prior.finished_at === attempt.finished_at
+                ? prior
+                : attempt
+            })
+            if (!archiveLoaded.current) return { ...fresh, runs }
+            return {
+              ...fresh,
+              runs: [...runs, ...previous.values()],
+              older_before: current.older_before,
+            }
+          })
         setLoadError('')
       } catch (cause) {
         if (controller.signal.aborted) return
@@ -589,6 +690,9 @@ export function TaskWorkspacePage({
               onClearBrowserAnnotations={() => setBrowserAnnotations([])}
               task={task}
               history={liveHistory ?? history}
+              archiveBusy={archiveBusy}
+              archiveError={archiveError}
+              onLoadOlder={loadOlderRuns}
               conversationRevision={reload}
               run={run}
               routing={routing}
@@ -690,8 +794,12 @@ export function TaskWorkspacePage({
               history={history}
               onInspectRun={setInspectedRunId}
               run={
-                history.runs.find((attempt) => attempt.id === inspectedRunId) ??
-                run
+                inspectedRunId
+                  ? (selectedAttempt ??
+                    (inspectedRun?.id === inspectedRunId
+                      ? inspectedRun
+                      : undefined))
+                  : run
               }
               routing={routing}
               historical={Boolean(inspectedRunId && inspectedRunId !== run?.id)}
@@ -723,7 +831,7 @@ export function TaskWorkspacePage({
                   setFocusComposer((value) => value + 1)
                 } else void act(descriptor.action)
               }}
-              error={error}
+              error={inspectError || error}
               onConversation={() => {
                 setInspectorOpen(
                   window.matchMedia('(min-width: 1101px)').matches,

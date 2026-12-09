@@ -55,6 +55,38 @@ def test_unchanged_flow_skips_history_serialization_and_logs_invalidate_token(mo
     assert client.get(path, HTTP_IF_NONE_MATCH=activity_changed["ETag"]).status_code == 200
 
 
+def test_recent_flow_keeps_graph_usage_and_access_to_all_attempts():
+    task = Task.objects.create(title="Long conversation", status="integrate")
+    attempts = AgentRun.objects.bulk_create(
+        AgentRun(
+            task=task,
+            sequence=index,
+            stage="plan" if index == 1 else "integrate",
+            agent="codex",
+            state="succeeded",
+        )
+        for index in range(1, 31)
+    )
+    client = APIClient()
+    path = f"/api/v1/tasks/{task.id}/flow/"
+    full = client.get(path)
+    recent = client.get(path, HTTP_X_TORCHBEARER_HISTORY="recent", HTTP_IF_NONE_MATCH=full["ETag"])
+    assert recent.status_code == 200
+    payload = recent.json()
+    assert all(payload[key] == full.json()[key] for key in ("nodes", "actions", "usage_summary"))
+    assert len(payload["runs"]) == 24
+    cached = client.get(
+        path, HTTP_X_TORCHBEARER_HISTORY="recent", HTTP_IF_NONE_MATCH=recent["ETag"]
+    )
+    assert cached.status_code == 304
+
+    runs = f"/api/v1/tasks/{task.id}/runs/"
+    older = client.get(runs, {"before": payload["older_before"]}).json()
+    assert older["older_before"] is None
+    assert payload["runs"] + older["runs"] == full.json()["runs"]
+    assert client.get(runs, {"run": attempts[0].pk}).json() == older["runs"][-1]
+
+
 def test_fingerprint_only_check_detects_external_edits_without_loading_diff(
     repository, settings, tmp_path, monkeypatch
 ):

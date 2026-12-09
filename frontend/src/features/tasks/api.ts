@@ -149,6 +149,7 @@ export interface RunHistory {
   read_only?: boolean
   runs: Run[]
   decisions: Decision[]
+  older_before?: number | null
 }
 export interface DecisionArtifact {
   question: string
@@ -315,8 +316,31 @@ export const getTaskFlowUpdate = (
   requestJsonWithMetadata<TaskFlowData>(`tasks/${id}/flow/`, {
     signal,
     cache: 'no-store',
-    headers: etag ? { 'If-None-Match': etag } : undefined,
+    headers: {
+      'X-Torchbearer-History': 'recent',
+      ...(etag && { 'If-None-Match': etag }),
+    },
   })
+
+export const getOlderRuns = (
+  taskId: string,
+  before: number,
+  signal: AbortSignal,
+) =>
+  requestJson<Pick<RunHistory, 'runs' | 'older_before'>>(
+    `tasks/${taskId}/runs/?before=${before}`,
+    { signal },
+  )
+
+export const getHistoricalRun = (
+  taskId: string,
+  runId: string,
+  signal: AbortSignal,
+) =>
+  requestJson<Run>(
+    `tasks/${taskId}/runs/?${new URLSearchParams({ run: runId })}`,
+    { signal },
+  )
 export const getWorkspaceFingerprint = (id: string, signal: AbortSignal) =>
   requestJson<{ fingerprint: string }>(`tasks/${id}/workspace/?fingerprint=1`, {
     signal,

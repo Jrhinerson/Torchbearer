@@ -66,13 +66,16 @@ class TaskFlowView(LocalView):
         from .operations import flow, flow_etag
 
         task = get_object_or_404(Task.objects.select_related("project"), pk=pk)
+        recent = request.headers.get("X-Torchbearer-History") == "recent"
         etag = flow_etag(task)
+        if recent:
+            etag = '"recent-' + etag[1:]
         candidates = parse_etags(request.headers.get("If-None-Match", ""))
         unchanged = any(value == "*" or value.removeprefix("W/") == etag for value in candidates)
         return Response(
-            None if unchanged else flow(task),
+            None if unchanged else flow(task, recent=recent),
             status=304 if unchanged else 200,
-            headers={"ETag": etag, "Cache-Control": "no-store"},
+            headers={"ETag": etag, "Cache-Control": "no-store", "Vary": "X-Torchbearer-History"},
         )
 
 
@@ -244,7 +247,24 @@ class TaskActionView(LocalView):
 
 class TaskRunsView(LocalView):
     def get(self, request, pk):
+        from .operations import HISTORY_PAGE_SIZE
+
         task = get_object_or_404(Task, pk=pk)
+        if identifier := request.query_params.get("run"):
+            selected = fields.UUIDField().run_validation(identifier)
+            return Response(RunSerializer(get_object_or_404(task.runs.all(), pk=selected)).data)
+        if "before" in request.query_params:
+            before = fields.IntegerField(min_value=1, max_value=2**31 - 1).run_validation(
+                request.query_params["before"]
+            )
+            runs = list(task.runs.filter(sequence__lt=before)[: HISTORY_PAGE_SIZE + 1])
+            visible = runs[:HISTORY_PAGE_SIZE]
+            return Response(
+                {
+                    "runs": RunSerializer(visible, many=True).data,
+                    "older_before": visible[-1].sequence if len(runs) > len(visible) else None,
+                }
+            )
         return Response(
             {
                 "runs": RunSerializer(task.runs.all(), many=True).data,
