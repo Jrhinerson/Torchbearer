@@ -22,6 +22,7 @@ def journal_trigger(table, event, task_id="NULL", fields=()):
 
 class Migration(migrations.Migration):
     dependencies = [
+        ("projects", "0005_session_agents"),
         ("tasks", "0025_operations_board_order"),
     ]
 

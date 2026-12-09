@@ -4,20 +4,17 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
-    dependencies = [
-        ('projects', '0005_session_agents'),
-        ('tasks', '0024_preserve_queued_transport'),
-        ('workflows', '0022_seed_workflow_skills'),
-    ]
+    dependencies = [("tasks", "0024_preserve_queued_transport")]
 
     operations = [
         migrations.AddIndex(
-            model_name='task',
-            index=models.Index(fields=['-created_at', '-id'], name='task_board_order'),
+            model_name="task",
+            index=models.Index(fields=["-created_at", "-id"], name="task_board_order"),
         ),
         migrations.AddIndex(
-            model_name='task',
-            index=models.Index(fields=['project', '-created_at', '-id'], name='task_project_board_order'),
+            model_name="task",
+            index=models.Index(
+                fields=["project", "-created_at", "-id"], name="task_project_board_order"
+            ),
         ),
     ]

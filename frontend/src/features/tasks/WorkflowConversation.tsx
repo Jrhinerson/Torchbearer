@@ -78,6 +78,7 @@ export function WorkflowConversation({
   onRetrospective,
   onSettings,
   showApproval = true,
+  approvalInThread = false,
   focusRequest = 0,
   browserAnnotations,
   onRemoveBrowserAnnotation,
@@ -85,6 +86,7 @@ export function WorkflowConversation({
 }: {
   task: Task
   showApproval?: boolean
+  approvalInThread?: boolean
   focusRequest?: number
   browserAnnotations: BrowserAnnotation[]
   onRemoveBrowserAnnotation: (id: string) => void
@@ -465,6 +467,38 @@ export function WorkflowConversation({
     }
   }
 
+  const approval = showApproval &&
+    ready &&
+    !active &&
+    !readOnly &&
+    !retrospective && (
+      <div className="planning-approval">
+        <div>
+          <p className="planning-message-summary">
+            {finalReview
+              ? 'Ready for final approval'
+              : taskStageLabel(task, currentStage) + ' ready for review'}
+          </p>
+          <p className="workflow-hint">
+            {approvalHint ||
+              (refining
+                ? 'Review the settled decisions before starting Plan.'
+                : finalReview
+                  ? 'Review the delivered result before giving final approval.'
+                  : 'Approve this result when you are ready to move forward.')}
+          </p>
+        </div>
+        <button
+          className="button button-secondary"
+          type="button"
+          disabled={busy || !canApprove}
+          onClick={onApprove}
+        >
+          {taskApprovalLabel(task)}
+        </button>
+      </div>
+    )
+
   return (
     <section
       className="planning-conversation"
@@ -594,6 +628,9 @@ export function WorkflowConversation({
               </section>
             </li>
           )}
+          {approvalInThread && approval && (
+            <li className="planning-message">{approval}</li>
+          )}
         </ol>
         {!following && (
           <button
@@ -629,34 +666,7 @@ export function WorkflowConversation({
           </button>
         ) : (
           <>
-            {showApproval && ready && !active && !retrospective && (
-              <div className="planning-approval">
-                <div>
-                  <p className="planning-message-summary">
-                    {finalReview
-                      ? 'Ready for final approval'
-                      : taskStageLabel(task, currentStage) +
-                        ' ready for review'}
-                  </p>
-                  <p className="workflow-hint">
-                    {approvalHint ||
-                      (refining
-                        ? 'Review the settled decisions before starting Plan.'
-                        : finalReview
-                          ? 'Review the delivered result before giving final approval.'
-                          : 'Approve this result when you are ready to move forward.')}
-                  </p>
-                </div>
-                <button
-                  className="button button-secondary"
-                  type="button"
-                  disabled={busy || !canApprove}
-                  onClick={onApprove}
-                >
-                  {taskApprovalLabel(task)}
-                </button>
-              </div>
-            )}
+            {!approvalInThread && approval}
             <p className="planning-workspace-context">
               <span>
                 {task.workspace_mode === 'local'

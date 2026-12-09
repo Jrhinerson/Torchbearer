@@ -170,6 +170,7 @@ export default function Board({
   const [loadingMore, setLoadingMore] = useState<OperationsGroup | null>(null)
   const paging = useRef<AbortController | null>(null)
   const restoreTaskFocus = useRef(returningTaskId)
+  const loadedTaskFocus = useRef<string>(undefined)
   const [routing, setRouting] = useState<Routing | null>(null)
   const [repositories, setRepositories] = useState<Repository[]>([])
   const [pendingTaskActions, setPendingTaskActions] = useState(
@@ -345,6 +346,10 @@ export default function Board({
       const limit = (limits[group] ?? operationsPageSize) + page.tasks.length
       boardLimits.set(scope, { ...limits, [group]: limit })
       if (version === mutation.current) {
+        const visible = new Set(tasks.map((task) => task.id))
+        loadedTaskFocus.current = page.tasks.find(
+          (task) => !visible.has(task.id),
+        )?.id
         setTasks((current) => {
           const ids = new Set(current.map((task) => task.id))
           return [...current, ...page.tasks.filter((task) => !ids.has(task.id))]
@@ -370,6 +375,17 @@ export default function Board({
       }
     }
   }
+
+  useEffect(() => {
+    const id = loadedTaskFocus.current
+    if (!id) return
+    loadedTaskFocus.current = undefined
+    const focused = document.activeElement
+    if (focused === document.body || focused?.matches('[data-load-more-tasks]'))
+      document
+        .querySelector<HTMLElement>(`.task-title-button[data-task-id="${id}"]`)
+        ?.focus()
+  }, [tasks])
 
   useEffect(() => {
     const id = restoreTaskFocus.current
@@ -805,6 +821,7 @@ export default function Board({
                       type="button"
                       className="button button-link"
                       disabled={Boolean(loadingMore)}
+                      data-load-more-tasks
                       aria-label={`Load more ${column.title} tasks`}
                       onClick={() => void loadMore(column.id, cursor)}
                     >

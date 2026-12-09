@@ -478,6 +478,7 @@ export function TaskWorkspacePage({
                 !inspectorOpen ||
                 Boolean(inspectedRunId && inspectedRunId !== run?.id)
               }
+              approvalInThread={browserDocked}
               focusRequest={focusComposer}
               browserAnnotations={browserAnnotations}
               onRemoveBrowserAnnotation={(id) =>

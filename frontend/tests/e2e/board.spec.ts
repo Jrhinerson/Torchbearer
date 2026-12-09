@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { operationsFixture } from './fixtures/operations'
 
 async function openComposer(page: Page) {
   const trigger = page.getByRole('button', { name: 'New Task', exact: true })
@@ -10,6 +11,43 @@ async function openComposer(page: Page) {
   await expect(dialog.getByLabel('Title', { exact: false })).toBeFocused()
   return dialog
 }
+
+test('shows exact totals and keyboard focus across Operations pages', async ({
+  page,
+}) => {
+  const tasks = Array.from({ length: 25 }, (_, index) => ({
+    id: `task-${index}`,
+    title: `Paginated task ${index}`,
+    status: 'backlog',
+    routing_mode: 'frontier',
+    stage_agents: { plan: 'codex' },
+    created_at: '2026-01-01T00:00:00Z',
+  }))
+  const data = operationsFixture(tasks)
+  const first = data.tasks.slice(0, 24)
+  const rest = data.tasks.slice(24)
+  await page.route('**/api/v1/operations/?**', (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('cursor'))
+      return route.fulfill({ json: { ...data, tasks: rest, cursors: {} } })
+    if (url.searchParams.has('limit_backlog'))
+      return route.fulfill({ json: { ...data, cursors: {} } })
+    return route.fulfill({
+      json: { ...data, tasks: first, cursors: { backlog: 'next' } },
+    })
+  })
+  await page.goto('/')
+  const backlog = page.getByRole('region', { name: 'Backlog', exact: true })
+  await expect(backlog.locator('.task-count')).toHaveText('25')
+  await expect(backlog.getByRole('article')).toHaveCount(24)
+  const more = backlog.getByRole('button', { name: 'Load more Backlog tasks' })
+  await more.focus()
+  await more.press('Enter')
+  await expect(backlog.getByRole('article')).toHaveCount(25)
+  await expect(
+    backlog.getByRole('button', { name: 'Open Paginated task 24' }),
+  ).toBeFocused()
+})
 
 test('shows four operations groups and creates a task through the popup', async ({
   page,

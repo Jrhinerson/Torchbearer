@@ -21,7 +21,9 @@ During development, Vite serves `http://127.0.0.1:5173` and forwards `/api/` to 
 
 The Operations board derives Backlog, Active, Needs you, and Done from persisted tasks, attempts, and worker status without changing execution-stage identifiers. A shared backend projection supplies cards, filtered counts, and agent activity. New Task retains its native modal and draft retention, adding work-type selection and workflow preview. Frontier defaults to Codex; Hybrid uses the frontier agent for Plan and Code Review and Pi for Integrate; Local Only uses Pi throughout. Routing and workflow snapshots lock at the first agent action.
 
-Selecting a started task opens an embedded workspace with Flow, Conversation, Changes, and an evidence inspector. Focus mode expands the same mounted native dialog and conversation, preserving drafts. Flow renders procedure steps, human gates, planned paths, and recorded rework; procedure completion comes from result evidence, not inferred internal agent activity. Historical evidence stays inspectable, while approvals require the current revision, latest run, valid result, and workspace fingerprint. The board polls every two seconds without overlapping requests; selected detail refreshes from that poll and uses abort/version guards against stale responses. Failed polls retain the last known state.
+Selecting a started task opens an embedded workspace with Flow, Conversation, Changes, and an evidence inspector. Focus mode expands the same mounted native dialog and conversation, preserving drafts. Flow renders procedure steps, human gates, planned paths, and recorded rework. Procedure completion comes from result evidence. Historical evidence stays inspectable, while approvals require the current revision, latest run, valid result, and workspace fingerprint.
+
+Operations loads 24 cards per column and keeps counts for the full filtered board. The workspace sidebar loads counts and agent availability without requesting cards. A bounded SQLite journal notifies the UI when task, run, project, or worker changes commit. The UI refreshes the current project scope on a notification and periodically reconciles it after connection failures. Migration `0026_operations_changes` attaches journal triggers to four tables. Migrations that rebuild any of those tables must restore its triggers.
 
 The Activity view combines persisted queued, started, finished, and human decision events in a bounded SQL union. Signed cursors encode a snapshot cutoff and a total ordering of timestamp, event kind, and source ID. Search/project filters match the board, and selecting an activity event opens its task and source attempt. Independent workspaces can run concurrently.
 
@@ -36,13 +38,15 @@ loading and serializing full history when unchanged. The token covers task revis
 project/snapshot metadata, the latest attempt state, bounded latest log content,
 and worker availability. Heartbeat timestamps do not invalidate it. History-changing
 services must increment the task revision; historical attempts remain immutable.
-The client retains evidence and drafts across 304 responses and retries failed polls.
+The client retains evidence and drafts across 304 responses and retries failed polls. The workspace requests 24 recent attempts, uses a sequence cursor for older attempts, and can fetch historical attempts directly by ID. Decisions and usage totals cover the full history. API clients can still request the full flow and run history.
 
 `GET /api/v1/tasks/<uuid>/workspace/?fingerprint=1` checks current workspace validity
 without constructing a diff. These checks continue on settled-task polls, including
 when flow data is unchanged, so external edits still disable approval. Full previews
 load when Conversation or Changes is opened and are reused only while the fingerprint
-matches. The action service independently checks the fingerprint at approval time.
+matches. On supported local Windows checkouts the display can reuse a recently verified
+fingerprint while the directory watch and Git state agree. Other checkouts receive full
+checks. The action service independently computes the full fingerprint at approval time.
 
 The inspector uses recorded action descriptors for retry, support-stage recovery,
 and cancellation. It displays source error/details and focuses the existing composer

@@ -142,6 +142,39 @@ def test_operations_change_stream_replays_only_committed_changes():
         response.close()
 
 
+def test_large_board_and_sidebar_keep_bounded_query_and_response_cost(
+    django_assert_max_num_queries,
+):
+    tasks = Task.objects.bulk_create(
+        Task(
+            title=f"Large board task {index}",
+            description="L" * 8_000,
+            status=("backlog", "plan", "plan", "final_approval")[index % 4],
+            completed_at=timezone.now() if index % 4 == 3 else None,
+        )
+        for index in range(240)
+    )
+    AgentRun.objects.bulk_create(
+        AgentRun(task=task, sequence=1, stage="plan", agent="codex", state="queued")
+        for task in tasks[1::4]
+    )
+    client = APIClient()
+    with django_assert_max_num_queries(10):
+        board = client.get("/api/v1/operations/?view=board")
+    with django_assert_max_num_queries(4):
+        summary = client.get("/api/v1/operations/?view=summary")
+
+    assert board.status_code == summary.status_code == 200
+    assert len(board.json()["tasks"]) == 96
+    assert (
+        board.json()["counts"]
+        == summary.json()["counts"]
+        == dict.fromkeys(("backlog", "active", "needs_you", "done"), 60)
+    )
+    assert len(board.content) < 100 * 1024
+    assert len(summary.content) < 8 * 1024
+
+
 def test_handoff_identifies_receiving_agent_instead_of_previous_author():
     task = Task.objects.create(title="Hand off to Pi", status="integrate", routing_mode="hybrid")
     AgentRun.objects.create(task=task, stage="plan", agent="codex", state="succeeded", sequence=1)
