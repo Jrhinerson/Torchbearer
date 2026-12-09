@@ -11,7 +11,7 @@ from rest_framework.exceptions import ValidationError
 
 from .git import branch_commit, current_branch, git, git_bytes, repository_path
 from .models import Repository, Task
-from .workspace_watch import workspace_watch
+from .workspace_watch import file_stamp, workspace_watch
 
 
 def repository_for_project(project, *, register=True):
@@ -149,14 +149,19 @@ def _hash_workspace(path, head, staged, names):
     for name in names:
         digest.update(b"\0path\0" + name + b"\0")
         file = path / os.fsdecode(name)
-        if file.is_symlink():
+        try:
+            mode = file.lstat().st_mode
+        except FileNotFoundError, NotADirectoryError:
+            digest.update(b"deleted\0")
+            continue
+        if stat.S_ISLNK(mode):
             digest.update(b"link\0" + os.fsencode(os.readlink(file)))
-        elif file.is_file():
-            digest.update(b"file\0" + str(file.stat().st_mode).encode() + b"\0")
+        elif stat.S_ISREG(mode):
+            digest.update(b"file\0" + str(mode).encode() + b"\0")
             with file.open("rb") as stream:
                 for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                     digest.update(chunk)
-        elif file.is_dir():
+        elif stat.S_ISDIR(mode):
             # Gitlinks and nested repositories are not safe to review as a single file.
             raise ValueError(
                 "Submodules and nested repositories in task worktrees are not supported yet."
@@ -187,31 +192,87 @@ def _watchable_files(path, names):
     )
 
 
+def _git_watch_inputs(path, source):
+    directories = git(
+        path, "rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir"
+    )
+    roots = tuple(Path(directory).resolve(strict=True) for directory in directories.splitlines())
+    if len(roots) != 2:
+        return None
+    home = Path(os.environ.get("HOME") or Path.home())
+    user_git = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "git"
+    files = {
+        source / ".git",
+        home / ".gitconfig",
+        *(user_git / name for name in ("config", "ignore", "attributes")),
+    }
+    records = git_bytes(path, "config", "--includes", "--null", "--show-origin", "--list").split(
+        b"\0"
+    )
+    for origin, entry in zip(records[:-1:2], records[1:-1:2], strict=True):
+        key, _, value = entry.partition(b"\n")
+        # Conditional or recursively included config can introduce new sources at runtime.
+        if not origin.startswith(b"file:") or key.lower().startswith((b"include.", b"includeif.")):
+            return None
+        files.add(path / os.fsdecode(origin.removeprefix(b"file:")))
+        if key.lower() in {b"core.excludesfile", b"core.attributesfile"} and value:
+            name = os.fsdecode(value)
+            if name.startswith("%(prefix)") or (
+                name.startswith("~") and not name.startswith(("~/", "~\\"))
+            ):
+                return None
+            files.add(home / name[2:] if name.startswith(("~/", "~\\")) else path / name)
+    return roots, tuple(sorted(files))
+
+
 def fingerprint(task, *, reuse=False):
-    path = checked_workspace(task)
-    if not reuse or os.name != "nt":
+    if not reuse or os.name != "nt" or not task.workspace_path or not task.repository_id:
+        path = checked_workspace(task)
         return _hash_workspace(path, *_fingerprint_input(path))
 
+    path = Path(task.workspace_path).resolve()
+    source = Path(task.repository.path).resolve()
+    key = (
+        task.pk,
+        task.workspace_path,
+        task.workspace_mode,
+        task.branch,
+        source,
+        workspace_root(),
+        *(os.environ.get(name) for name in ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "PATH")),
+    )
     watch = workspace_watch(path)
     with watch.lock:
-        root = path.stat()
-        head, staged, names = _fingerprint_input(path)
-        key = (
-            root.st_dev,
-            root.st_ino,
-            head,
-            hashlib.sha256(staged).digest(),
-            hashlib.sha256(b"\0".join(names)).digest(),
-        )
         if cached := watch.get(key):
             return cached
-        watch.reset()
+        if watch.matches(key):
+            # A quiet watch can keep its scope during the periodic exact verification.
+            verified = checked_workspace(task)
+            value = _hash_workspace(verified, *_fingerprint_input(verified))
+            watch.verified(key, value, watch.inputs, watch.stamp)
+            return value
+        watch.key = None
+        try:
+            watched = _git_watch_inputs(path, source)
+        except OSError, ValueError:
+            watched = None
+        if watched is not None:
+            directories, files = watched
+            watch.reset(directories)
+            stamp = file_stamp(files) if watch.watches else None
+        else:
+            watch.close()
+            stamp = None
+        path = checked_workspace(task)
+        head, staged, names = _fingerprint_input(path)
         value = _hash_workspace(path, head, staged, names)
-        if watch.handle is not None and _watchable_files(path, names):
-            # Starting a fresh watch after the initial Git reads can straddle a change.
-            # Cache only a result from the same checkout state observed under the watch.
-            if _fingerprint_input(path) == (head, staged, names):
-                watch.verified(key, value)
+        if stamp is not None and _watchable_files(path, names):
+            try:
+                unchanged = _git_watch_inputs(path, source) == watched
+            except OSError, ValueError:
+                unchanged = False
+            if unchanged:
+                watch.verified(key, value, files, stamp)
         return value
 
 

@@ -132,12 +132,48 @@ def test_workspace_cache_detects_same_size_edit_with_restored_timestamp(
     monkeypatch.setattr(workspaces, "_hash_workspace", tracked_hash)
     try:
         before = workspaces.fingerprint(task, reuse=True)
-        assert workspaces.fingerprint(task, reuse=True) == before
+
+        def unexpected_git(*_):
+            raise AssertionError("A verified checkout must avoid launching Git")
+
+        with monkeypatch.context() as cached:
+            cached.setattr(workspaces, "git", unexpected_git)
+            cached.setattr(workspaces, "git_bytes", unexpected_git)
+            assert workspaces.fingerprint(task, reuse=True) == before
         assert len(misses) == 1
         file.write_bytes(bytes([original[0] ^ 1]) + original[1:])
         os.utime(file, ns=(times.st_atime_ns, times.st_mtime_ns))
         after = workspaces.fingerprint(task, reuse=True)
         assert after == workspaces.fingerprint(task)
         assert after != before
+    finally:
+        workspace_watch.cache_clear()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows checkout notification cache")
+def test_workspace_cache_checks_linked_git_state_and_external_ignore_file(
+    repository, settings, tmp_path
+):
+    from . import workspaces
+    from .git import git
+    from .workspace_watch import workspace_watch
+
+    settings.DATA_DIR = tmp_path / "data"
+    task = Task.objects.create(title="Watch Git metadata", repository=repository)
+    workspace = ensure_workspace(task)
+    ignore = tmp_path / "ignore"
+    ignore.write_text("absent\n", encoding="utf-8")
+    git(workspace, "config", "core.excludesFile", str(ignore))
+    (workspace / "sample").write_text("Extra file", encoding="utf-8")
+    try:
+        initial = workspaces.fingerprint(task, reuse=True)
+        stamp = ignore.stat()
+        ignore.write_text("sample\n", encoding="utf-8")
+        os.utime(ignore, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        ignored = workspaces.fingerprint(task, reuse=True)
+        assert ignored == workspaces.fingerprint(task) != initial
+
+        git(workspace, "add", "-f", "sample")
+        assert workspaces.fingerprint(task, reuse=True) == workspaces.fingerprint(task) != ignored
     finally:
         workspace_watch.cache_clear()
