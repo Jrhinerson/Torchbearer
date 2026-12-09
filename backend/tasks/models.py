@@ -151,6 +151,13 @@ class AgentRun(models.Model):
 
     class Meta:
         ordering = ["-sequence"]
+        indexes = [
+            models.Index(
+                fields=["created_at", "id"],
+                condition=models.Q(state="queued"),
+                name="run_queued_order",
+            ),
+        ]
         constraints = [
             models.UniqueConstraint(fields=["task", "sequence"], name="unique_task_attempt"),
             models.UniqueConstraint(
