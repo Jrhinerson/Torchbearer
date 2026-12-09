@@ -8,14 +8,15 @@ from uuid import UUID
 
 from django.conf import settings
 from django.core import signing
-from django.db.models import Case, Count, OuterRef, Prefetch, Q, Subquery, Value, When
+from django.db.models import Count, OuterRef, Prefetch, Q, Subquery
 from django.utils import timezone
 from projects.readiness import MESSAGES, project_readiness
 from rest_framework.exceptions import ValidationError
 from workflows.profiles import workflow_snapshot
 
 from .cli import agent_catalog
-from .models import AgentRun, Task
+from .models import AgentRun, BoardPosition, Task
+from .operations_events import changed_tasks
 from .operations_events import version as operations_version
 from .routing import NEXT_STAGE, Stage, agent_for
 from .run_usage import summarize_usage
@@ -307,32 +308,26 @@ def card(task, worker):
     }
 
 
-def board_queryset(queryset):
-    latest = AgentRun.objects.filter(task_id=OuterRef("pk")).order_by("-sequence")
-    return queryset.annotate(run_state=Subquery(latest.values("state")[:1])).annotate(
-        board_group=Case(
-            When(completed_at__isnull=False, then=Value("done")),
-            When(run_state__in=["queued", "running"], then=Value("active")),
-            When(
-                status="backlog",
-                routing_mode__isnull=False,
-                run_state__isnull=True,
-                then=Value("backlog"),
-            ),
-            default=Value("needs_you"),
-        )
-    )
+def board_positions(tasks, filters):
+    positions = BoardPosition.objects.all()
+    if filters["project"] == "none":
+        positions = positions.filter(project_id__isnull=True)
+    elif filters["project"]:
+        positions = positions.filter(project_id=filters["project"])
+    if filters["q"]:
+        positions = positions.filter(task_id__in=tasks.order_by().values("pk"))
+    return positions
 
 
-def board_summary(queryset, worker, filters):
+def board_summary(positions, tasks, worker, filters):
     counts = dict.fromkeys(GROUPS, 0)
     activity = {}
-    for row in queryset.order_by().values("project_id", "board_group").annotate(total=Count("id")):
-        group, total, project = row["board_group"], row["total"], row["project_id"]
+    for row in positions.values("project_id", "group").annotate(total=Count("pk")):
+        group, total, project = row["group"], row["total"], row["project_id"]
         counts[group] += total
         if project and group in {"active", "needs_you"}:
             activity.setdefault(str(project), {})[group] = total
-    active_tasks = queryset.order_by().values("pk")
+    active_tasks = tasks.order_by().values("pk")
     # The latest-attempt index keeps this bounded even with deep attempt history.
     latest = AgentRun.objects.filter(task_id=OuterRef("task_id")).order_by("-sequence")
     runs = (
@@ -368,10 +363,13 @@ def board_summary(queryset, worker, filters):
 def board_page(params, view):
     change_cursor = operations_version()
     filtered_tasks, filters = filtered(Task.objects.all(), params)
-    queryset = board_queryset(filtered_tasks)
+    positions = board_positions(filtered_tasks, filters)
     worker = worker_status()
     if view == "summary":
-        return {**board_summary(queryset, worker, filters), "change_cursor": change_cursor}
+        return {
+            **board_summary(positions, filtered_tasks, worker, filters),
+            "change_cursor": change_cursor,
+        }
 
     group = params.get("group", "")
     cursor = params.get("cursor", "")
@@ -387,19 +385,29 @@ def board_page(params, view):
             if saved["filters"] != filters or saved["group"] != group:
                 raise ValueError
             created = datetime.fromisoformat(saved["created"])
-            before = Q(created_at__lt=created) | Q(created_at=created, pk__lt=UUID(saved["id"]))
+            before = Q(created_at__lt=created) | Q(
+                created_at=created, task_id__lt=UUID(saved["id"])
+            )
         anchor = UUID(params["anchor"]) if params.get("anchor") and not group else None
+        known = set()
+        since = None
+        if "since" in params and not group:
+            since = int(params["since"])
+            known_ids = params.get("known", "").split(",") if params.get("known") else []
+            if not 0 <= since < 2**63 or len(known_ids) > 128:
+                raise ValueError
+            known = {UUID(identifier) for identifier in known_ids}
     except (ValueError, KeyError, TypeError, signing.BadSignature) as error:
         raise ValidationError({"page": "Invalid Operations page."}) from error
 
     cursors = {}
-    ids = set()
+    selected = {}
     for key in (group,) if group else GROUPS:
-        page = queryset.filter(board_group=key)
+        page = positions.filter(group=key).order_by("-created_at", "-task_id")
         if before is not None:
             page = page.filter(before)
         limit = PAGE_SIZE if group else limits[key]
-        rows = list(page.values_list("pk", "created_at")[: limit + 1])
+        rows = list(page.values_list("task_id", "created_at")[: limit + 1])
         if len(rows) > limit:
             identifier, created = rows[limit - 1]
             cursors[key] = signing.dumps(
@@ -411,17 +419,30 @@ def board_page(params, view):
                 },
                 salt=BOARD_CURSOR,
             )
-        ids.update(identifier for identifier, _ in rows[:limit])
-    if anchor:
-        ids.add(anchor)
+        selected.update(rows[:limit])
+    if anchor and anchor not in selected:
+        row = positions.filter(task_id=anchor).values_list("task_id", "created_at").first()
+        if row:
+            selected[row[0]] = row[1]
+
+    changed = None
+    if since is not None and params.get("worker_available") == str(int(worker["available"])):
+        changed = changed_tasks(since, change_cursor)
+    ids = set(selected)
+    delta = {}
+    if changed is not None:
+        order = sorted(ids, key=lambda task_id: (selected[task_id], task_id), reverse=True)
+        delta["order"] = order
+        ids = (ids - known) | (ids & changed)
     cards = task_queryset(filtered_tasks.select_related("project").only(*CARD_FIELDS)).filter(
         pk__in=ids
     )
     return {
-        **board_summary(queryset, worker, filters),
+        **board_summary(positions, filtered_tasks, worker, filters),
         "tasks": [card(task, worker) for task in cards],
         "cursors": cursors,
         "change_cursor": change_cursor,
+        **delta,
     }
 
 

@@ -16,6 +16,23 @@ def version():
     return OperationsChange.objects.order_by("-id").values_list("id", flat=True).first() or 0
 
 
+def changed_tasks(after, through):
+    """Return the task IDs in a complete replay, or request a fresh snapshot."""
+    if after == through:
+        return set()
+    if after > through:
+        return None
+    changes = list(
+        OperationsChange.objects.filter(id__gt=after, id__lte=through)
+        .order_by("id")
+        .values_list("id", "task_id")[: REPLAY_BATCH + 1]
+    )
+    if len(changes) != through - after or len(changes) > REPLAY_BATCH:
+        return None
+    identifiers = {task for _, task in changes}
+    return identifiers if None not in identifiers else None
+
+
 def event(cursor, *, changes=(), reset=False):
     data = json.dumps({"changes": changes, "reset": reset}, default=str)
     return f"id: {cursor}\nevent: change\ndata: {data}\n\n"

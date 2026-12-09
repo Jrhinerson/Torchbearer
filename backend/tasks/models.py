@@ -190,6 +190,24 @@ class OperationsChange(models.Model):
     deleted = models.BooleanField(default=False)
 
 
+class BoardPosition(models.Model):
+    """Index the group and ordering of each task on the Operations board."""
+
+    task = models.OneToOneField(Task, on_delete=models.DO_NOTHING, primary_key=True)
+    project_id = models.UUIDField(null=True)
+    group = models.CharField(max_length=12)
+    created_at = models.DateTimeField()
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["group", "-created_at", "-task"], name="board_group_order"),
+            models.Index(
+                fields=["project_id", "group", "-created_at", "-task"],
+                name="board_project_group_order",
+            ),
+        ]
+
+
 class ConversationInput(models.Model):
     class Kind(models.TextChoices):
         QUEUE = "queue", "Queue"

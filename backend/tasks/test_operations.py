@@ -45,6 +45,9 @@ def test_board_grouping(stage, state, completed, group, reason):
     assert data["counts"][group] == 1
     assert data["tasks"][0]["operations"]["group"] == group
     assert data["tasks"][0]["operations"]["reason"].startswith(reason)
+    board = APIClient().get("/api/v1/operations/?view=board").json()
+    assert board["counts"] == data["counts"]
+    assert board["tasks"][0]["operations"] == data["tasks"][0]["operations"]
 
 
 def test_counts_filters_and_query_count(django_assert_num_queries):
@@ -116,6 +119,42 @@ def test_board_pages_keep_totals_and_stable_order_after_insert():
     assert second["cursors"] == {}
     anchored = client.get(endpoint, {"view": "board", "anchor": ordered[-1]}).json()
     assert anchored["tasks"][-1]["id"] == ordered[-1]
+
+
+def test_board_deltas_include_the_moved_card_and_the_new_page_boundary():
+    tasks = Task.objects.bulk_create(Task(title=f"Delta task {index}") for index in range(28))
+    client = APIClient()
+    endpoint = "/api/v1/operations/"
+    first = client.get(endpoint, {"view": "board"}).json()
+    known = {row["id"]: row for row in first["tasks"]}
+    params = {
+        "view": "board",
+        "since": first["change_cursor"],
+        "known": ",".join(known),
+        "worker_available": "0",
+    }
+    unchanged = client.get(endpoint, params).json()
+    assert unchanged["tasks"] == [] and unchanged["order"] == list(known)
+
+    moved = tasks[-1]
+    Task.objects.filter(pk=moved.pk).update(completed_at=timezone.now())
+    delta = client.get(endpoint, params).json()
+    snapshot = client.get(endpoint, {"view": "board"}).json()
+    assert {row["id"] for row in delta["tasks"]} == {str(moved.pk), str(tasks[3].pk)}
+    assert delta["counts"] == snapshot["counts"]
+    known.update({row["id"]: row for row in delta["tasks"]})
+    assert [known[identifier] for identifier in delta["order"]] == snapshot["tasks"]
+
+    moved.delete()
+    removed = client.get(endpoint, params).json()
+    assert str(moved.pk) not in removed["order"]
+    assert removed["counts"]["done"] == 0
+    OperationsChange.objects.filter(pk__gt=params["since"]).order_by("id").first().delete()
+    reset = client.get(endpoint, params).json()
+    assert (
+        "order" not in reset
+        and reset["tasks"] == client.get(endpoint, {"view": "board"}).json()["tasks"]
+    )
 
 
 def test_operations_change_stream_replays_only_committed_changes():

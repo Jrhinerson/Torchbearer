@@ -7,6 +7,7 @@ import {
   githubIssueUrl,
   listRepositories,
   operationsPageSize,
+  reconcileOperations,
   watchOperations,
 } from './api'
 import type { ReactNode } from 'react'
@@ -255,6 +256,7 @@ export default function Board({
     let refreshing = false
     let pending = false
     let initial = true
+    let snapshot: OperationsOverview | undefined
     function onChange() {
       if (controller.signal.aborted) return
       if (refreshing) pending = true
@@ -267,12 +269,14 @@ export default function Board({
       refreshing = true
       const version = mutation.current
       try {
-        const [updated, configuration, registered] = await Promise.all([
+        const [response, configuration, registered] = await Promise.all([
           getOperations(
             controller.signal,
             knownScope ? scope : '',
             boardLimits.get(scope),
             returningTaskId,
+            undefined,
+            snapshot,
           ),
           initial
             ? getRouting(controller.signal, false)
@@ -280,9 +284,19 @@ export default function Board({
           initial ? listRepositories(controller.signal) : Promise.resolve(null),
         ])
         if (!controller.signal.aborted && version === mutation.current) {
-          setTasks(updated.tasks)
-          setOverview(updated)
-          publishSummary?.(updated)
+          const updated = reconcileOperations(snapshot, response)
+          const changed =
+            !snapshot ||
+            updated.tasks !== snapshot.tasks ||
+            updated.change_cursor !== snapshot.change_cursor ||
+            updated.worker.available !== snapshot.worker.available ||
+            JSON.stringify(updated.agents) !== JSON.stringify(snapshot.agents)
+          snapshot = updated
+          if (changed) {
+            setTasks(updated.tasks)
+            setOverview(updated)
+            publishSummary?.(updated)
+          }
           if (
             !stream &&
             !updated.read_only &&
@@ -290,7 +304,7 @@ export default function Board({
           )
             stream = watchOperations(updated.change_cursor, onChange)
           if (configuration) setRouting(configuration)
-          else
+          else if (changed)
             setRouting((current) =>
               current
                 ? { ...current, agents: updated.agents, worker: updated.worker }
@@ -302,6 +316,7 @@ export default function Board({
           initial = false
         }
       } catch (cause) {
+        snapshot = undefined
         if (!controller.signal.aborted) {
           const message =
             cause instanceof Error

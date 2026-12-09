@@ -242,6 +242,7 @@ export type OperationsGroup = keyof OperationsSummary['counts']
 export interface OperationsOverview extends OperationsSummary {
   tasks: TaskCard[]
   cursors?: Partial<Record<OperationsGroup, string>>
+  order?: string[]
 }
 
 export const operationsPageSize = 24
@@ -252,6 +253,7 @@ export function getOperations(
   limits: Partial<Record<OperationsGroup, number>> = {},
   anchor?: string,
   page?: { group: OperationsGroup; cursor: string },
+  previous?: OperationsOverview,
 ) {
   const params = new URLSearchParams({ q: '', project, view: 'board' })
   for (const [group, limit] of Object.entries(limits)) {
@@ -262,7 +264,34 @@ export function getOperations(
     params.set('group', page.group)
     params.set('cursor', page.cursor)
   }
+  if (previous?.change_cursor !== undefined && previous.tasks.length <= 128) {
+    params.set('since', String(previous.change_cursor))
+    params.set(
+      'known',
+      previous.tasks.map(({ id }) => id.replaceAll('-', '')).join(','),
+    )
+    params.set('worker_available', previous.worker.available ? '1' : '0')
+  }
   return requestJson<OperationsOverview>(`operations/?${params}`, { signal })
+}
+
+export function reconcileOperations(
+  previous: OperationsOverview | undefined,
+  response: OperationsOverview,
+) {
+  if (!response.order) return response
+  const byId = new Map(previous?.tasks.map((task) => [task.id, task]))
+  for (const task of response.tasks) byId.set(task.id, task)
+  const ordered = response.order.map((id) => {
+    const task = byId.get(id)
+    if (!task) throw new Error('The Operations update is missing a task.')
+    return task
+  })
+  const sameCards =
+    previous &&
+    ordered.length === previous.tasks.length &&
+    ordered.every((task, index) => task === previous.tasks[index])
+  return { ...response, tasks: sameCards ? previous.tasks : ordered }
 }
 
 export const getOperationsSummary = (signal: AbortSignal, project: string) =>
