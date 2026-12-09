@@ -8,6 +8,7 @@
   "scripts": {
     "start": "electron .",
     "smoke": "node smoke.cjs",
+    "performance": "node performance.cjs",
     "test": "node --test updates.test.cjs",
     "package": "electron-builder --publish never"
   },
