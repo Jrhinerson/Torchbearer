@@ -318,6 +318,8 @@ export interface FlowNode {
   run_id: string | null
 }
 export interface TaskFlowData extends RunHistory {
+  history_token?: string
+  history_unchanged?: boolean
   usage_summary?: TaskUsageSummary
   actions: {
     action: TaskAction | 'cancel' | 'settings'
@@ -349,12 +351,14 @@ export const getTaskFlowUpdate = (
   id: string,
   signal: AbortSignal,
   etag?: string,
+  historyToken?: string,
 ) =>
   requestJsonWithMetadata<TaskFlowData>(`tasks/${id}/flow/`, {
     signal,
     cache: 'no-store',
     headers: {
       'X-Torchbearer-History': 'recent',
+      ...(historyToken && { 'X-Torchbearer-History-Token': historyToken }),
       ...(etag && { 'If-None-Match': etag }),
     },
   })

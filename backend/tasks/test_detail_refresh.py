@@ -1,6 +1,7 @@
 import os
 
 import pytest
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from .models import AgentRun, Task
@@ -87,6 +88,71 @@ def test_recent_flow_keeps_graph_usage_and_access_to_all_attempts():
     assert older["older_before"] is None
     assert payload["runs"] + older["runs"] == full.json()["runs"]
     assert client.get(runs, {"run": attempts[0].pk}).json() == older["runs"][-1]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_live_flow_reuses_settled_history_and_refreshes_totals_when_a_turn_finishes(monkeypatch):
+    from . import operations
+    from .models import Decision
+
+    task = Task.objects.create(title="Long live conversation", status="plan")
+    now = timezone.now()
+    attempts = AgentRun.objects.bulk_create(
+        AgentRun(
+            task=task,
+            sequence=index,
+            stage="plan",
+            agent="codex",
+            state="succeeded",
+            started_at=now,
+            finished_at=now,
+            usage={"input_tokens": 1, "estimated_cost_usd": "0.01"},
+        )
+        for index in range(1, 30)
+    )
+    latest = AgentRun.objects.create(
+        task=task, sequence=30, stage="plan", agent="codex", state="running", started_at=now
+    )
+    Decision.objects.create(
+        task=task,
+        run=attempts[0],
+        action="revise",
+        from_stage="plan",
+        to_stage="plan",
+        task_revision=0,
+    )
+    client = APIClient()
+    path = f"/api/v1/tasks/{task.id}/flow/"
+    first = client.get(path, HTTP_X_TORCHBEARER_HISTORY="recent")
+    history = first.json()
+    assert len(history["runs"]) == 24 and len(history["decisions"]) == 1
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("A live update must reuse the settled graph")
+
+    AgentRun.objects.filter(pk=latest.pk).update(live_text="New reply text")
+    headers = {
+        "HTTP_X_TORCHBEARER_HISTORY": "recent",
+        "HTTP_X_TORCHBEARER_HISTORY_TOKEN": history["history_token"],
+        "HTTP_IF_NONE_MATCH": first["ETag"],
+    }
+    with monkeypatch.context() as cached:
+        cached.setattr(operations, "flow_graph", unexpected)
+        patch = client.get(path, **headers).json()
+    assert patch["history_unchanged"]
+    assert len(patch["runs"]) == 1 and patch["runs"][0]["live_text"] == "New reply text"
+    assert patch["nodes"] == history["nodes"]
+    assert patch["usage_summary"] == history["usage_summary"]
+    assert patch["decisions"] == []
+
+    AgentRun.objects.filter(pk=latest.pk).update(
+        state="succeeded", finished_at=now, usage={"input_tokens": 2, "estimated_cost_usd": "0.01"}
+    )
+    Task.objects.filter(pk=task.pk).update(revision=1)
+    settled = client.get(path, **headers).json()
+    assert not settled["history_unchanged"]
+    assert settled["usage_summary"]["metrics"]["input_tokens"]["value"] == 31
+    assert settled["usage_summary"] == client.get(path).json()["usage_summary"]
 
 
 def test_fingerprint_only_check_detects_external_edits_without_loading_diff(

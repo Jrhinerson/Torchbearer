@@ -4,10 +4,12 @@ import hashlib
 import json
 from collections import Counter
 from datetime import datetime
+from functools import lru_cache
 from uuid import UUID
 
 from django.conf import settings
 from django.core import signing
+from django.db import connections
 from django.db.models import Count, OuterRef, Prefetch, Q, Subquery
 from django.utils import timezone
 from projects.readiness import MESSAGES, project_readiness
@@ -504,34 +506,15 @@ def current_flow_step(task, run, nodes):
     return {"stage": stage, "node_id": stage_nodes[0]["id"] if len(stage_nodes) == 1 else None}
 
 
-def flow(task, *, recent=False):
+def flow_graph(task, runs, decisions, latest, *, find_missing=None):
     snapshot = workflow_snapshot(task)
-    if recent:
-        runs = list(
-            task.runs.only(
-                "id",
-                "stage",
-                "sequence",
-                "agent",
-                "state",
-                "cancel_requested",
-                "usage",
-                "started_at",
-                "finished_at",
-            )
-        )
-        visible = list(task.runs.all()[:HISTORY_PAGE_SIZE])
-        visible_by_id = {run.id: run for run in visible}
-    else:
-        runs = visible = list(task.runs.all())
-        visible_by_id = {}
-    decisions = list(task.decisions.all())
     nodes, edges = [], []
     cutoff = 0
     for stage in Stage.values:
         run = next((run for run in runs if run.stage == stage and run.sequence > cutoff), None)
+        if run is None and find_missing is not None:
+            run = find_missing.filter(stage=stage, sequence__gt=cutoff).first()
         if run:
-            run = visible_by_id.get(run.id, run)
             cutoff = run.sequence
         accepted = bool(
             run
@@ -615,7 +598,7 @@ def flow(task, *, recent=False):
             "state": "accepted"
             if task.completed_at
             else ("waiting" if task.status == "final_approval" else "planned"),
-            "run_id": str(runs[0].id) if runs else None,
+            "run_id": str(latest.id) if latest else None,
         }
     )
     for source, target in zip(nodes, nodes[1:], strict=False):
@@ -654,27 +637,86 @@ def flow(task, *, recent=False):
                     "decision_id": decision.id,
                 }
             )
-    operation_state = projection(task, worker_status())
+    return nodes, edges
+
+
+@lru_cache(maxsize=16)
+def recent_history(task, latest, _generation, _database):
+    # A task's persisted revision changes whenever historical evidence or finished usage changes.
+    decisions = list(task.decisions.all())
+    older = (
+        list(task.runs.filter(sequence__lt=latest.sequence)[:HISTORY_PAGE_SIZE]) if latest else []
+    )
+    visible = older[: HISTORY_PAGE_SIZE - 1]
+    candidate_runs = [latest, *visible] if latest else []
+    nodes, edges = flow_graph(task, candidate_runs, decisions, latest, find_missing=task.runs.all())
+    finished = task.runs.filter(started_at__isnull=False, finished_at__isnull=False).only(
+        "started_at", "finished_at", "usage"
+    )
     return {
-        **({"read_only": True} if settings.DEMO_MODE else {}),
-        "task": {**TaskSerializer(task).data, "operations": operation_state},
-        "task_id": str(task.id),
-        "revision": task.revision,
-        "latest_run_id": str(runs[0].id) if runs else None,
-        "current_step": current_flow_step(task, runs[0] if runs else None, nodes),
         "nodes": nodes,
         "edges": edges,
-        "runs": RunSerializer(visible, many=True).data,
-        **(
-            {"older_before": visible[-1].sequence if len(runs) > len(visible) else None}
-            if recent
-            else {}
-        ),
-        "usage_summary": summarize_usage(runs),
-        "decisions": DecisionSerializer(decisions, many=True).data,
+        "runs": list(RunSerializer(visible, many=True).data),
+        "older_before": visible[-1].sequence if len(older) > len(visible) else None,
+        "usage_summary": summarize_usage(finished),
+        "decisions": list(DecisionSerializer(decisions, many=True).data),
+    }
+
+
+def flow(task, *, recent=False, known_history=None):
+    latest = None
+    if recent:
+        latest = task.runs.first()
+        latest_id = str(latest.id) if latest else ""
+        generation = (
+            task.pk,
+            task.revision,
+            latest_id,
+            latest.state if latest else "",
+            latest.started_at if latest else None,
+            latest.finished_at if latest else None,
+            json.dumps(latest.usage, sort_keys=True) if latest else "",
+        )
+        token = hashlib.sha256(str(generation).encode()).hexdigest()
+        database = connections[task._state.db]
+        # A request inside a transaction can see work that later rolls back.
+        load = recent_history.__wrapped__ if database.in_atomic_block else recent_history
+        history = load(task, latest, generation, database.settings_dict["NAME"])
+        unchanged = known_history == token
+        history = {
+            **history,
+            "history_token": token,
+            "history_unchanged": unchanged,
+            "runs": ([RunSerializer(latest).data] if latest else [])
+            + ([] if unchanged else history["runs"]),
+            "decisions": [] if unchanged else history["decisions"],
+        }
+    else:
+        runs = list(task.runs.all())
+        latest = runs[0] if runs else None
+        decisions = list(task.decisions.all())
+        nodes, edges = flow_graph(task, runs, decisions, latest)
+        history = {
+            "nodes": nodes,
+            "edges": edges,
+            "runs": RunSerializer(runs, many=True).data,
+            "usage_summary": summarize_usage(runs),
+            "decisions": DecisionSerializer(decisions, many=True).data,
+        }
+    context = getattr(task, "flow_context", None)
+    worker, task_data = context if context else (worker_status(), TaskSerializer(task).data)
+    operation_state = projection(task, worker)
+    return {
+        **({"read_only": True} if settings.DEMO_MODE else {}),
+        **history,
+        "task": {**task_data, "operations": operation_state},
+        "task_id": str(task.id),
+        "revision": task.revision,
+        "latest_run_id": str(latest.id) if latest else None,
+        "current_step": current_flow_step(task, latest, history["nodes"]),
         "operations": operation_state,
-        "workflow": snapshot,
-        "actions": action_descriptors(task, runs[0] if runs else None),
+        "workflow": workflow_snapshot(task),
+        "actions": action_descriptors(task, latest),
     }
 
 
@@ -702,8 +744,10 @@ def flow_etag(task):
     ).first()
     task.operation_runs = [run] if run else []
     worker = worker_status()
+    task_data = TaskSerializer(task).data
+    task.flow_context = (worker, task_data)
     payload = {
-        "task": TaskSerializer(task).data,
+        "task": task_data,
         "activity": run.activity if run else [],
         "live_text": run.live_text if run else "",
         "log": run.log if run else "",

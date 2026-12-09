@@ -41,6 +41,7 @@ export function TaskWorkspacePage({
   const [taskUpdate, setTaskUpdate] = useState<Task | null>(null)
   const [routing, setRouting] = useState<Routing | null>(null)
   const flowEtag = useRef<string | undefined>(undefined)
+  const flowHistoryToken = useRef<string | undefined>(undefined)
   const [workspaceResult, setWorkspaceResult] = useState<{
     revision: number
     fingerprint: string | null
@@ -192,11 +193,13 @@ export function TaskWorkspacePage({
           taskId,
           controller.signal,
           flowEtag.current,
+          flowHistoryToken.current,
         )
         if (controller.signal.aborted) return
         flowEtag.current = update.etag ?? undefined
         const fresh = update.data
-        if (fresh)
+        if (fresh) {
+          flowHistoryToken.current = fresh.history_token
           setHistory((current) => {
             if (!current) return fresh
             const previous = new Map(
@@ -212,6 +215,13 @@ export function TaskWorkspacePage({
                 ? prior
                 : attempt
             })
+            if (fresh.history_unchanged)
+              return {
+                ...fresh,
+                runs: [...runs, ...previous.values()],
+                decisions: current.decisions,
+                older_before: current.older_before,
+              }
             if (!archiveLoaded.current) return { ...fresh, runs }
             return {
               ...fresh,
@@ -219,12 +229,14 @@ export function TaskWorkspacePage({
               older_before: current.older_before,
             }
           })
+        }
         setLoadError('')
       } catch (cause) {
         if (controller.signal.aborted) return
         missing = cause instanceof ApiError && cause.status === 404
         if (missing) {
           flowEtag.current = undefined
+          flowHistoryToken.current = undefined
           setHistory(null)
           setTaskUpdate(null)
         }

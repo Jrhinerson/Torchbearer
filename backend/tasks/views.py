@@ -92,9 +92,19 @@ class TaskFlowView(LocalView):
         candidates = parse_etags(request.headers.get("If-None-Match", ""))
         unchanged = any(value == "*" or value.removeprefix("W/") == etag for value in candidates)
         return Response(
-            None if unchanged else flow(task, recent=recent),
+            None
+            if unchanged
+            else flow(
+                task,
+                recent=recent,
+                known_history=request.headers.get("X-Torchbearer-History-Token"),
+            ),
             status=304 if unchanged else 200,
-            headers={"ETag": etag, "Cache-Control": "no-store", "Vary": "X-Torchbearer-History"},
+            headers={
+                "ETag": etag,
+                "Cache-Control": "no-store",
+                "Vary": "X-Torchbearer-History, X-Torchbearer-History-Token",
+            },
         )
 
 
