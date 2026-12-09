@@ -74,6 +74,26 @@ def test_only_recorded_worker_run_is_running():
     assert next(agent for agent in data["agents"] if agent["id"] == "codex")["running"] == 1
 
 
+def test_compact_operations_views_preserve_counts_and_card_state(django_assert_num_queries):
+    task = Task.objects.create(title="Compact card", description="Full description", status="plan")
+    AgentRun.objects.create(task=task, sequence=1, stage="plan", agent="codex", state="queued")
+    client = APIClient()
+    endpoint = "/api/v1/operations/?project=none"
+    full = client.get(endpoint).json()
+    with django_assert_num_queries(3):
+        cards = client.get(endpoint + "&view=cards").json()
+    with django_assert_num_queries(3):
+        summary = client.get(endpoint + "&view=summary").json()
+
+    for name in ("counts", "agents", "worker", "filters"):
+        assert cards[name] == summary[name] == full[name]
+    assert "tasks" not in summary
+    assert cards["tasks"][0]["operations"] == full["tasks"][0]["operations"]
+    assert cards["tasks"][0]["latest_run"]["state"] == "queued"
+    assert "description" not in cards["tasks"][0]
+    assert full["tasks"][0]["description"] == "Full description"
+
+
 def test_handoff_identifies_receiving_agent_instead_of_previous_author():
     task = Task.objects.create(title="Hand off to Pi", status="integrate", routing_mode="hybrid")
     AgentRun.objects.create(task=task, stage="plan", agent="codex", state="succeeded", sequence=1)

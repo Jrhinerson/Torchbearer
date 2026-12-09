@@ -1,4 +1,4 @@
-import type { Task } from './api'
+import type { TaskCard } from './api'
 
 const stages = [
   ['plan', 'Plan'],
@@ -30,7 +30,7 @@ const shortLabels: Record<string, string> = {
   recommend: 'Decide',
 }
 
-export default function TaskRoute({ task }: { task: Task }) {
+export default function TaskRoute({ task }: { task: TaskCard }) {
   const steps = task.workflow_snapshot?.steps?.length
     ? task.workflow_snapshot.steps.map(
         (step) => [step.stage, step.label, step.id] as const,

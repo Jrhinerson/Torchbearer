@@ -26,10 +26,30 @@ STAGE_LABELS = {
     "retro": "Retrospective",
 }
 GROUPS = ("backlog", "active", "needs_you", "done")
+CARD_FIELDS = (
+    "id",
+    "title",
+    "github_repository",
+    "github_issue_number",
+    "workflow_snapshot",
+    "project__id",
+    "project__name",
+    "project__path",
+    "project__removed",
+    "routing_mode",
+    "frontier_agent",
+    "chat_settings",
+    "status",
+    "revision",
+    "completed_at",
+    "created_at",
+)
 
 
-def task_queryset():
-    return Task.objects.select_related("project").prefetch_related(
+def task_queryset(queryset=None):
+    if queryset is None:
+        queryset = Task.objects.select_related("project")
+    return queryset.prefetch_related(
         Prefetch(
             "runs",
             queryset=AgentRun.objects.only(
@@ -92,6 +112,16 @@ def is_worker_run(run, worker):
     )
 
 
+def operation_group(task, run):
+    if task.completed_at:
+        return "done"
+    if run and run.state in {"queued", "running"}:
+        return "active"
+    if task.routing_mode and task.status == "backlog" and not run:
+        return "backlog"
+    return "needs_you"
+
+
 def projection(task, worker):
     snapshot = workflow_snapshot(task)
     run = latest_run(task)
@@ -106,19 +136,18 @@ def projection(task, worker):
         else owner_for(task, task.status if task.status in Stage.values else "plan")
     )
     state = run.state if run else "ready"
-    if task.completed_at:
-        group, reason = "done", "Approved"
-    elif run and state in {"queued", "running"}:
-        group = "active"
+    group = operation_group(task, run)
+    if group == "done":
+        reason = "Approved"
+    elif group == "active":
         reason = "Stopping" if run.cancel_requested else state.title()
         if not worker["available"]:
             reason += " · worker offline"
     elif task.routing_mode is None:
-        group, reason = "needs_you", "Choose routing"
+        reason = "Choose routing"
     elif task.status == "final_approval":
-        group, reason = "needs_you", "Give final approval"
+        reason = "Give final approval"
     elif run:
-        group = "needs_you"
         if state == "succeeded":
             reason = {
                 "plan": "Approve plan",
@@ -134,9 +163,9 @@ def projection(task, worker):
                 "interrupted": "Review interrupted work",
             }.get(state, "Review task")
     elif task.status == "backlog":
-        group, reason = "backlog", "Ready"
+        reason = "Ready"
     else:
-        group, reason = "needs_you", "Review missing execution history"
+        reason = "Review missing execution history"
     next_stage = NEXT_STAGE.get(task.status)
     if (
         snapshot.get("execution_mode") == "decision"
@@ -241,26 +270,78 @@ def action_descriptors(task, run):
     return actions
 
 
+def card(task, worker):
+    run = latest_run(task)
+    project = task.project
+    snapshot = workflow_snapshot(task)
+    return {
+        "id": task.id,
+        "title": task.title,
+        "github_repository": task.github_repository,
+        "github_issue_number": task.github_issue_number,
+        "workflow_snapshot": {"name": snapshot["name"], "steps": snapshot.get("steps", [])},
+        "project": {
+            "id": project.id,
+            "name": project.name,
+            "path": project.path,
+            "removed": project.removed,
+        }
+        if project
+        else None,
+        "routing_mode": task.routing_mode,
+        "stage_agents": {stage: owner_for(task, stage) for stage in Stage}
+        if task.routing_mode
+        else {},
+        "status": task.status,
+        "revision": task.revision,
+        "completed_at": task.completed_at,
+        "latest_run": {"id": run.id, "stage": run.stage, "agent": run.agent, "state": run.state}
+        if run
+        else None,
+        "created_at": task.created_at,
+        "operations": projection(task, worker),
+    }
+
+
 def overview(params):
-    queryset, filters = filtered(task_queryset(), params)
+    view = params.get("view")
+    base = None
+    if view == "summary":
+        base = Task.objects.only("id", "project_id", "completed_at", "status", "routing_mode")
+    elif view == "cards":
+        base = Task.objects.select_related("project").only(*CARD_FIELDS)
+    queryset, filters = filtered(task_queryset(base), params)
     tasks = list(queryset)
     worker = worker_status()
-    cards = [
-        {**TaskSerializer(task).data, "operations": projection(task, worker)} for task in tasks
-    ]
-    counts = Counter(card["operations"]["group"] for card in cards)
+    counts = Counter()
+    project_activity = {}
+    queued = Counter()
+    running = Counter()
+    for task in tasks:
+        run = latest_run(task)
+        group = operation_group(task, run)
+        counts[group] += 1
+        if view in {"cards", "summary"} and task.project_id and group in {"active", "needs_you"}:
+            project_activity.setdefault(str(task.project_id), Counter())[group] += 1
+        if run and run.state == "queued":
+            queued[run.agent] += 1
+        if is_worker_run(run, worker):
+            running[run.agent] += 1
     agents = agent_catalog()
     for agent in agents:
-        runs = [latest_run(task) for task in tasks]
-        agent["queued"] = sum(
-            bool(run and run.agent == agent["id"] and run.state == "queued") for run in runs
-        )
-        agent["running"] = sum(
-            bool(run and run.agent == agent["id"] and is_worker_run(run, worker)) for run in runs
-        )
+        agent["queued"] = queued[agent["id"]]
+        agent["running"] = running[agent["id"]]
+    task_data = {}
+    if view == "cards":
+        task_data["tasks"] = [card(task, worker) for task in tasks]
+    elif view != "summary":
+        task_data["tasks"] = [
+            {**TaskSerializer(task).data, "operations": projection(task, worker)} for task in tasks
+        ]
     return {
         **({"read_only": True} if settings.DEMO_MODE else {}),
-        "tasks": cards,
+        **({"project_activity": project_activity} if view in {"cards", "summary"} else {}),
+        **task_data,
         "counts": {group: counts[group] for group in GROUPS},
         "agents": agents,
         "worker": worker,

@@ -7,7 +7,14 @@ import {
   githubIssueUrl,
   listRepositories,
 } from './api'
-import type { OperationsOverview, Repository, Routing, Task } from './api'
+import type { ReactNode } from 'react'
+import type {
+  OperationsOverview,
+  Repository,
+  Routing,
+  Task,
+  TaskCard,
+} from './api'
 import { OperationsSummaryContext } from './operationsSummary'
 import TaskRoute from './TaskRoute'
 import { TaskAgent } from './TaskAgent'
@@ -52,6 +59,71 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
   day: 'numeric',
 })
 
+function isFullTask(task: TaskCard): task is Task {
+  return 'description' in task
+}
+
+function CardDetails({
+  card,
+  expanded,
+  children,
+}: {
+  card: TaskCard
+  expanded: boolean
+  children: (task: Task) => ReactNode
+}) {
+  const [details, setDetails] = useState<Task>()
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const id = card.id
+  const revision = card.revision
+  const task = isFullTask(card) ? card : details
+  const needsDetails = !task || task.revision < revision
+
+  useEffect(() => {
+    if (!expanded || !needsDetails) return
+    const controller = new AbortController()
+    void getTask(id, controller.signal).then(
+      (result) => {
+        if (controller.signal.aborted) return
+        setDetails(result)
+        setError('')
+      },
+      (cause) => {
+        if (!controller.signal.aborted)
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : 'Could not load task details.',
+          )
+      },
+    )
+    return () => controller.abort()
+  }, [expanded, id, needsDetails, retry, revision])
+
+  return (
+    <>
+      {expanded &&
+        needsDetails &&
+        (error ? (
+          <div className="feedback feedback-error" role="alert">
+            {error}{' '}
+            <button
+              type="button"
+              className="button button-link"
+              onClick={() => setRetry(retry + 1)}
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
+          <p role="status">Loading task details…</p>
+        ))}
+      {task && children(task)}
+    </>
+  )
+}
+
 export default function Board({
   scope,
   expandedTasks,
@@ -88,7 +160,7 @@ export default function Board({
   const { draft, prefill } = useTaskDraft()
   const publishSummary = useContext(OperationsSummaryContext)
   const [overview, setOverview] = useState<OperationsOverview | null>(null)
-  const [tasks, setTasks] = useState<Task[]>([])
+  const [tasks, setTasks] = useState<TaskCard[]>([])
   const restoreTaskFocus = useRef(returningTaskId)
   const [routing, setRouting] = useState<Routing | null>(null)
   const [repositories, setRepositories] = useState<Repository[]>([])
@@ -138,7 +210,7 @@ export default function Board({
     [scope],
   )
 
-  async function selectTask(task: Task, trigger?: HTMLElement) {
+  async function selectTask(task: TaskCard, trigger?: HTMLElement) {
     openingTask.current?.abort()
     if (!canEditBacklogTask(task) || overview?.read_only) {
       navigateTo(workspaceUrl(task.id, scope))
@@ -146,9 +218,16 @@ export default function Board({
     }
     const controller = new AbortController()
     openingTask.current = controller
-    const latest = await getTask(task.id, controller.signal).catch(() => task)
+    const latest = await getTask(task.id, controller.signal).catch((cause) => {
+      if (isFullTask(task)) return task
+      if (!controller.signal.aborted)
+        setSyncError(
+          cause instanceof Error ? cause.message : 'Could not open the task.',
+        )
+    })
     if (controller.signal.aborted) return
     openingTask.current = null
+    if (!latest) return
     if (!canEditBacklogTask(latest)) {
       navigateTo(workspaceUrl(latest.id, scope))
       return
@@ -276,7 +355,7 @@ export default function Board({
     })
   }
 
-  async function handleDelete(task: Task) {
+  async function handleDelete(task: TaskCard) {
     if (!window.confirm(`Delete "${task.title}"? This cannot be undone.`))
       return
     setDeletingId(task.id)
@@ -552,28 +631,40 @@ export default function Board({
                                 {task.operations?.reason ??
                                   taskCardStatus(task).label}
                               </p>
-                              {task.description && (
-                                <p className="task-description">
-                                  {task.description}
-                                </p>
-                              )}
-                              <fieldset
-                                className="demo-action-group"
-                                disabled={overview?.read_only}
+                              <CardDetails
+                                card={task}
+                                expanded={expandedTasks.has(task.id)}
                               >
-                                <CardWorkflow
-                                  task={task}
-                                  expanded={expandedTasks.has(task.id)}
-                                  busy={pendingTaskActions.has(task.id)}
-                                  repositories={repositories}
-                                  routing={routing}
-                                  onBusyChange={(busy) =>
-                                    setTaskActionPending(task.id, busy)
-                                  }
-                                  onTask={updateTask}
-                                  onReview={selectTask}
-                                />
-                              </fieldset>
+                                {(details) => (
+                                  <>
+                                    {details.description && (
+                                      <p className="task-description">
+                                        {details.description}
+                                      </p>
+                                    )}
+                                    <fieldset
+                                      className="demo-action-group"
+                                      disabled={
+                                        overview?.read_only ||
+                                        details.revision < task.revision
+                                      }
+                                    >
+                                      <CardWorkflow
+                                        task={details}
+                                        expanded={expandedTasks.has(task.id)}
+                                        busy={pendingTaskActions.has(task.id)}
+                                        repositories={repositories}
+                                        routing={routing}
+                                        onBusyChange={(busy) =>
+                                          setTaskActionPending(task.id, busy)
+                                        }
+                                        onTask={updateTask}
+                                        onReview={selectTask}
+                                      />
+                                    </fieldset>
+                                  </>
+                                )}
+                              </CardDetails>
                               <footer className="task-footer">
                                 <span>
                                   Added{' '}

@@ -13,7 +13,10 @@ import WorkflowsPage from '../features/workflows/WorkflowsPage'
 import SettingsPage from '../features/settings/SettingsPage'
 import { AgentActivity } from '../features/tasks/OperationsContext'
 import { OperationsSummaryContext } from '../features/tasks/operationsSummary'
-import { getOperations, type OperationsOverview } from '../features/tasks/api'
+import {
+  getOperationsSummary,
+  type OperationsSummary,
+} from '../features/tasks/api'
 
 const pages = [
   {
@@ -58,7 +61,7 @@ export default function App() {
 }
 
 function AppShell() {
-  const [summary, setSummary] = useState<OperationsOverview | null>(null)
+  const [summary, setSummary] = useState<OperationsSummary | null>(null)
   const [{ location, previousPath }, setLocation] = useState(() => ({
     location: new URL(window.location.href),
     previousPath: window.location.pathname,
@@ -113,7 +116,7 @@ function AppShell() {
     let timer: ReturnType<typeof setTimeout>
     async function refreshSummary() {
       try {
-        const updated = await getOperations(controller.signal, '', project)
+        const updated = await getOperationsSummary(controller.signal, project)
         if (!controller.signal.aborted) setSummary(updated)
       } catch {
         // Keep the sidebar's last known activity during a temporary failure.

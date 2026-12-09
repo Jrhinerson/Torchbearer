@@ -206,9 +206,28 @@ export interface Task {
   }
 }
 
-export interface OperationsOverview {
+export type TaskCard = Pick<
+  Task,
+  | 'id'
+  | 'title'
+  | 'github_repository'
+  | 'github_issue_number'
+  | 'routing_mode'
+  | 'stage_agents'
+  | 'status'
+  | 'revision'
+  | 'completed_at'
+  | 'created_at'
+  | 'operations'
+> & {
+  project: Pick<Project, 'id' | 'name' | 'path' | 'removed'> | null
+  workflow_snapshot: Pick<WorkflowSnapshot, 'name' | 'steps'>
+  latest_run: Pick<RunSummary, 'id' | 'stage' | 'agent' | 'state'> | null
+}
+
+export interface OperationsSummary {
   read_only?: boolean
-  tasks: Task[]
+  project_activity?: Record<string, { active?: number; needs_you?: number }>
   counts: Record<'backlog' | 'active' | 'needs_you' | 'done', number>
   agents: (Routing['agents'][number] & { queued: number; running: number })[]
   worker: Routing['worker']
@@ -216,9 +235,19 @@ export interface OperationsOverview {
   filters: { project: string; q: string }
 }
 
+export interface OperationsOverview extends OperationsSummary {
+  tasks: TaskCard[]
+}
+
 export const getOperations = (signal?: AbortSignal, query = '', project = '') =>
   requestJson<OperationsOverview>(
-    `operations/?${new URLSearchParams({ q: query, project })}`,
+    `operations/?${new URLSearchParams({ q: query, project, view: 'cards' })}`,
+    { signal },
+  )
+
+export const getOperationsSummary = (signal: AbortSignal, project: string) =>
+  requestJson<OperationsSummary>(
+    `operations/?${new URLSearchParams({ project, view: 'summary' })}`,
     { signal },
   )
 

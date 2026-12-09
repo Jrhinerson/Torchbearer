@@ -1,9 +1,9 @@
-import type { OperationsOverview } from './api'
+import type { OperationsSummary } from './api'
 
 export function AgentActivity({
   summary,
 }: {
-  summary: OperationsOverview | null
+  summary: OperationsSummary | null
 }) {
   if (!summary) return null
   return (
