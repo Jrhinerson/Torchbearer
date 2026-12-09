@@ -228,6 +228,7 @@ export type TaskCard = Pick<
 
 export interface OperationsSummary {
   read_only?: boolean
+  change_cursor?: number
   project_activity?: Record<string, { active?: number; needs_you?: number }>
   counts: Record<'backlog' | 'active' | 'needs_you' | 'done', number>
   agents: (Routing['agents'][number] & { queued: number; running: number })[]
@@ -269,6 +270,13 @@ export const getOperationsSummary = (signal: AbortSignal, project: string) =>
     `operations/?${new URLSearchParams({ project, view: 'summary' })}`,
     { signal },
   )
+
+export function watchOperations(cursor: number, refresh: () => void) {
+  if (typeof EventSource === 'undefined') return
+  const events = new EventSource(`/api/v1/operations/events/?after=${cursor}`)
+  events.addEventListener('change', refresh)
+  return events
+}
 
 export interface FlowNode {
   id: string

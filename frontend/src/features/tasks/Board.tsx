@@ -7,6 +7,7 @@ import {
   githubIssueUrl,
   listRepositories,
   operationsPageSize,
+  watchOperations,
 } from './api'
 import type { ReactNode } from 'react'
 import type {
@@ -249,8 +250,20 @@ export default function Board({
   useEffect(() => {
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
+    let stream: EventSource | undefined
+    let refreshing = false
+    let pending = false
     let initial = true
+    function onChange() {
+      if (controller.signal.aborted) return
+      if (refreshing) pending = true
+      else {
+        clearTimeout(timer)
+        void refresh()
+      }
+    }
     async function refresh() {
+      refreshing = true
       const version = mutation.current
       try {
         const [updated, configuration, registered] = await Promise.all([
@@ -267,6 +280,12 @@ export default function Board({
           setTasks(updated.tasks)
           setOverview(updated)
           publishSummary?.(updated)
+          if (
+            !stream &&
+            !updated.read_only &&
+            updated.change_cursor !== undefined
+          )
+            stream = watchOperations(updated.change_cursor, onChange)
           if (configuration) setRouting(configuration)
           else
             setRouting((current) =>
@@ -289,9 +308,11 @@ export default function Board({
           else setSyncError(message)
         }
       } finally {
+        refreshing = false
         if (!controller.signal.aborted) {
           setLoading(false)
-          timer = setTimeout(() => void refresh(), 2000)
+          timer = setTimeout(() => void refresh(), pending ? 0 : 2000)
+          pending = false
         }
       }
     }
@@ -299,6 +320,7 @@ export default function Board({
     return () => {
       controller.abort()
       clearTimeout(timer)
+      stream?.close()
     }
   }, [reload, publishSummary, scope, knownScope, returningTaskId])
 

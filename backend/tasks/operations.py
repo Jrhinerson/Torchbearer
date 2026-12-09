@@ -16,6 +16,7 @@ from workflows.profiles import workflow_snapshot
 
 from .cli import agent_catalog
 from .models import AgentRun, Task
+from .operations_events import version as operations_version
 from .routing import NEXT_STAGE, Stage, agent_for
 from .run_usage import summarize_usage
 from .serializers import DecisionSerializer, RunSerializer, TaskSerializer
@@ -365,11 +366,12 @@ def board_summary(queryset, worker, filters):
 
 
 def board_page(params, view):
+    change_cursor = operations_version()
     filtered_tasks, filters = filtered(Task.objects.all(), params)
     queryset = board_queryset(filtered_tasks)
     worker = worker_status()
     if view == "summary":
-        return board_summary(queryset, worker, filters)
+        return {**board_summary(queryset, worker, filters), "change_cursor": change_cursor}
 
     group = params.get("group", "")
     cursor = params.get("cursor", "")
@@ -419,6 +421,7 @@ def board_page(params, view):
         **board_summary(queryset, worker, filters),
         "tasks": [card(task, worker) for task in cards],
         "cursors": cursors,
+        "change_cursor": change_cursor,
     }
 
 

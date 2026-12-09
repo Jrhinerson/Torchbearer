@@ -124,6 +124,7 @@ async function benchmark(size, repeat, executable) {
       timeout: 75000,
     })
     const board = await app.firstWindow({ timeout: 75000 })
+    board.on('pageerror', (error) => console.error(error))
     await waitForCard(board, fixture.title)
     const coldLaunchMs = Date.now() - launched
     const transitionMs = await sampleTransitions(
@@ -136,10 +137,15 @@ async function benchmark(size, repeat, executable) {
     await board
       .getByRole('button', { name: `Open ${fixture.title}`, exact: true })
       .click()
-    await board
-      .getByRole('list', { name: 'Planning conversation' })
-      .getByText('Attempt 500', { exact: true })
-      .waitFor()
+    try {
+      await board
+        .getByRole('list', { name: 'Planning conversation' })
+        .getByText('Attempt 500', { exact: true })
+        .waitFor()
+    } catch (error) {
+      console.error((await board.locator('main').innerText()).slice(0, 2000))
+      throw error
+    }
     const workspaceMs = Date.now() - opening
     const transfer = await board.evaluate(() =>
       performance

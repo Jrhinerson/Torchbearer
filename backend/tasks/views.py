@@ -54,6 +54,22 @@ class OperationsView(LocalView):
         return Response(overview(request.query_params))
 
 
+class OperationsEventsView(View):
+    def get(self, request):
+        from .operations_events import stream
+
+        raw = request.headers.get("Last-Event-ID") or request.GET.get("after", "0")
+        try:
+            after = max(0, min(int(raw), 2**63 - 1))
+        except ValueError:
+            after = 0
+        return StreamingHttpResponse(
+            stream(after),
+            content_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
+
+
 class ActivityView(LocalView):
     def get(self, request):
         from .activity import activity

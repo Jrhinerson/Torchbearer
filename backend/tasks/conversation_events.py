@@ -10,7 +10,7 @@ from .models import AgentRun, ConversationEvent
 
 RETAINED_EVENTS = 160
 TEXT_LIMIT = 24000
-# Waitress uses four threads by default. Keep room for actions and snapshots.
+# Bound the conversation streams independently of board streams and normal actions.
 STREAM_SLOTS = threading.BoundedSemaphore(2)
 
 

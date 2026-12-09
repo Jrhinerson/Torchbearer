@@ -176,6 +176,13 @@ class ConversationEvent(models.Model):
         indexes = [models.Index(fields=["task", "id"])]
 
 
+class OperationsChange(models.Model):
+    """A replay position for committed board updates, including task deletion."""
+
+    task_id = models.UUIDField(null=True)
+    deleted = models.BooleanField(default=False)
+
+
 class ConversationInput(models.Model):
     class Kind(models.TextChoices):
         QUEUE = "queue", "Queue"

@@ -15,6 +15,7 @@ import { AgentActivity } from '../features/tasks/OperationsContext'
 import { OperationsSummaryContext } from '../features/tasks/operationsSummary'
 import {
   getOperationsSummary,
+  watchOperations,
   type OperationsSummary,
 } from '../features/tasks/api'
 
@@ -114,21 +115,44 @@ function AppShell() {
     if (!inWorkspace) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
+    let stream: EventSource | undefined
+    let refreshing = false
+    let pending = false
+    function onChange() {
+      if (controller.signal.aborted) return
+      if (refreshing) pending = true
+      else {
+        clearTimeout(timer)
+        void refreshSummary()
+      }
+    }
     async function refreshSummary() {
+      refreshing = true
       try {
         const updated = await getOperationsSummary(controller.signal, project)
-        if (!controller.signal.aborted) setSummary(updated)
+        if (!controller.signal.aborted) {
+          setSummary(updated)
+          if (
+            !stream &&
+            !updated.read_only &&
+            updated.change_cursor !== undefined
+          )
+            stream = watchOperations(updated.change_cursor, onChange)
+        }
       } catch {
         // Keep the sidebar's last known activity during a temporary failure.
       } finally {
+        refreshing = false
         if (!controller.signal.aborted)
-          timer = setTimeout(() => void refreshSummary(), 2000)
+          timer = setTimeout(() => void refreshSummary(), pending ? 0 : 2000)
+        pending = false
       }
     }
     void refreshSummary()
     return () => {
       controller.abort()
       clearTimeout(timer)
+      stream?.close()
     }
   }, [inWorkspace, project])
 

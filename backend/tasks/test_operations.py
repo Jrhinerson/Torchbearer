@@ -1,11 +1,12 @@
 import uuid
 
 import pytest
+from django.db import transaction
 from django.utils import timezone
 from rest_framework.test import APIClient
 from workflows.profiles import built_in_profile
 
-from .models import AgentRun, Decision, Task, WorkerStatus
+from .models import AgentRun, Decision, OperationsChange, Task, WorkerStatus
 
 pytestmark = pytest.mark.django_db
 
@@ -82,7 +83,7 @@ def test_compact_operations_views_preserve_counts_and_card_state(django_assert_n
     full = client.get(endpoint).json()
     with django_assert_num_queries(3):
         cards = client.get(endpoint + "&view=cards").json()
-    with django_assert_num_queries(3):
+    with django_assert_num_queries(4):
         summary = client.get(endpoint + "&view=summary").json()
 
     for name in ("counts", "agents", "worker", "filters"):
@@ -112,6 +113,30 @@ def test_board_pages_keep_totals_and_stable_order_after_insert():
     assert second["cursors"] == {}
     anchored = client.get(endpoint, {"view": "board", "anchor": ordered[-1]}).json()
     assert anchored["tasks"][-1]["id"] == ordered[-1]
+
+
+def test_operations_change_stream_replays_only_committed_changes():
+    client = APIClient()
+    task = Task.objects.create(title="Before change")
+    task_id = task.pk
+    cursor = client.get("/api/v1/operations/?view=board").json()["change_cursor"]
+    with transaction.atomic():
+        Task.objects.filter(pk=task_id).update(title="Rolled back")
+        transaction.set_rollback(True)
+    assert not OperationsChange.objects.filter(pk__gt=cursor).exists()
+
+    Task.objects.filter(pk=task_id).update(title="Committed")
+    task.delete()
+    response = client.get(f"/api/v1/operations/events/?after={cursor}")
+    stream = iter(response.streaming_content)
+    try:
+        assert next(stream).startswith(b"retry:")
+        frame = next(stream).decode()
+        assert "event: change" in frame
+        assert f'["{task_id}", false]' in frame
+        assert f'["{task_id}", true]' in frame
+    finally:
+        response.close()
 
 
 def test_handoff_identifies_receiving_agent_instead_of_previous_author():
