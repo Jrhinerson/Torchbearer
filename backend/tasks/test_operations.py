@@ -94,6 +94,26 @@ def test_compact_operations_views_preserve_counts_and_card_state(django_assert_n
     assert full["tasks"][0]["description"] == "Full description"
 
 
+def test_board_pages_keep_totals_and_stable_order_after_insert():
+    tasks = Task.objects.bulk_create(Task(title=f"Page task {index}") for index in range(29))
+    Task.objects.filter(pk__in=[task.pk for task in tasks]).update(created_at=timezone.now())
+    ordered = [str(task.pk) for task in sorted(tasks, key=lambda task: task.pk, reverse=True)]
+    client = APIClient()
+    endpoint = "/api/v1/operations/"
+    first = client.get(endpoint, {"view": "board"}).json()
+    assert first["counts"]["backlog"] == 29
+    assert [row["id"] for row in first["tasks"]] == ordered[:24]
+    Task.objects.create(title="Inserted while paging")
+    second = client.get(
+        endpoint, {"view": "board", "group": "backlog", "cursor": first["cursors"]["backlog"]}
+    ).json()
+    assert second["counts"]["backlog"] == 30
+    assert [row["id"] for row in second["tasks"]] == ordered[24:]
+    assert second["cursors"] == {}
+    anchored = client.get(endpoint, {"view": "board", "anchor": ordered[-1]}).json()
+    assert anchored["tasks"][-1]["id"] == ordered[-1]
+
+
 def test_handoff_identifies_receiving_agent_instead_of_previous_author():
     task = Task.objects.create(title="Hand off to Pi", status="integrate", routing_mode="hybrid")
     AgentRun.objects.create(task=task, stage="plan", agent="codex", state="succeeded", sequence=1)

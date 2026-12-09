@@ -6,10 +6,12 @@ import {
   getTask,
   githubIssueUrl,
   listRepositories,
+  operationsPageSize,
 } from './api'
 import type { ReactNode } from 'react'
 import type {
   OperationsOverview,
+  OperationsGroup,
   Repository,
   Routing,
   Task,
@@ -58,6 +60,9 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
   month: 'short',
   day: 'numeric',
 })
+
+// Keep loaded columns when returning from a task workspace.
+const boardLimits = new Map<string, Partial<Record<OperationsGroup, number>>>()
 
 function isFullTask(task: TaskCard): task is Task {
   return 'description' in task
@@ -161,6 +166,8 @@ export default function Board({
   const publishSummary = useContext(OperationsSummaryContext)
   const [overview, setOverview] = useState<OperationsOverview | null>(null)
   const [tasks, setTasks] = useState<TaskCard[]>([])
+  const [loadingMore, setLoadingMore] = useState<OperationsGroup | null>(null)
+  const paging = useRef<AbortController | null>(null)
   const restoreTaskFocus = useRef(returningTaskId)
   const [routing, setRouting] = useState<Routing | null>(null)
   const [repositories, setRepositories] = useState<Repository[]>([])
@@ -237,6 +244,7 @@ export default function Board({
   }
 
   useEffect(() => () => openingTask.current?.abort(), [scope])
+  useEffect(() => () => paging.current?.abort(), [scope])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -246,7 +254,12 @@ export default function Board({
       const version = mutation.current
       try {
         const [updated, configuration, registered] = await Promise.all([
-          getOperations(controller.signal, '', knownScope ? scope : ''),
+          getOperations(
+            controller.signal,
+            knownScope ? scope : '',
+            boardLimits.get(scope),
+            returningTaskId,
+          ),
           initial ? getRouting(controller.signal) : Promise.resolve(null),
           initial ? listRepositories(controller.signal) : Promise.resolve(null),
         ])
@@ -287,7 +300,52 @@ export default function Board({
       controller.abort()
       clearTimeout(timer)
     }
-  }, [reload, publishSummary, scope, knownScope])
+  }, [reload, publishSummary, scope, knownScope, returningTaskId])
+
+  async function loadMore(group: OperationsGroup, cursor: string) {
+    if (paging.current && !paging.current.signal.aborted) return
+    const controller = new AbortController()
+    paging.current = controller
+    setLoadingMore(group)
+    const version = ++mutation.current
+    try {
+      const page = await getOperations(
+        controller.signal,
+        scope,
+        {},
+        undefined,
+        { group, cursor },
+      )
+      if (controller.signal.aborted) return
+      const limits = boardLimits.get(scope) ?? {}
+      const limit = (limits[group] ?? operationsPageSize) + page.tasks.length
+      boardLimits.set(scope, { ...limits, [group]: limit })
+      if (version === mutation.current) {
+        setTasks((current) => {
+          const ids = new Set(current.map((task) => task.id))
+          return [...current, ...page.tasks.filter((task) => !ids.has(task.id))]
+        })
+        setOverview(
+          (current) =>
+            current && {
+              ...current,
+              cursors: { ...current.cursors, [group]: page.cursors?.[group] },
+            },
+        )
+      }
+      setReload((value) => value + 1)
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        setSyncError(
+          cause instanceof Error ? cause.message : 'Could not load more tasks.',
+        )
+    } finally {
+      if (paging.current === controller) {
+        paging.current = null
+        setLoadingMore(null)
+      }
+    }
+  }
 
   useEffect(() => {
     const id = restoreTaskFocus.current
@@ -483,6 +541,8 @@ export default function Board({
                 (task) => (task.operations?.group ?? 'backlog') === column.id,
               )
               const isBacklog = column.id === 'backlog'
+              const total = overview?.counts[column.id] ?? columnTasks.length
+              const cursor = overview?.cursors?.[column.id]
               return (
                 <section
                   className="workflow-column"
@@ -498,9 +558,9 @@ export default function Board({
                     </h2>
                     <span
                       className="badge task-count"
-                      aria-label={`${columnTasks.length} ${column.title} tasks`}
+                      aria-label={`${total} ${column.title} tasks`}
                     >
-                      {columnTasks.length}
+                      {total}
                     </span>
                   </div>
                   <p className="workflow-hint column-description">
@@ -715,6 +775,17 @@ export default function Board({
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {cursor && (
+                    <button
+                      type="button"
+                      className="button button-link"
+                      disabled={Boolean(loadingMore)}
+                      aria-label={`Load more ${column.title} tasks`}
+                      onClick={() => void loadMore(column.id, cursor)}
+                    >
+                      {loadingMore === column.id ? 'Loading…' : 'Load more'}
+                    </button>
                   )}
                 </section>
               )

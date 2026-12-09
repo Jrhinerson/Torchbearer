@@ -235,15 +235,33 @@ export interface OperationsSummary {
   filters: { project: string; q: string }
 }
 
+export type OperationsGroup = keyof OperationsSummary['counts']
+
 export interface OperationsOverview extends OperationsSummary {
   tasks: TaskCard[]
+  cursors?: Partial<Record<OperationsGroup, string>>
 }
 
-export const getOperations = (signal?: AbortSignal, query = '', project = '') =>
-  requestJson<OperationsOverview>(
-    `operations/?${new URLSearchParams({ q: query, project, view: 'cards' })}`,
-    { signal },
-  )
+export const operationsPageSize = 24
+
+export function getOperations(
+  signal?: AbortSignal,
+  project = '',
+  limits: Partial<Record<OperationsGroup, number>> = {},
+  anchor?: string,
+  page?: { group: OperationsGroup; cursor: string },
+) {
+  const params = new URLSearchParams({ q: '', project, view: 'board' })
+  for (const [group, limit] of Object.entries(limits)) {
+    params.set(`limit_${group}`, String(limit))
+  }
+  if (anchor) params.set('anchor', anchor)
+  if (page) {
+    params.set('group', page.group)
+    params.set('cursor', page.cursor)
+  }
+  return requestJson<OperationsOverview>(`operations/?${params}`, { signal })
+}
 
 export const getOperationsSummary = (signal: AbortSignal, project: string) =>
   requestJson<OperationsSummary>(

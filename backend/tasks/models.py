@@ -67,6 +67,10 @@ class Task(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["-created_at", "-id"], name="task_board_order"),
+            models.Index(fields=["project", "-created_at", "-id"], name="task_project_board_order"),
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=(
