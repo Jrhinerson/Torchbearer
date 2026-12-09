@@ -521,8 +521,11 @@ export function deleteTask(id: string) {
   return writeJson<void>(`tasks/${encodeURIComponent(id)}/`, 'DELETE')
 }
 
-export const getRouting = (signal?: AbortSignal) =>
-  requestJson<Routing>('routing/', { signal })
+export const getRouting = (signal?: AbortSignal, discover = true) =>
+  requestJson<Routing>('routing/', {
+    signal,
+    headers: discover ? undefined : { 'X-Torchbearer-Routing': 'availability' },
+  })
 export const agentLabel = (agent: Agent, routing: Routing | null) =>
   routing?.agents.find((entry) => entry.id === agent)?.label ?? agent
 export const listRepositories = (signal?: AbortSignal) =>

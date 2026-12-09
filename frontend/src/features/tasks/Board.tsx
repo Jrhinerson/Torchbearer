@@ -24,7 +24,7 @@ import { TaskAgent } from './TaskAgent'
 import { canEditBacklogTask, taskCardStatus } from './taskCardStatus'
 import TaskComposer from './TaskComposer'
 import type { TaskComposerMode } from './TaskComposer'
-import { CardWorkflow } from './TaskWorkflow'
+import { CardWorkflow } from './CardWorkflow'
 import { workspaceUrl } from './workspaceUrl'
 import CloneStatus from '../projects/CloneStatus'
 import GitHubIssuePicker from './GitHubIssuePicker'
@@ -273,7 +273,9 @@ export default function Board({
             boardLimits.get(scope),
             returningTaskId,
           ),
-          initial ? getRouting(controller.signal) : Promise.resolve(null),
+          initial
+            ? getRouting(controller.signal, false)
+            : Promise.resolve(null),
           initial ? listRepositories(controller.signal) : Promise.resolve(null),
         ])
         if (!controller.signal.aborted && version === mutation.current) {

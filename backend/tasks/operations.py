@@ -351,7 +351,7 @@ def board_summary(queryset, worker, filters):
             queued[run.agent] += 1
         if is_worker_run(run, worker):
             running[run.agent] += 1
-    agents = agent_catalog()
+    agents = agent_catalog(discover=False)
     for agent in agents:
         agent.update(queued=queued[agent["id"]], running=running[agent["id"]])
     return {
@@ -447,21 +447,20 @@ def overview(params):
             queued[run.agent] += 1
         if is_worker_run(run, worker):
             running[run.agent] += 1
-    agents = agent_catalog()
+    agents = agent_catalog(discover=view != "cards")
     for agent in agents:
         agent["queued"] = queued[agent["id"]]
         agent["running"] = running[agent["id"]]
-    task_data = {}
     if view == "cards":
-        task_data["tasks"] = [card(task, worker) for task in tasks]
-    elif view != "summary":
-        task_data["tasks"] = [
+        task_data = [card(task, worker) for task in tasks]
+    else:
+        task_data = [
             {**TaskSerializer(task).data, "operations": projection(task, worker)} for task in tasks
         ]
     return {
         **({"read_only": True} if settings.DEMO_MODE else {}),
-        **({"project_activity": project_activity} if view in {"cards", "summary"} else {}),
-        **task_data,
+        **({"project_activity": project_activity} if view == "cards" else {}),
+        "tasks": task_data,
         "counts": {group: counts[group] for group in GROUPS},
         "agents": agents,
         "worker": worker,

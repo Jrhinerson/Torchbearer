@@ -86,8 +86,11 @@ def test_compact_operations_views_preserve_counts_and_card_state(django_assert_n
     with django_assert_num_queries(4):
         summary = client.get(endpoint + "&view=summary").json()
 
-    for name in ("counts", "agents", "worker", "filters"):
+    for name in ("counts", "worker", "filters"):
         assert cards[name] == summary[name] == full[name]
+    assert cards["agents"] == summary["agents"]
+    assert all("models" in agent for agent in full["agents"])
+    assert all("models" not in agent for agent in summary["agents"])
     assert "tasks" not in summary
     assert cards["tasks"][0]["operations"] == full["tasks"][0]["operations"]
     assert cards["tasks"][0]["latest_run"]["state"] == "queued"

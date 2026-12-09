@@ -4,11 +4,14 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 from functools import lru_cache
 from pathlib import Path
 
 EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
+CLI_PROBE_LOCK = threading.Lock()
+CATALOG_SIZE = 4 * 1024 * 1024
 
 
 def model_entry(model_id, label, efforts=(), fast=False):
@@ -21,7 +24,7 @@ def model_entry(model_id, label, efforts=(), fast=False):
 
 
 @lru_cache(maxsize=24)
-def cli_output(command, args, bucket):
+def _cli_output(command, args, bucket):
     try:
         result = subprocess.run(
             [*command, *args],
@@ -38,6 +41,20 @@ def cli_output(command, args, bucket):
         return ""
 
 
+def cli_output(command, args, bucket):
+    with CLI_PROBE_LOCK:
+        return _cli_output(command, args, bucket)
+
+
+@lru_cache(maxsize=8)
+def _codex_entries(path, identity):
+    with path.open("rb") as source:
+        content = source.read(CATALOG_SIZE + 1)
+    if len(content) > CATALOG_SIZE:
+        raise ValueError("Oversized catalog")
+    return json.loads(content)["models"]
+
+
 def capabilities(agent, command=None):
     models = [model_entry("", "Provider default")]
     note = "Model discovery unavailable; provider defaults remain available."
@@ -45,9 +62,12 @@ def capabilities(agent, command=None):
         try:
             home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
             path = home / "models_cache.json"
-            if path.stat().st_size > 4 * 1024 * 1024:
+            info = path.stat()
+            if info.st_size > CATALOG_SIZE:
                 raise ValueError("Oversized catalog")
-            entries = json.loads(path.read_text(encoding="utf-8"))["models"]
+            entries = _codex_entries(
+                path, (info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino)
+            )
             for entry in entries:
                 if entry.get("visibility") != "list" or not isinstance(entry.get("slug"), str):
                     continue

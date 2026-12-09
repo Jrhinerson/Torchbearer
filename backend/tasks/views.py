@@ -40,10 +40,13 @@ class RoutingView(LocalView):
         return Response(
             {
                 **({"read_only": True} if settings.DEMO_MODE else {}),
-                "agents": agent_catalog(),
+                "agents": agent_catalog(
+                    discover=request.headers.get("X-Torchbearer-Routing") != "availability"
+                ),
                 "approaches": [{"id": mode, "label": mode.label} for mode in Approach],
                 "worker": worker_status(),
-            }
+            },
+            headers={"Vary": "X-Torchbearer-Routing"},
         )
 
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import AppUpdates from './AppUpdates'
 import type { MouseEvent } from 'react'
 import { locationChanged, navigateTo } from '../lib/navigation'
@@ -7,10 +7,7 @@ import ProjectSidebar from '../features/projects/ProjectSidebar'
 import { projectUrl } from '../features/projects/projectUrl'
 import { TaskDraftProvider } from '../features/tasks/taskDraft'
 import Board from '../features/tasks/Board'
-import { TaskWorkspacePage } from '../features/tasks/TaskWorkflow'
 import { workspacePath } from '../features/tasks/workspaceUrl'
-import WorkflowsPage from '../features/workflows/WorkflowsPage'
-import SettingsPage from '../features/settings/SettingsPage'
 import { AgentActivity } from '../features/tasks/OperationsContext'
 import { OperationsSummaryContext } from '../features/tasks/operationsSummary'
 import {
@@ -18,6 +15,14 @@ import {
   watchOperations,
   type OperationsSummary,
 } from '../features/tasks/api'
+
+const WorkflowsPage = lazy(() => import('../features/workflows/WorkflowsPage'))
+const SettingsPage = lazy(() => import('../features/settings/SettingsPage'))
+const TaskWorkspacePage = lazy(() =>
+  import('../features/tasks/TaskWorkflow').then((module) => ({
+    default: module.TaskWorkspacePage,
+  })),
+)
 
 const pages = [
   {
@@ -246,30 +251,36 @@ function AppShell() {
           </aside>
           <div className="app-content">
             <main ref={main} tabIndex={-1} aria-label={pageLabel}>
-              {workspaceId ? (
-                <TaskWorkspacePage
-                  key={`${workspaceId}:${selectedRunId ?? ''}`}
-                  taskId={workspaceId}
-                  boardUrl={projectUrl(project)}
-                  selectedRunId={selectedRunId}
-                />
-              ) : Page === Board ? (
-                <Board
-                  scope={project}
-                  expandedTasks={expandedTasks}
-                  onToggleTask={toggleTask}
-                  returningTaskId={returningTaskId}
-                />
-              ) : Page === SettingsPage ? (
-                <SettingsPage projectId={project} />
-              ) : Page ? (
-                <WorkflowsPage />
-              ) : (
-                <section className="placeholder-page">
-                  <h1>Page not found</h1>
-                  <p>Choose a page from the navigation to continue.</p>
-                </section>
-              )}
+              <Suspense
+                fallback={
+                  <p role="status">Loading {pageLabel.toLowerCase()}…</p>
+                }
+              >
+                {workspaceId ? (
+                  <TaskWorkspacePage
+                    key={`${workspaceId}:${selectedRunId ?? ''}`}
+                    taskId={workspaceId}
+                    boardUrl={projectUrl(project)}
+                    selectedRunId={selectedRunId}
+                  />
+                ) : Page === Board ? (
+                  <Board
+                    scope={project}
+                    expandedTasks={expandedTasks}
+                    onToggleTask={toggleTask}
+                    returningTaskId={returningTaskId}
+                  />
+                ) : Page === SettingsPage ? (
+                  <SettingsPage projectId={project} />
+                ) : Page ? (
+                  <WorkflowsPage />
+                ) : (
+                  <section className="placeholder-page">
+                    <h1>Page not found</h1>
+                    <p>Choose a page from the navigation to continue.</p>
+                  </section>
+                )}
+              </Suspense>
             </main>
             <footer className="app-footer">
               <span>Psalm 119:105</span>
