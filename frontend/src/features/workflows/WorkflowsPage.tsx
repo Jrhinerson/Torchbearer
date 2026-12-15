@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { locationChanged, navigateTo } from '../../lib/navigation'
 import { listWorkflows, listWorkTypes } from './api'
 import type { WorkflowDefinition, WorkType } from './api'
-import { AssignmentMatrix } from './AssignmentMatrix'
+import { WorkflowAssignments } from './WorkflowAssignments'
 import { WorkflowSkillsLibrary } from './WorkflowSkillsLibrary'
 import { useSkillsCatalogue } from './useSkillsCatalogue'
 import './workflow-map.css'
@@ -144,7 +144,7 @@ export default function WorkflowsPage() {
           hidden={location.tab !== 'assignments'}
           className="workflow-assignments"
         >
-          <AssignmentMatrix
+          <WorkflowAssignments
             workTypes={workTypes}
             workflows={catalogue.workflows}
             onMap={(key) => navigate('map', key)}

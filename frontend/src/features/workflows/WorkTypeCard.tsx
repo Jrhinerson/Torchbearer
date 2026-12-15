@@ -33,38 +33,40 @@ export function WorkTypeCard({
     workflows.find((w) => w.key === key)?.name ?? 'Workflow unavailable'
   return (
     <article
-      className="work-type-card"
+      className="work-type-card surface"
       aria-labelledby={'work-type-' + workType.key}
       data-edited={changed}
     >
-      <div>
+      <header className="work-type-heading">
         <h2 id={'work-type-' + workType.key}>{workType.name}</h2>
+        <span className="badge" data-custom={custom}>
+          {changed
+            ? 'Unsaved change'
+            : custom
+              ? 'Custom assignment'
+              : 'Recommended'}
+        </span>
+      </header>
+      <p className="work-type-description">{workType.description}</p>
+      <label className="work-type-assignment">
         <small className="work-type-current">
           Assigned: {label(workType.assigned_workflow)}
         </small>
-      </div>
-      <p className="work-type-description">{workType.description}</p>
-      <select
-        className="field"
-        aria-label={'Workflow for ' + workType.name}
-        value={selected}
-        disabled={busy}
-        onChange={(e) => onChoose(e.target.value)}
-      >
-        {workflows.map((workflow) => (
-          <option value={workflow.key} key={workflow.key}>
-            {workflow.name}
-          </option>
-        ))}
-      </select>
-      <span className="badge" data-custom={custom}>
-        {changed
-          ? 'Unsaved change'
-          : custom
-            ? 'Custom assignment'
-            : 'Recommended'}
-      </span>
-      <div className="row-tools">
+        <select
+          className="field"
+          aria-label={'Workflow for ' + workType.name}
+          value={selected}
+          disabled={busy}
+          onChange={(e) => onChoose(e.target.value)}
+        >
+          {workflows.map((workflow) => (
+            <option value={workflow.key} key={workflow.key}>
+              {workflow.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="work-type-actions">
         {changed ? (
           <>
             <button

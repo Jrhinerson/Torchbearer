@@ -15,7 +15,7 @@ interface Edit {
   error?: string
 }
 
-export function AssignmentMatrix({
+export function WorkflowAssignments({
   workTypes,
   workflows,
   onUpdate,
@@ -141,13 +141,6 @@ export function AssignmentMatrix({
             : 'No work types are available.'}
         </p>
       )}
-      <div className="matrix-heading" aria-hidden="true">
-        <span>Work type</span>
-        <span>Scope</span>
-        <span>Assigned workflow</span>
-        <span>Status</span>
-        <span>Actions</span>
-      </div>
       <ul className="work-types-list" aria-label="Work types">
         {visible.map((item) => (
           <li key={item.key}>

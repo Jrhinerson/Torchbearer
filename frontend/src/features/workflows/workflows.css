@@ -78,34 +78,38 @@
   max-width: 100%;
 }
 .work-types-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+  gap: var(--space-3);
   list-style: none;
   padding: 0;
   margin: 0;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
+}
+.work-type-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+  padding: var(--space-4);
   border-radius: var(--radius-card);
-}
-.work-types-list li + li {
-  border-top: 1px solid var(--color-border);
-}
-.work-type-card,
-.matrix-heading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  align-items: center;
-  padding: 12px;
 }
 .work-type-card > * {
   min-width: 0;
 }
-.matrix-heading {
-  display: none;
-  text-transform: uppercase;
-  font-size: var(--text-meta);
-  letter-spacing: 0.05em;
-  color: var(--color-text-muted);
-  padding-block: 0;
+.work-type-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.work-type-heading h2 {
+  flex: 1 1 10rem;
+  margin: 0;
+}
+.work-type-assignment {
+  display: grid;
+  gap: 5px;
+  margin-top: auto;
 }
 .work-type-card .button,
 .work-type-card select {
@@ -114,7 +118,6 @@
   font-size: var(--text-compact);
 }
 .work-type-card .badge {
-  justify-self: start;
   color: var(--color-success);
   background: var(--color-success-surface);
   border-radius: var(--radius-pill);
@@ -131,7 +134,7 @@
 .work-type-card[data-edited='true'] select {
   border-color: var(--color-warning);
 }
-.row-tools,
+.work-type-actions,
 .assignment-save {
   display: flex;
   gap: 4px;
@@ -140,11 +143,6 @@
 }
 .work-type-notice:empty {
   display: none;
-}
-.work-type-notice,
-.work-type-preview,
-.work-type-card .feedback {
-  grid-column: 1/-1;
 }
 .assignment-save {
   position: sticky;
@@ -158,29 +156,17 @@
   overflow: auto;
   font-size: var(--text-compact);
 }
-@container (min-width:54rem) {
-  .matrix-heading,
-  .work-type-card {
-    display: grid;
-    grid-template-columns: 1.05fr 1.1fr 1.1fr 8.6rem 8.5rem;
-  }
-  .work-type-description {
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+@media (max-width: 760px) {
+  .assignment-save {
+    bottom: calc(60px + env(safe-area-inset-bottom));
   }
 }
 
-.workflow-assignments,
-.work-types-list {
-  grid-template-columns: minmax(0, 1fr);
-}
 .workflows-toolbar,
 .work-types-list li {
   min-width: 0;
 }
-.row-tools .button,
+.work-type-actions .button,
 .assignment-save .button {
   max-width: 100%;
   min-width: 0;

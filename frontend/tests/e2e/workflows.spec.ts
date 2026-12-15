@@ -202,9 +202,13 @@ test('fills the content width and stays readable at narrow widths', async ({
     await page.setViewportSize({ width, height: 900 })
     const first = (await cards.nth(0).boundingBox())!
     const next = (await cards.nth(1).boundingBox())!
-    expect(next.y).toBeGreaterThanOrEqual(first.y + first.height)
-    expect(first.width).toBeGreaterThan(width * 0.7)
-    await expect(page.locator('.matrix-heading')).toBeVisible()
+    expect(next.x).toBeGreaterThan(first.x + first.width)
+    expect(next.y).toBe(first.y)
+    const grid = (await page
+      .getByRole('list', { name: 'Work types' })
+      .boundingBox())!
+    const content = (await page.getByRole('main').boundingBox())!
+    expect(grid.width).toBeGreaterThan(content.width - 80)
   }
   await page.setViewportSize({ width: 320, height: 700 })
   const firstNarrow = (await cards.nth(0).boundingBox())!
