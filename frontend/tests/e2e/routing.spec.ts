@@ -563,11 +563,9 @@ test('prevents approval after the reviewed code changes', async ({ page }) => {
   )
   await expect(approve).toBeDisabled({ timeout: 10000 })
   await expect(
-    review
-      .getByRole('complementary', { name: 'Task details and actions' })
-      .getByText(
-        /Review is unavailable until the current workspace matches this result/,
-      ),
+    review.getByText(
+      'Workspace changes have made this result stale. Request a new reply before approving.',
+    ),
   ).toBeVisible()
 })
 

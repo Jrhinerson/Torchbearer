@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { navigateTo } from '../../lib/navigation'
 import type { OperationsOverview } from '../tasks/api'
 import ProjectIcon from './ProjectIcon'
@@ -30,6 +30,12 @@ export default function ProjectSidebar({
     setNotice,
   } = useProjects()
   const [expanded, setExpanded] = useState(() => window.innerWidth > 760)
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 761px)')
+    const onChange = () => setExpanded(desktop.matches)
+    desktop.addEventListener('change', onChange)
+    return () => desktop.removeEventListener('change', onChange)
+  }, [])
   const projectListId = useId()
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)

@@ -127,7 +127,7 @@ test('renders Neutral Dark before JavaScript runs', async ({ browser }) => {
 })
 
 test('restores a saved palette before the app starts', async ({ page }) => {
-  await page.route('**/src/main.tsx', (route) => route.abort())
+  await page.route(/\/src\/main\.tsx(?:\?.*)?$/, (route) => route.abort())
   await page.addInitScript(() => {
     localStorage.setItem(
       'torchbearer:theme',
@@ -338,6 +338,10 @@ for (const { theme, palette } of themeVariants) {
     const columns = page.getByRole('region', { name: 'Operations columns' })
     await page.bringToFront()
     await trigger.press('Tab')
+    await expect(
+      page.getByRole('searchbox', { name: 'Search tasks' }),
+    ).toBeFocused()
+    await page.getByRole('combobox', { name: 'Card density' }).press('Tab')
     await expect(columns).toBeFocused()
     await expect(columns).toHaveCSS('outline-style', 'solid')
 
