@@ -1,3 +1,4 @@
+import { operationsFixture } from './fixtures/operations'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
@@ -194,9 +195,11 @@ test('fits the popup and shows one board column on a narrow screen', async ({
     ),
   ).toBe(false)
   await page.getByRole('button', { name: /^Done/ }).click()
-  await expect(
-    page.getByRole('heading', { name: 'Done', exact: true }),
-  ).toBeInViewport()
+  await expect(page.getByRole('button', { name: /^Done/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(page.locator('[data-stage=done]')).toBeInViewport()
   await page.screenshot({
     path: testInfo.outputPath('board-mobile.png'),
     fullPage: true,
@@ -280,4 +283,42 @@ test('starts planning directly from the draft', async ({ page }) => {
   await expect(
     page.getByRole('region', { name: 'Plan directly', exact: true }),
   ).toBeVisible()
+})
+
+test('reorders only backlog cards and folds completed work', async ({
+  page,
+}) => {
+  const data = operationsFixture(
+    ['First', 'Second', 'Third', 'Finished'].map((title, i) => ({
+      id: 'card-' + i,
+      title,
+      status: i === 3 ? 'final_approval' : 'backlog',
+      routing_mode: 'frontier',
+      stage_agents: { plan: 'codex' },
+      completed_at: i === 3 ? '2026-01-01' : null,
+      updated_at: '2026-01-01',
+    })),
+  )
+  await page.route('**/api/v1/operations/?**', (route) =>
+    route.fulfill({ json: data }),
+  )
+  await page.goto('/')
+  const first = page.getByRole('link', { name: 'Open First' })
+  const others = page.locator('[data-stage="backlog"] h3')
+  await first.press('Space')
+  await first.press('ArrowDown')
+  await first.press('Space')
+  await expect(others).toHaveText(['Second', 'First', 'Third'])
+  await page.reload()
+  await expect(others).toHaveText(['Second', 'First', 'Third'])
+  await first.dragTo(page.getByRole('link', { name: 'Open Third' }))
+  await expect(others).toHaveText(['Second', 'Third', 'First'])
+  await first.press('Space')
+  await first.press('ArrowUp')
+  await first.press('Escape')
+  await expect(others).toHaveText(['Second', 'Third', 'First'])
+  await page.getByRole('button', { name: 'Collapse Done' }).click()
+  await expect(page.getByRole('link', { name: 'Open Finished' })).toBeHidden()
+  await page.getByRole('button', { name: 'Expand Done' }).click()
+  await expect(page.getByRole('link', { name: 'Open Finished' })).toBeVisible()
 })

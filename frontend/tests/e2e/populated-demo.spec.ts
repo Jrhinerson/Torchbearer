@@ -113,9 +113,10 @@ test('shows workflow progress in both views and jumps across tasks with the keyb
   const progress = card.getByRole('list', { name: 'Workflow progress' })
   await expect(card.getByText('Discovery and design review')).toBeVisible()
   await expect(progress.locator('[aria-current="step"]')).toHaveText(
-    'Investigate current',
+    'Approve findings current',
   )
-  await expect(progress.locator('[data-complete="true"]')).toHaveCount(1)
+  await expect(progress.locator('[data-complete="true"]')).toHaveCount(5)
+  await expect(progress.getByRole('listitem')).toHaveCount(9)
   await page.getByRole('button', { name: 'List', exact: true }).click()
   await expect(card.getByText('Discovery and design review')).toBeVisible()
   await expect(progress).toBeVisible()

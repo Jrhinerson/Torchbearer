@@ -1,3 +1,6 @@
+import { usePreferences } from '../../app/preferences'
+import { useBoardOrder } from './useBoardOrder'
+import './boardLayout.css'
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { getOperations, getRouting, listRepositories } from './api'
 import type { OperationsOverview, Repository, Routing, Task } from './api'
@@ -119,6 +122,8 @@ export default function Board({
   const [overview, setOverview] = useState<OperationsOverview | null>(null)
   const [tasks, setTasks] = useState<Task[]>([])
   const [view, setView] = useState<'board' | 'list'>('board')
+  const { collapseDone } = usePreferences()
+  const [folded, setFolded] = useState(collapseDone)
   const [mobileColumn, setMobileColumn] =
     useState<(typeof columns)[number]['id']>('needs_you')
   const waiting = waitingTasks(tasks)
@@ -144,6 +149,7 @@ export default function Board({
   const [composer, setComposer] = useState<TaskComposerMode | null>(null)
   const [startError, setStartError] = useState('')
   const [announcement, setAnnouncement] = useState('')
+  const { backlog, cardProps } = useBoardOrder(tasks, scope, setAnnouncement)
   const newTaskButton = useRef<HTMLButtonElement>(null)
   const githubPickerButton = useRef<HTMLButtonElement>(null)
   const currentScope = overview?.filters.project === scope
@@ -229,6 +235,7 @@ export default function Board({
     const previous = tasks.find((task) => task.id === id)
     restoreTaskFocus.current = undefined
     if (!previous) return
+    if (previous.operations?.group === 'done') setFolded(false)
     if (window.matchMedia('(max-width: 760px)').matches)
       setMobileColumn(previous.operations?.group ?? 'backlog')
     requestAnimationFrame(() => {
@@ -313,6 +320,23 @@ export default function Board({
             )}
           </div>
           <div className="operations-task-actions">
+            <div className="board-view" aria-label="Board view">
+              <button
+                className="button"
+                aria-pressed={view === 'board'}
+                onClick={() => setView('board')}
+              >
+                Board
+              </button>
+              <button
+                className="button"
+                aria-pressed={view === 'list'}
+                onClick={() => setView('list')}
+              >
+                List
+              </button>
+            </div>
+
             <button
               type="button"
               className="button button-secondary"
@@ -425,26 +449,11 @@ export default function Board({
                 ),
               )}
             </div>
-            <div className="board-view" aria-label="Board view">
-              <button
-                className="button"
-                aria-pressed={view === 'board'}
-                onClick={() => setView('board')}
-              >
-                Board
-              </button>
-              <button
-                className="button"
-                aria-pressed={view === 'list'}
-                onClick={() => setView('list')}
-              >
-                List
-              </button>
-            </div>
           </div>
         )}
         <div
           data-view={view}
+          data-done-folded={folded && view === 'board'}
           data-mobile-column={mobileColumn}
           className="operations-board-panel"
           hidden={(overview !== null && !currentScope) || invalidScope}
@@ -455,21 +464,37 @@ export default function Board({
             aria-label="Operations columns"
             tabIndex={0}
           >
+            {view === 'list' && (
+              <div className="list-head" aria-hidden="true">
+                {[
+                  'Task',
+                  'Project',
+                  'Agent',
+                  'Workflow',
+                  'Next action',
+                  'Time',
+                ].map((label) => (
+                  <span key={label}>{label}</span>
+                ))}
+              </div>
+            )}
             <div className="kanban-board operations-board">
               {columns.map((column) => {
                 const group = tasks.filter(
                   (task) => (task.operations?.group ?? 'backlog') === column.id,
                 )
                 const columnTasks =
-                  column.id === 'needs_you'
-                    ? [...waitingTasks(group), ...group.filter(isSnoozed)]
-                    : column.id === 'active'
-                      ? group.toSorted(
-                          (a, b) =>
-                            (a.operations?.queue_position ?? 0) -
-                            (b.operations?.queue_position ?? 0),
-                        )
-                      : group
+                  column.id === 'backlog'
+                    ? backlog
+                    : column.id === 'needs_you'
+                      ? [...waitingTasks(group), ...group.filter(isSnoozed)]
+                      : column.id === 'active'
+                        ? group.toSorted(
+                            (a, b) =>
+                              (a.operations?.queue_position ?? 0) -
+                              (b.operations?.queue_position ?? 0),
+                          )
+                        : group
                 const isBacklog = column.id === 'backlog'
                 return (
                   <section
@@ -490,6 +515,17 @@ export default function Board({
                       >
                         {columnTasks.length}
                       </span>
+                      {column.id === 'done' && view === 'board' && (
+                        <button
+                          type="button"
+                          className="button button-quiet fold-done"
+                          aria-label={folded ? 'Expand Done' : 'Collapse Done'}
+                          aria-expanded={!folded}
+                          onClick={() => setFolded(!folded)}
+                        >
+                          {folded ? '+' : '−'}
+                        </button>
+                      )}
                     </div>
                     <p className="sr-only">{column.description}</p>
                     {isBacklog && loading ? (
@@ -535,6 +571,7 @@ export default function Board({
                               <a
                                 className="task-title-button"
                                 data-task-id={task.id}
+                                {...cardProps(task)}
                                 href={workspaceUrl(
                                   task.id,
                                   scope,
@@ -555,19 +592,21 @@ export default function Board({
                                 }}
                               >
                                 <div className="tile-meta">
-                                  {task.project && (
-                                    <ProjectIcon project={task.project} />
-                                  )}
-                                  <span>
-                                    {task.project?.name ||
-                                      task.github_repository ||
-                                      'No project'}
-                                    {task.project?.removed &&
-                                      ' · Removed project'}
-                                  </span>
-                                  {task.github_issue_number && (
-                                    <small>#{task.github_issue_number}</small>
-                                  )}
+                                  <div className="tile-project">
+                                    {task.project && (
+                                      <ProjectIcon project={task.project} />
+                                    )}
+                                    <span>
+                                      {task.project?.name ||
+                                        task.github_repository ||
+                                        'No project'}
+                                      {task.project?.removed &&
+                                        ' · Removed project'}
+                                    </span>
+                                    {task.github_issue_number && (
+                                      <small>#{task.github_issue_number}</small>
+                                    )}
+                                  </div>
                                   <TaskAgent task={task} routing={routing} />
                                 </div>
                                 <div className="tile-workflow">
@@ -580,7 +619,9 @@ export default function Board({
                                   <TaskRoute task={task} />
                                 </div>
                                 <div className="tile-state">
-                                  <span>{nextAction(task)}</span>
+                                  <span className="tile-next">
+                                    {nextAction(task)}
+                                  </span>
                                   <time
                                     dateTime={
                                       task.operations?.since ?? task.updated_at
