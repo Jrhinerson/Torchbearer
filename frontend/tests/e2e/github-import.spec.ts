@@ -106,6 +106,10 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
   await picker.getByRole('button', { name: 'Next page' }).click()
   await expect(picker.getByText('Maya Chen', { exact: true })).toBeVisible()
   await picker.getByRole('button', { name: '#42 Fix a timeout' }).click()
+  await expect(picker.getByLabel('Issue preview')).toContainText(
+    'Steps to reproduce.',
+  )
+  await picker.getByRole('button', { name: 'Draft in composer' }).click()
 
   const composer = page.getByRole('dialog', { name: 'New task' })
   const titleField = composer.getByLabel('Title')
@@ -273,6 +277,7 @@ test('filters a GitHub Projects board across repositories and imports the correc
     picker.getByText('Fix platform timeout', { exact: false }),
   ).toHaveCount(0)
   await toolsIssue.click()
+  await picker.getByRole('button', { name: 'Draft in composer' }).click()
   const composer = page.getByRole('dialog', { name: 'New task' })
   await expect(composer.getByLabel('Title')).toHaveValue('Fix tools timeout')
   await expect(composer.getByLabel('Description')).toHaveValue('Tools details')
@@ -314,4 +319,39 @@ test('keeps repository browsing usable if GitHub Projects needs more access', as
   await expect(
     picker.getByRole('button', { name: 'octo/project' }),
   ).toBeVisible()
+})
+
+test('adds selected issues once and marks duplicates when reopened', async ({
+  page,
+}) => {
+  const items = [51, 52].map((number) => ({
+    repository: 'octo/batch',
+    number,
+    title: 'Batch issue ' + number,
+    body: 'Issue body',
+  }))
+  await page.route('**/api/v1/connections/github/browse/', (route) =>
+    route.fulfill({
+      json: {
+        items: route.request().postDataJSON().repository
+          ? items
+          : [{ name: 'octo/batch' }],
+        has_next: false,
+      },
+    }),
+  )
+  await page.goto('/')
+  const browse = async () => {
+    await page.getByRole('button', { name: 'GitHub', exact: true }).click()
+    await page.getByRole('button', { name: 'octo/batch' }).click()
+  }
+  await browse()
+  for (const item of items)
+    await page.getByLabel('Select octo/batch#' + item.number).check()
+  await page.getByRole('button', { name: 'Add 2 to backlog' }).click()
+  await expect(page.getByRole('article', { name: /Batch issue/ })).toHaveCount(
+    2,
+  )
+  await browse()
+  await expect(page.getByText('Already on board')).toHaveCount(2)
 })

@@ -174,7 +174,7 @@ test('uses a selected discovery workflow through decision acceptance', async ({
     .getByLabel('Work type', { exact: true })
     .selectOption('research')
   await expect(composer).toContainText('Discovery and design review')
-  await composer.getByLabel('Approach', { exact: true }).selectOption('hybrid')
+  await composer.getByRole('button', { name: /Hybrid ·/ }).click()
   await composer.getByRole('button', { name: /^Project optional/ }).click()
   await composer
     .getByRole('button', {

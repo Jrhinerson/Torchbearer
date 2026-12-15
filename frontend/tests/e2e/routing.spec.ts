@@ -14,6 +14,7 @@ async function backlog(
   await page.getByRole('button', { name: 'New Task', exact: true }).click()
   const composer = page.getByRole('dialog', { name: 'New task', exact: true })
   await composer.getByLabel('Title', { exact: false }).fill(title)
+  await composer.getByText(/Customize/).click()
   await composer.getByLabel('Approach', { exact: true }).selectOption(mode)
   if (mode !== 'local_only')
     await composer

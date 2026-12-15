@@ -377,7 +377,7 @@ for (const { theme, palette } of themeVariants) {
   })
 }
 
-test('places the title above a wider description and a details column', async ({
+test('places full-width title and description above project and routing controls', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
@@ -392,13 +392,13 @@ test('places the title above a wider description and a details column', async ({
   const descriptionBounds = (await description.boundingBox())!
   const detailsBounds = (await details.boundingBox())!
   const formBounds = (await dialog.getByRole('form').boundingBox())!
-  expect(titleBounds.width).toBeLessThanOrEqual(formBounds.width / 2)
+  expect(titleBounds.width).toBeCloseTo(formBounds.width, 0)
   expect(titleBounds.y + titleBounds.height).toBeLessThan(detailsBounds.y)
   expect(titleBounds.y + titleBounds.height).toBeLessThan(descriptionBounds.y)
-  expect(descriptionBounds.x + descriptionBounds.width).toBeLessThan(
-    detailsBounds.x,
+  expect(descriptionBounds.y + descriptionBounds.height).toBeLessThan(
+    detailsBounds.y,
   )
-  expect(descriptionBounds.width).toBeGreaterThan(detailsBounds.width)
+  expect(descriptionBounds.width).toBeCloseTo(detailsBounds.width, 0)
 
   await page.keyboard.press('Tab')
   await expect(description).toBeFocused()
@@ -412,14 +412,7 @@ test('places the title above a wider description and a details column', async ({
   const expandedDetails = (await details.boundingBox())!
   const expandedDescription = (await description.boundingBox())!
   expect(expandedDetails.height).toBeGreaterThan(detailsBounds.height)
-  expect(expandedDescription.height).toBeGreaterThan(descriptionBounds.height)
-  expect(
-    Math.abs(
-      expandedDetails.y +
-        expandedDetails.height -
-        (expandedDescription.y + expandedDescription.height),
-    ),
-  ).toBeLessThanOrEqual(1)
+  expect(expandedDescription.height).toEqual(descriptionBounds.height)
 })
 
 test('stacks the dialog and keeps long content and error actions reachable at 320px', async ({

@@ -554,7 +554,7 @@ main {
   color: var(--color-text-muted);
 }
 .task-dialog.task-composer {
-  width: min(64rem, calc(100vw - 2 * var(--space-4)));
+  width: min(52rem, calc(100vw - 2 * var(--space-4)));
 }
 .task-composer-form {
   container-type: inline-size;
@@ -599,27 +599,83 @@ main {
   border-block-start: var(--border-width) solid var(--color-border);
   padding-block-start: var(--space-4);
 }
-@container (min-width: 48rem) {
-  .task-composer-title {
-    max-inline-size: 50%;
-  }
-  .task-composer-body {
-    grid-template-columns: minmax(0, 2fr) minmax(19rem, 1fr);
-    align-items: stretch;
-  }
-  .task-composer-description {
-    display: flex;
-    flex-direction: column;
-  }
-  .task-composer-description textarea {
-    flex: 1;
-    min-block-size: 16rem;
-  }
+.task-dialog::backdrop {
+  backdrop-filter: blur(3px);
+}
+.composer-import {
+  margin-left: auto;
+}
+.task-composer .dialog-heading {
+  align-items: center;
+}
+.task-composer .dialog-heading small {
+  color: var(--color-text-muted);
+}
+.task-composer-body,
+.task-composer-details {
+  gap: 12px;
+  margin-top: 12px;
+}
+.task-composer-details {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.task-composer-details > * {
+  min-width: 0;
+  grid-column: 1/-1;
+}
+.task-composer-description textarea.field {
+  min-height: 5rem;
+}
+.route-pills,
+.checkout-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  padding: 5px;
+}
+.route-pills .button {
+  flex: auto;
+  min-height: 34px;
+  padding: 5px 8px;
+  font-size: var(--text-compact);
+}
+.route-pills .task-agent-logo {
+  width: 1rem;
+  height: 1rem;
+}
+.route-pills [aria-pressed='true'] {
+  background: var(--color-surface-active);
+  border-color: var(--color-primary);
+}
+.checkout-summary {
+  display: block;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+.checkout-summary summary {
+  cursor: pointer;
+  font-size: var(--text-compact);
+}
+.checkout-summary[open] summary {
+  margin-bottom: 12px;
+}
+.task-composer .workflow-hint {
+  margin-block: 4px;
+}
+@container (min-width:36rem) {
   .task-composer-details {
-    border-block-start: 0;
-    padding-block-start: 0;
-    border-inline-start: var(--border-width) solid var(--color-border);
-    padding-inline-start: var(--space-6);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .task-composer-details > .project-field,
+  .task-composer-details > .workflow-choice {
+    grid-column: auto;
+  }
+  .task-composer-details > .project-field:has(.project-panel) {
+    grid-column: 1/-1;
   }
 }
 .task-workspace-fields {
@@ -1983,5 +2039,13 @@ main {
   }
   .operations-board-panel:not([hidden]) {
     min-height: 16rem;
+  }
+}
+
+@media (max-width: 760px) {
+  .route-pills .button,
+  .board-filters .button,
+  .card-quick .button {
+    min-height: var(--control-size);
   }
 }

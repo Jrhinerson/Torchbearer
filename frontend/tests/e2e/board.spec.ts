@@ -397,3 +397,22 @@ test('keeps a task when deletion fails and allows retrying', async ({
     .click()
   await expect(card).toHaveCount(0)
 })
+
+test('starts planning directly from the draft', async ({ page }) => {
+  await page.goto('/')
+  const composer = await openComposer(page)
+  await composer.getByLabel('Title').fill('Plan directly')
+  await composer.getByRole('button', { name: /^Project optional/ }).click()
+  await composer
+    .getByRole('button', {
+      name: 'Select Browser fixture repository',
+      exact: true,
+    })
+    .click()
+  await composer
+    .getByRole('button', { name: /Create & start planning/ })
+    .click()
+  await expect(
+    page.getByRole('region', { name: 'Plan directly', exact: true }),
+  ).toBeVisible()
+})

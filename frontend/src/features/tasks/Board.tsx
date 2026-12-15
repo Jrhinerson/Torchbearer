@@ -1,4 +1,4 @@
-﻿import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
   deleteTask,
   getOperations,
@@ -117,6 +117,7 @@ export default function Board({
     id: string
     message: string
   } | null>(null)
+  const [startError, setStartError] = useState('')
   const [announcement, setAnnouncement] = useState('')
   const newTaskButton = useRef<HTMLButtonElement>(null)
   const githubPickerButton = useRef<HTMLButtonElement>(null)
@@ -252,9 +253,10 @@ export default function Board({
       onCreateHandled()
     }
   }, [createRequested, taskCreationDisabled, composer, onCreateHandled])
-  function importIssue(issue: GitHubIssue) {
+  function importIssue(issue: GitHubIssue, target: string) {
     setGitHubPickerOpen(false)
     openComposer(issue)
+    prefill(projects.find((item) => item.id === target) ?? null)
   }
 
   function closeComposer() {
@@ -396,6 +398,17 @@ export default function Board({
           Agent worker is offline. Queued runs will start when Torchbearer’s
           launcher is running.
         </p>
+      )}
+      {startError && (
+        <div className="feedback feedback-error" role="alert">
+          {startError}
+          <button
+            className="button button-link"
+            onClick={() => setStartError('')}
+          >
+            Dismiss
+          </button>
+        </div>
       )}
       {syncError && (
         <p role="alert" className="feedback feedback-error form-error">
@@ -668,6 +681,8 @@ export default function Board({
 
       {githubPickerOpen && (
         <GitHubIssuePicker
+          scope={scope}
+          onAdded={saveComposer}
           onDismiss={() => {
             setGitHubPickerOpen(false)
             requestAnimationFrame(() => githubPickerButton.current?.focus())
@@ -677,6 +692,12 @@ export default function Board({
       )}
       {composer && (
         <TaskComposer
+          onStartError={setStartError}
+          scope={scope}
+          onImport={() => {
+            setComposer(null)
+            setGitHubPickerOpen(true)
+          }}
           mode={composer}
           routing={routing}
           repositories={repositories}

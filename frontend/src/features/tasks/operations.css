@@ -637,3 +637,54 @@
     display: none;
   }
 }
+
+.task-dialog.github-import {
+  width: min(62rem, calc(100vw - 2rem));
+}
+.issue-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 16px;
+  margin-block: 12px;
+}
+.issue-split > aside {
+  padding: 16px;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.issue-split > aside p {
+  white-space: pre-wrap;
+  max-height: 26vh;
+  overflow: auto;
+}
+.issue-split > div,
+.issue-split .field-label,
+.issue-split .github-picker-controls {
+  min-width: 0;
+  max-width: 100%;
+}
+.issue-split .github-picker-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+.issue-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+}
+.issue-option input {
+  accent-color: var(--color-primary);
+}
+.issue-option [aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-surface-active);
+}
+.issue-split .github-picker-list:not(:has(li))::after {
+  content: 'No matches on this page.';
+}
+@media (max-width: 760px) {
+  .issue-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

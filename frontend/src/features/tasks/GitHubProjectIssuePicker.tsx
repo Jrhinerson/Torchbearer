@@ -3,16 +3,16 @@ import { ApiError } from '../../lib/api'
 import { navigateTo } from '../../lib/navigation'
 import { writeJson } from './api'
 import type { GitHubIssue } from './GitHubIssuePicker'
-import GitHubIssueRow from './GitHubIssueRow'
+import type { ReactNode } from 'react'
 
 type Board = { id: string; title: string; number: number }
 type IssueState = 'open' | 'closed'
 type Page = { items: Board[] | GitHubIssue[]; next: string | null }
 
 export default function GitHubProjectIssuePicker({
-  onSelect,
+  renderIssue,
 }: {
-  onSelect: (issue: GitHubIssue) => void
+  renderIssue: (issue: GitHubIssue) => ReactNode
 }) {
   const [owners, setOwners] = useState<string[]>([])
   const [ownerInput, setOwnerInput] = useState('')
@@ -241,15 +241,7 @@ export default function GitHubProjectIssuePicker({
             <ul className="github-picker-list">
               {result.items.map((item) =>
                 'repository' in item ? (
-                  <li key={`${item.repository}#${item.number}`}>
-                    <button
-                      type="button"
-                      className="button button-secondary github-issue-row"
-                      onClick={() => onSelect(item)}
-                    >
-                      <GitHubIssueRow issue={item} />
-                    </button>
-                  </li>
+                  renderIssue(item)
                 ) : (
                   <li key={item.id}>
                     <button
