@@ -121,6 +121,11 @@ test('browses and annotates a dev server from the workspace page', async ({
     await expect
       .poll(async () => Number(await viewport.getAttribute('width')))
       .toBeGreaterThan(initialWidth)
+    const preset = browser.getByRole('combobox', { name: 'Viewport preset' })
+    await preset.selectOption('390')
+    await expect(viewport).toHaveAttribute('width', '390')
+    await expect(viewport).toHaveAttribute('height', '844')
+    await preset.selectOption('custom')
     await browser
       .getByRole('spinbutton', { name: 'Viewport width in pixels' })
       .fill('1100')
@@ -195,6 +200,9 @@ test('browses and annotates a dev server from the workspace page', async ({
       ).status(),
     ).toBe(404)
 
+    await expect(
+      browser.getByRole('button', { name: 'Browse', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true')
     await browser.getByRole('button', { name: 'Pick element' }).click()
     const elementPoint = await viewportPoint(viewport, 80, 110)
     await viewport.hover({ position: elementPoint })

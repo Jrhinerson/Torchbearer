@@ -705,7 +705,13 @@ export function WorkflowConversation({
                   aria-label="Browser annotations"
                 >
                   {browserAnnotations.map((annotation) => (
-                    <li key={annotation.id}>
+                    <li key={annotation.id} className="annotation-chip">
+                      <code aria-hidden="true">
+                        {annotation.kind === 'region'
+                          ? '▧'
+                          : (annotation.selector?.match(/^[a-z0-9-]+/i)?.[0] ??
+                            '</>')}
+                      </code>
                       <div className="composer-browser-note">
                         <span title={annotation.url}>
                           {new URL(annotation.url).host} ·{' '}
