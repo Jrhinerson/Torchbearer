@@ -1,22 +1,16 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
-import {
-  deleteTask,
-  getOperations,
-  getRouting,
-  getTask,
-  githubIssueUrl,
-  listRepositories,
-} from './api'
+import { getOperations, getRouting, listRepositories } from './api'
 import type { OperationsOverview, Repository, Routing, Task } from './api'
 import { OperationsSummaryContext } from './operationsSummary'
 import { BoardFilters } from './BoardFilters'
-import { matchesTask, initialFilters, attentionKind } from './filters'
-import TaskRoute from './TaskRoute'
+import { matchesTask, initialFilters } from './filters'
+import ProjectIcon from '../projects/ProjectIcon'
+import { elapsedSince, isSnoozed, waitingTasks } from './waiting'
+import { taskStageLabel } from './workflowLabels'
 import { TaskAgent } from './TaskAgent'
-import { canEditBacklogTask, taskCardStatus } from './taskCardStatus'
+import { taskCardStatus } from './taskCardStatus'
 import TaskComposer from './TaskComposer'
 import type { TaskComposerMode } from './TaskComposer'
-import { CardWorkflow } from './TaskWorkflow'
 import { workspaceUrl } from './workspaceUrl'
 import CloneStatus from '../projects/CloneStatus'
 import GitHubIssuePicker from './GitHubIssuePicker'
@@ -49,24 +43,44 @@ const columns = [
   },
 ] as const
 
-const dateFormat = new Intl.DateTimeFormat(undefined, {
-  month: 'short',
-  day: 'numeric',
-})
+function nextAction(task: Task) {
+  const state = task.operations
+  const stage = state?.stage_label || taskStageLabel(task, task.status)
+  if (isSnoozed(task)) return 'Question snoozed · ' + stage
+  if (state?.request_id || state?.state === 'blocked')
+    return 'Answer question · ' + stage
+  if (state?.state === 'failed') return 'Check failed · ' + stage
+  if (state?.group === 'active') {
+    if (state.state === 'queued')
+      return state.queue_position
+        ? 'Queued · #' + state.queue_position
+        : 'Queued'
+    return state.running
+      ? (state.live_status || state.reason) + ' · ' + stage
+      : state.reason
+  }
+  if (state?.group === 'done') return 'Approved'
+  if (state?.group === 'backlog') return 'Plan task'
+  if (state?.state === 'succeeded' && task.status === 'integrate')
+    return (
+      (task.workflow_snapshot?.execution_mode === 'decision'
+        ? 'Review findings'
+        : 'Review changes') +
+      ' · ' +
+      stage
+    )
+  return (state?.reason ?? taskCardStatus(task).label) + ' · ' + stage
+}
 
 export default function Board({
   scope,
   createRequested,
   onCreateHandled,
-  expandedTasks,
-  onToggleTask,
   returningTaskId,
 }: {
   scope: string
   createRequested: boolean
   onCreateHandled: () => void
-  expandedTasks: Set<string>
-  onToggleTask: (id: string) => void
   returningTaskId?: string
 }) {
   const {
@@ -96,15 +110,20 @@ export default function Board({
   const publishSummary = useContext(OperationsSummaryContext)
   const [overview, setOverview] = useState<OperationsOverview | null>(null)
   const [tasks, setTasks] = useState<Task[]>([])
+  const [view, setView] = useState<'board' | 'list'>('board')
+  const [mobileColumn, setMobileColumn] =
+    useState<(typeof columns)[number]['id']>('needs_you')
   const visibleTasks = tasks.filter((task) => matchesTask(task, filters))
+  const waiting = waitingTasks(tasks)
+  const running =
+    overview?.agents.reduce((total, agent) => total + agent.running, 0) ?? 0
+  const queued =
+    overview?.agents.reduce((total, agent) => total + agent.queued, 0) ?? 0
+  const capacity = overview?.worker.capacity
   const restoreTaskFocus = useRef(returningTaskId)
   const [routing, setRouting] = useState<Routing | null>(null)
   const [repositories, setRepositories] = useState<Repository[]>([])
-  const [pendingTaskActions, setPendingTaskActions] = useState(
-    new Set<string>(),
-  )
   const composerTrigger = useRef<HTMLElement | null>(null)
-  const openingTask = useRef<AbortController | null>(null)
   const [syncError, setSyncError] = useState('')
   const mutation = useRef(0)
   const [loading, setLoading] = useState(true)
@@ -112,11 +131,6 @@ export default function Board({
   const [reload, setReload] = useState(0)
   const [githubPickerOpen, setGitHubPickerOpen] = useState(false)
   const [composer, setComposer] = useState<TaskComposerMode | null>(null)
-  const [deletingId, setDeletingId] = useState<string | null>(null)
-  const [deleteError, setDeleteError] = useState<{
-    id: string
-    message: string
-  } | null>(null)
   const [startError, setStartError] = useState('')
   const [announcement, setAnnouncement] = useState('')
   const newTaskButton = useRef<HTMLButtonElement>(null)
@@ -146,27 +160,6 @@ export default function Board({
     },
     [scope],
   )
-
-  async function selectTask(task: Task, trigger?: HTMLElement) {
-    openingTask.current?.abort()
-    if (!canEditBacklogTask(task) || overview?.read_only) {
-      navigateTo(workspaceUrl(task.id, scope))
-      return
-    }
-    const controller = new AbortController()
-    openingTask.current = controller
-    const latest = await getTask(task.id, controller.signal).catch(() => task)
-    if (controller.signal.aborted) return
-    openingTask.current = null
-    if (!canEditBacklogTask(latest)) {
-      navigateTo(workspaceUrl(latest.id, scope))
-      return
-    }
-    composerTrigger.current = trigger ?? null
-    setComposer({ kind: 'edit', task: latest })
-  }
-
-  useEffect(() => () => openingTask.current?.abort(), [scope])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -234,7 +227,6 @@ export default function Board({
   }, [currentScope])
 
   function openComposer(issue?: GitHubIssue) {
-    openingTask.current?.abort()
     if (draft.fresh) {
       const project =
         projects.find((item) => item.id === draft.project?.id) ?? draft.project
@@ -283,402 +275,342 @@ export default function Board({
     }
   }
 
-  function setTaskActionPending(taskId: string, pending: boolean) {
-    setPendingTaskActions((current) => {
-      const next = new Set(current)
-      if (pending) next.add(taskId)
-      else next.delete(taskId)
-      return next
-    })
-  }
-
-  async function handleDelete(task: Task) {
-    if (!window.confirm(`Delete "${task.title}"? This cannot be undone.`))
-      return
-    setDeletingId(task.id)
-    setDeleteError(null)
-    setAnnouncement('')
-    try {
-      await deleteTask(task.id)
-      mutation.current++
-      setTasks((current) => current.filter((item) => item.id !== task.id))
-      setReload((value) => value + 1)
-      setAnnouncement(`Deleted ${task.title} from the backlog.`)
-      newTaskButton.current?.focus()
-    } catch (error) {
-      setDeleteError({
-        id: task.id,
-        message:
-          error instanceof Error
-            ? error.message
-            : 'Could not delete your task.',
-      })
-    } finally {
-      setDeletingId(null)
-    }
-  }
-
   return (
     <>
-      <header className="operations-heading">
-        <h1>
-          {scopedProject?.name ??
-            (scope === 'none' ? 'No project' : 'Operations')}
-        </h1>
-        <div className="operations-task-actions">
-          <button
-            type="button"
-            className="button button-secondary"
-            ref={githubPickerButton}
-            onClick={() => {
-              openingTask.current?.abort()
-              setGitHubPickerOpen(true)
-            }}
-            disabled={taskCreationDisabled}
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              aria-hidden="true"
+      <div className="operations-redesign">
+        <header className="operations-heading">
+          <div>
+            <h1>
+              {scopedProject?.name ??
+                (scope === 'none' ? 'No project' : 'Operations')}
+            </h1>
+            {overview && currentScope && (
+              <p className="operations-counts" role="status">
+                {running} running · {queued} queued ·{' '}
+                <strong>{waiting.length} need you</strong>
+              </p>
+            )}
+          </div>
+          <div className="operations-task-actions">
+            <button
+              type="button"
+              className="button button-secondary"
+              ref={githubPickerButton}
+              onClick={() => {
+                setGitHubPickerOpen(true)
+              }}
+              disabled={taskCreationDisabled}
             >
-              <path d="M12 .75a11.25 11.25 0 0 0-3.56 21.92c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.69.08-.69 1.13.08 1.73 1.16 1.73 1.16 1 1.72 2.64 1.22 3.28.93.1-.73.4-1.22.71-1.5-2.5-.29-5.13-1.25-5.13-5.56 0-1.23.44-2.23 1.16-3.02-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.1 1.15a10.8 10.8 0 0 1 5.63 0c2.15-1.46 3.09-1.15 3.09-1.15.61 1.55.23 2.7.11 2.98.72.79 1.16 1.8 1.16 3.02 0 4.32-2.63 5.27-5.14 5.55.4.35.76 1.03.76 2.08v3.1c0 .3.2.65.78.54A11.25 11.25 0 0 0 12 .75Z" />
-            </svg>
-            GitHub
-          </button>
-          <button
-            type="button"
-            className="button button-primary new-task-button"
-            aria-busy={loading}
-            ref={newTaskButton}
-            onClick={() => openComposer()}
-            disabled={taskCreationDisabled}
-          >
-            <span aria-hidden="true">+</span> New Task
-          </button>
-        </div>
-      </header>
-      {scopedProject && (
-        <CloneStatus
-          clone={clones.find((clone) => clone.project_id === scope)}
-          disabled={overview?.read_only}
-        />
-      )}
-      {invalidScope && (
-        <p className="feedback feedback-warning" role="status">
-          This project is unavailable.{' '}
-          <a
-            href="/"
-            onClick={(event) => {
-              event.preventDefault()
-              navigateTo('/')
-            }}
-          >
-            Show all projects
-          </a>
-        </p>
-      )}
-      {overview?.read_only && (
-        <p className="feedback feedback-warning" role="status">
-          Read-only demo: 40 fictional tasks. Agent execution and changes are
-          disabled; queued and running records are simulated.
-        </p>
-      )}
-      {overview && currentScope && (
-        <p className="operations-counts" role="status">
-          {overview.agents.reduce((total, agent) => total + agent.running, 0)}{' '}
-          running ·{' '}
-          {overview.agents.reduce((total, agent) => total + agent.queued, 0)}{' '}
-          queued · {overview.counts.needs_you} need you
-        </p>
-      )}
-      {routing && !routing.worker.available && !overview?.read_only && (
-        <p className="feedback feedback-warning worker-notice" role="status">
-          Agent worker is offline. Queued runs will start when Torchbearer’s
-          launcher is running.
-        </p>
-      )}
-      {startError && (
-        <div className="feedback feedback-error" role="alert">
-          {startError}
-          <button
-            className="button button-link"
-            onClick={() => setStartError('')}
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-      {syncError && (
-        <p role="alert" className="feedback feedback-error form-error">
-          {syncError} The board will retry automatically.
-        </p>
-      )}
-      {currentScope && !invalidScope && (
-        <BoardFilters
-          tasks={tasks}
-          agents={overview?.agents ?? []}
-          filters={filters}
-          onChange={setFilters}
-        />
-      )}
-      <div
-        data-density={filters.density}
-        className="operations-board-panel"
-        hidden={(overview !== null && !currentScope) || invalidScope}
-      >
-        <div
-          className="board-scroll"
-          role="region"
-          aria-label="Operations columns"
-          tabIndex={0}
-        >
-          <div className="kanban-board operations-board">
-            {columns.map((column) => {
-              const columnTasks = visibleTasks.filter(
-                (task) => (task.operations?.group ?? 'backlog') === column.id,
-              )
-              const isBacklog = column.id === 'backlog'
-              return (
-                <section
-                  className="workflow-column"
-                  data-stage={column.id}
-                  key={column.id}
-                  aria-labelledby={`${column.id}-heading`}
-                  aria-busy={isBacklog && loading}
-                >
-                  <div className="column-heading">
-                    <h2 id={`${column.id}-heading`}>
-                      <span className="status-dot" aria-hidden="true" />
-                      {column.title}
-                    </h2>
-                    <span
-                      className="badge task-count"
-                      aria-label={`${columnTasks.length} ${column.title} tasks`}
-                    >
-                      {columnTasks.length}
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M12 .75a11.25 11.25 0 0 0-3.56 21.92c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.69.08-.69 1.13.08 1.73 1.16 1.73 1.16 1 1.72 2.64 1.22 3.28.93.1-.73.4-1.22.71-1.5-2.5-.29-5.13-1.25-5.13-5.56 0-1.23.44-2.23 1.16-3.02-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.1 1.15a10.8 10.8 0 0 1 5.63 0c2.15-1.46 3.09-1.15 3.09-1.15.61 1.55.23 2.7.11 2.98.72.79 1.16 1.8 1.16 3.02 0 4.32-2.63 5.27-5.14 5.55.4.35.76 1.03.76 2.08v3.1c0 .3.2.65.78.54A11.25 11.25 0 0 0 12 .75Z" />
+              </svg>
+              GitHub
+            </button>
+            <button
+              type="button"
+              className="button button-secondary new-task-button"
+              aria-busy={loading}
+              ref={newTaskButton}
+              onClick={() => openComposer()}
+              disabled={taskCreationDisabled}
+            >
+              <span aria-hidden="true">+</span> New Task
+            </button>
+            {waiting[0] && (
+              <button
+                className="button button-primary waiting-entry"
+                onClick={() =>
+                  navigateTo(workspaceUrl(waiting[0].id, scope, null, true))
+                }
+              >
+                Review {waiting.length} waiting{' '}
+                <span aria-hidden="true">→</span>
+              </button>
+            )}
+          </div>
+        </header>
+        {scopedProject && (
+          <CloneStatus
+            clone={clones.find((clone) => clone.project_id === scope)}
+            disabled={overview?.read_only}
+          />
+        )}
+        {invalidScope && (
+          <p className="feedback feedback-warning" role="status">
+            This project is unavailable.{' '}
+            <a
+              href="/"
+              onClick={(event) => {
+                event.preventDefault()
+                navigateTo('/')
+              }}
+            >
+              Show all projects
+            </a>
+          </p>
+        )}
+        {overview?.read_only && (
+          <p className="feedback feedback-warning" role="status">
+            Read-only demo: 40 fictional tasks. Agent execution and changes are
+            disabled; queued and running records are simulated.
+          </p>
+        )}
+        {routing && !routing.worker.available && !overview?.read_only && (
+          <p className="feedback feedback-warning worker-notice" role="status">
+            Agent worker is offline. Queued runs will start when Torchbearer’s
+            launcher is running.
+          </p>
+        )}
+        {startError && (
+          <div className="feedback feedback-error" role="alert">
+            {startError}
+            <button
+              className="button button-link"
+              onClick={() => setStartError('')}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+        {syncError && (
+          <p role="alert" className="feedback feedback-error form-error">
+            {syncError} The board will retry automatically.
+          </p>
+        )}
+        {currentScope && !invalidScope && (
+          <div className="board-toolbar">
+            <div className="board-mobile-tabs" aria-label="Board columns">
+              {[columns[2], columns[1], columns[0], columns[3]].map(
+                (column) => (
+                  <button
+                    className="button button-quiet"
+                    key={column.id}
+                    aria-pressed={mobileColumn === column.id}
+                    onClick={() => setMobileColumn(column.id)}
+                  >
+                    {column.title}{' '}
+                    <span>
+                      {column.id === 'needs_you'
+                        ? waiting.length
+                        : overview?.counts[column.id]}
                     </span>
-                  </div>
-                  <p className="sr-only">{column.description}</p>
-                  {isBacklog && loading ? (
-                    <p className="state-message" role="status">
-                      Loading your tasks…
-                    </p>
-                  ) : isBacklog && loadError ? (
-                    <div
-                      className="feedback feedback-error error-state"
-                      role="alert"
-                    >
-                      <p>{loadError}</p>
-                      <button
-                        className="button button-link"
-                        onClick={() => {
-                          setLoading(true)
-                          setLoadError('')
-                          setReload((value) => value + 1)
-                        }}
+                  </button>
+                ),
+              )}
+            </div>
+            <BoardFilters
+              agents={overview?.agents ?? []}
+              filters={filters}
+              onChange={setFilters}
+            />
+            <div className="board-view" aria-label="Board view">
+              <button
+                className="button"
+                aria-pressed={view === 'board'}
+                onClick={() => setView('board')}
+              >
+                Board
+              </button>
+              <button
+                className="button"
+                aria-pressed={view === 'list'}
+                onClick={() => setView('list')}
+              >
+                List
+              </button>
+            </div>
+          </div>
+        )}
+        <div
+          data-view={view}
+          data-mobile-column={mobileColumn}
+          className="operations-board-panel"
+          hidden={(overview !== null && !currentScope) || invalidScope}
+        >
+          <div
+            className="board-scroll"
+            role="region"
+            aria-label="Operations columns"
+            tabIndex={0}
+          >
+            <div className="kanban-board operations-board">
+              {columns.map((column) => {
+                const group = visibleTasks.filter(
+                  (task) => (task.operations?.group ?? 'backlog') === column.id,
+                )
+                const columnTasks =
+                  column.id === 'needs_you'
+                    ? [...waitingTasks(group), ...group.filter(isSnoozed)]
+                    : column.id === 'active'
+                      ? group.toSorted(
+                          (a, b) =>
+                            (a.operations?.queue_position ?? 0) -
+                            (b.operations?.queue_position ?? 0),
+                        )
+                      : group
+                const isBacklog = column.id === 'backlog'
+                return (
+                  <section
+                    className="workflow-column"
+                    data-stage={column.id}
+                    key={column.id}
+                    aria-labelledby={`${column.id}-heading`}
+                    aria-busy={isBacklog && loading}
+                  >
+                    <div className="column-heading">
+                      <h2 id={`${column.id}-heading`}>
+                        <span className="status-dot" aria-hidden="true" />
+                        {column.title}
+                      </h2>
+                      <span
+                        className="badge task-count"
+                        aria-label={`${columnTasks.length} ${column.title} tasks`}
                       >
-                        Try again
-                      </button>
+                        {columnTasks.length}
+                      </span>
                     </div>
-                  ) : columnTasks.length === 0 ? (
-                    <p className="column-empty-state">
-                      {visibleTasks.length === tasks.length
-                        ? 'No tasks yet.'
-                        : 'No matches.'}
-                    </p>
-                  ) : (
-                    <ul className="task-list">
-                      {columnTasks.map((task) => (
-                        <li key={task.id}>
-                          <article
-                            className="surface surface-raised task-card"
-                            data-attention={attentionKind(task)}
-                            data-activity={
-                              taskCardStatus(task).activity === 'running'
-                                ? task.operations?.running
-                                  ? 'running'
-                                  : 'idle'
-                                : taskCardStatus(task).activity
-                            }
-                            aria-label={task.title}
-                            data-selected={
-                              composer?.kind === 'edit' &&
-                              composer.task.id === task.id
-                            }
-                          >
-                            <div className="task-card-heading">
-                              <p className="task-project">
-                                <span title={task.project?.path}>
-                                  {task.project?.name ??
-                                    (task.github_repository || 'No project')}
-                                  {task.project?.removed &&
-                                    ' · Removed project'}
-                                </span>
-                                {task.github_repository &&
-                                  task.github_issue_number && (
-                                    <>
-                                      {' '}
-                                      <a
-                                        className="task-issue-link"
-                                        href={githubIssueUrl(
-                                          task.github_repository,
-                                          task.github_issue_number,
-                                        )}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        aria-label={`GitHub #${task.github_issue_number}`}
-                                        title={task.github_repository}
-                                      >
-                                        #{task.github_issue_number}
-                                      </a>
-                                    </>
-                                  )}
-                              </p>
-                              <TaskAgent task={task} routing={routing} />
-                            </div>
-                            <div className="task-card-title-row">
-                              <h3>
-                                <button
-                                  type="button"
-                                  className="task-title-button"
-                                  data-task-id={task.id}
-                                  aria-label={`Open ${task.title}`}
-                                  disabled={pendingTaskActions.has(task.id)}
-                                  onClick={(event) =>
-                                    selectTask(task, event.currentTarget)
-                                  }
-                                >
-                                  {task.title}
-                                </button>
-                              </h3>
-                              <button
-                                type="button"
-                                className="button button-quiet button-icon task-collapse-button"
-                                aria-label={`${expandedTasks.has(task.id) ? 'Collapse' : 'Expand'} ${task.title}`}
-                                aria-expanded={expandedTasks.has(task.id)}
-                                aria-controls={`task-details-${task.id}`}
-                                onClick={() => onToggleTask(task.id)}
-                              >
-                                <svg
-                                  viewBox="0 0 16 16"
-                                  aria-hidden="true"
-                                  focusable="false"
-                                >
-                                  <path d="m4 6 4 4 4-4" />
-                                </svg>
-                              </button>
-                            </div>
-                            <TaskRoute task={task} />
-                            <div
-                              className="task-card-details"
-                              id={`task-details-${task.id}`}
-                              data-expanded={expandedTasks.has(task.id)}
+                    <p className="sr-only">{column.description}</p>
+                    {isBacklog && loading ? (
+                      <p className="state-message" role="status">
+                        Loading your tasks…
+                      </p>
+                    ) : isBacklog && loadError ? (
+                      <div
+                        className="feedback feedback-error error-state"
+                        role="alert"
+                      >
+                        <p>{loadError}</p>
+                        <button
+                          className="button button-link"
+                          onClick={() => {
+                            setLoading(true)
+                            setLoadError('')
+                            setReload((value) => value + 1)
+                          }}
+                        >
+                          Try again
+                        </button>
+                      </div>
+                    ) : columnTasks.length === 0 ? (
+                      <p className="column-empty-state">
+                        {visibleTasks.length === tasks.length
+                          ? 'No tasks yet.'
+                          : 'No matches.'}
+                      </p>
+                    ) : (
+                      <ul className="task-list">
+                        {columnTasks.map((task) => (
+                          <li key={task.id}>
+                            <article
+                              className="task-tile surface"
+                              aria-label={task.title}
+                              data-attention={
+                                isSnoozed(task)
+                                  ? ''
+                                  : task.latest_run?.state === 'failed'
+                                    ? 'failed'
+                                    : column.id === 'needs_you'
+                                      ? 'waiting'
+                                      : ''
+                              }
                             >
-                              <p className="task-workflow-label">
-                                {task.workflow_snapshot?.name ??
-                                  task.operations?.workflow_name ??
-                                  'Engineering workflow'}
-                              </p>
-                              <p
-                                className="task-operation-state"
-                                data-group={task.operations?.group}
-                              >
-                                {task.operations?.stage_label && (
-                                  <span>{task.operations.stage_label} · </span>
+                              <a
+                                className="task-title-button"
+                                data-task-id={task.id}
+                                href={workspaceUrl(
+                                  task.id,
+                                  scope,
+                                  null,
+                                  column.id === 'needs_you' && !isSnoozed(task),
                                 )}
-                                {task.operations?.reason ??
-                                  taskCardStatus(task).label}
-                              </p>
-                              {expandedTasks.has(task.id) &&
-                                task.description && (
-                                  <p className="task-description">
-                                    {task.description}
-                                  </p>
-                                )}
-                              <fieldset
-                                className="demo-action-group"
-                                disabled={
-                                  overview?.read_only &&
-                                  canEditBacklogTask(task)
-                                }
+                                aria-label={`Open ${task.title}`}
+                                onClick={(event) => {
+                                  if (
+                                    event.metaKey ||
+                                    event.ctrlKey ||
+                                    event.shiftKey ||
+                                    event.altKey
+                                  )
+                                    return
+                                  event.preventDefault()
+                                  navigateTo(event.currentTarget.href)
+                                }}
                               >
-                                <CardWorkflow
-                                  readOnly={overview?.read_only}
-                                  task={task}
-                                  expanded={expandedTasks.has(task.id)}
-                                  busy={pendingTaskActions.has(task.id)}
-                                  repositories={repositories}
-                                  routing={routing}
-                                  onBusyChange={(busy) =>
-                                    setTaskActionPending(task.id, busy)
-                                  }
-                                  onTask={updateTask}
-                                  onReview={selectTask}
-                                />
-                              </fieldset>
-                              <footer
-                                className="task-footer"
-                                hidden={!expandedTasks.has(task.id)}
-                              >
-                                <span>
-                                  Added{' '}
-                                  <time dateTime={task.created_at}>
-                                    {dateFormat.format(
-                                      new Date(task.created_at),
+                                <div className="tile-meta">
+                                  {task.project && (
+                                    <ProjectIcon project={task.project} />
+                                  )}
+                                  <span>
+                                    {task.project?.name ||
+                                      task.github_repository ||
+                                      'No project'}
+                                  </span>
+                                  {task.github_issue_number && (
+                                    <small>#{task.github_issue_number}</small>
+                                  )}
+                                  <TaskAgent task={task} routing={routing} />
+                                </div>
+                                <h3>{task.title}</h3>
+                                {task.operations?.running &&
+                                  column.id === 'active' && (
+                                    <div
+                                      className="tile-progress"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                <div className="tile-state">
+                                  <span>{nextAction(task)}</span>
+                                  <time
+                                    dateTime={
+                                      task.operations?.since ?? task.updated_at
+                                    }
+                                  >
+                                    {elapsedSince(
+                                      task.operations?.since ?? task.updated_at,
+                                      task.operations?.running &&
+                                        column.id === 'active',
                                     )}
                                   </time>
-                                </span>
-                                {task.status === 'backlog' &&
-                                  !task.latest_run && (
-                                    <button
-                                      type="button"
-                                      className="button button-destructive button-icon delete-task-button"
-                                      aria-busy={deletingId === task.id}
-                                      aria-label={`Delete ${task.title}`}
-                                      title={
-                                        deletingId === task.id
-                                          ? 'Deleting task…'
-                                          : 'Delete task'
-                                      }
-                                      disabled={
-                                        deletingId !== null ||
-                                        overview?.read_only
-                                      }
-                                      onClick={() => handleDelete(task)}
-                                    >
-                                      <svg
-                                        viewBox="0 0 24 24"
-                                        aria-hidden="true"
-                                        focusable="false"
-                                      >
-                                        <path d="M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7M14 10v7" />
-                                      </svg>
-                                    </button>
-                                  )}
-                              </footer>
-                              {deleteError?.id === task.id && (
-                                <p
-                                  className="feedback feedback-error form-error"
-                                  role="alert"
-                                >
-                                  {deleteError.message}
-                                </p>
-                              )}
-                            </div>
-                          </article>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-              )
-            })}
+                                </div>
+                              </a>
+                            </article>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {column.id === 'active' &&
+                      capacity &&
+                      overview?.worker.available && (
+                        <p className="worker-capacity">
+                          {running >= capacity
+                            ? 'Worker at capacity · '
+                            : 'Worker · '}
+                          {running} of {capacity}{' '}
+                          {capacity === 1 ? 'slot' : 'slots'}{' '}
+                          <a
+                            href="/settings?section=agents"
+                            onClick={(event) => {
+                              event.preventDefault()
+                              navigateTo(event.currentTarget.href)
+                            }}
+                          >
+                            Manage
+                          </a>
+                        </p>
+                      )}
+                  </section>
+                )
+              })}
+            </div>
           </div>
         </div>
       </div>
-
       {githubPickerOpen && (
         <GitHubIssuePicker
           scope={scope}

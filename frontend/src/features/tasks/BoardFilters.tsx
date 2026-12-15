@@ -1,88 +1,79 @@
-﻿import { AgentLogo } from './TaskAgent'
-import type { Task, Routing } from './api'
-import { taskCardStatus } from './taskCardStatus'
-import { initialFilters, attentionKind, type Filters } from './filters'
+import type { Routing } from './api'
+import { initialFilters, type Filters } from './filters'
+
 export function BoardFilters({
-  tasks,
   agents,
   filters,
   onChange,
 }: {
-  tasks: Task[]
   agents: Routing['agents']
   filters: Filters
   onChange: (next: Filters) => void
 }) {
+  const count = Object.values(filters).filter(Boolean).length
   return (
-    <div
-      className="board-filters surface"
-      role="group"
-      aria-label="Board filters"
-    >
-      <input
-        type="search"
-        className="field"
-        placeholder="Filter tasks, #issue, workflow…"
-        aria-label="Search tasks"
-        value={filters.query}
-        onChange={(e) => onChange({ ...filters, query: e.target.value })}
-      />
-      <button
-        className="button"
-        aria-pressed={!filters.attention && !filters.agent && !filters.query}
-        onClick={() =>
-          onChange({ ...initialFilters, density: filters.density })
+    <details
+      className="board-filter-menu"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.currentTarget.open = false
+          event.currentTarget.querySelector('summary')?.focus()
         }
-      >
-        All ({tasks.length})
-      </button>
-      {['approval', 'blocked'].map((kind) => (
-        <button
-          key={kind}
-          className="button"
-          data-attention={kind}
-          aria-pressed={filters.attention === kind}
-          onClick={() =>
-            onChange({
-              ...filters,
-              attention: filters.attention === kind ? '' : kind,
-            })
-          }
-        >
-          <span className="status-dot" />
-          {kind === 'approval' ? 'Awaiting approval' : 'Blocked / Failed'} (
-          {tasks.filter((task) => attentionKind(task) === kind).length})
-        </button>
-      ))}
-      {agents
-        .filter((agent) =>
-          tasks.some((task) => taskCardStatus(task).agent === agent.id),
-        )
-        .map((agent) => (
-          <button
-            key={agent.id}
-            className="button"
-            aria-pressed={filters.agent === agent.id}
-            onClick={() =>
-              onChange({
-                ...filters,
-                agent: filters.agent === agent.id ? '' : agent.id,
-              })
+      }}
+    >
+      <summary className="button button-secondary">
+        Filter{count ? ` (${count})` : ''}
+      </summary>
+      <div className="surface board-filter-fields" aria-label="Board filters">
+        <label>
+          Search tasks
+          <input
+            type="search"
+            className="field"
+            value={filters.query}
+            onChange={(event) =>
+              onChange({ ...filters, query: event.target.value })
+            }
+          />
+        </label>
+        <label>
+          Attention
+          <select
+            className="field"
+            value={filters.attention}
+            onChange={(event) =>
+              onChange({ ...filters, attention: event.target.value })
             }
           >
-            <AgentLogo agent={agent.id} />
-            {agent.label}
-          </button>
-        ))}
-      <select
-        className="field"
-        value={filters.density}
-        aria-label="Card density"
-        onChange={(e) => onChange({ ...filters, density: e.target.value })}
-      >
-        <option value="compact">Compact cards</option>
-        <option value="comfortable">Roomy cards</option>
-      </select>
-    </div>
+            <option value="">All tasks</option>
+            <option value="approval">Awaiting approval</option>
+            <option value="blocked">Blocked or failed</option>
+          </select>
+        </label>
+        <label>
+          Agent
+          <select
+            className="field"
+            value={filters.agent}
+            onChange={(event) =>
+              onChange({ ...filters, agent: event.target.value })
+            }
+          >
+            <option value="">All agents</option>
+            {agents.map((agent) => (
+              <option key={agent.id} value={agent.id}>
+                {agent.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          className="button button-quiet"
+          onClick={() => onChange(initialFilters)}
+        >
+          Clear filters
+        </button>
+      </div>
+    </details>
   )
 }

@@ -56,6 +56,7 @@ export interface Routing {
     available: boolean
     heartbeat: string | null
     active_run: string | null
+    capacity?: number
   }
 }
 
@@ -203,6 +204,10 @@ export interface Task {
     running: boolean
     stage_label: string
     workflow_name: string
+    since?: string
+    queue_position?: number | null
+    request_id?: string | null
+    live_status?: string
   }
 }
 

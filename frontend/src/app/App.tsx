@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import QuickSwitch from './QuickSwitch'
+import '../features/tasks/taskRedesign.css'
+import { waitingTasks } from '../features/tasks/waiting'
 import AppUpdates from './AppUpdates'
 import type { MouseEvent } from 'react'
 import { locationChanged, navigateTo } from '../lib/navigation'
@@ -65,9 +67,6 @@ function AppShell() {
     location: new URL(window.location.href),
     previousPath: window.location.pathname,
   }))
-  const [expandedTasks, setExpandedTasks] = useState<Set<string>>(
-    () => new Set(),
-  )
   const pathname = location.pathname
   const project = location.searchParams.get('project') ?? ''
   const main = useRef<HTMLElement>(null)
@@ -78,6 +77,13 @@ function AppShell() {
   const workspaceId = workspacePath.exec(pathname)?.[1]
   const inWorkspace = Boolean(workspaceId)
   const inOperations = Page === Board || inWorkspace
+  const waiting = waitingTasks(summary?.tasks ?? [])
+  const reviewQueue =
+    location.searchParams.get('review') === '1'
+      ? waiting.filter(
+          (task) => !project || (task.project?.id ?? 'none') === project,
+        )
+      : []
   const selectedRunId = location.searchParams.get('run')
   const pageLabel = workspaceId
     ? 'Task workspace'
@@ -130,15 +136,6 @@ function AppShell() {
       clearTimeout(timer)
     }
   }, [Page, project])
-
-  function toggleTask(id: string) {
-    setExpandedTasks((current) => {
-      const next = new Set(current)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
 
   function navigate(event: MouseEvent<HTMLAnchorElement>) {
     if (
@@ -238,6 +235,14 @@ function AppShell() {
                     {item.icon}
                   </svg>
                   <span>{item.label}</span>
+                  {item.Component === Board && waiting.length > 0 && (
+                    <span
+                      className="waiting-count"
+                      aria-label={`${waiting.length} need you`}
+                    >
+                      {waiting.length}
+                    </span>
+                  )}
                 </a>
               ))}
             </nav>
@@ -255,14 +260,15 @@ function AppShell() {
                   taskId={workspaceId}
                   boardUrl={projectUrl(project)}
                   selectedRunId={selectedRunId}
+                  reviewQueue={reviewQueue}
+                  scope={project}
+                  summary={summary}
                 />
               ) : Page === Board ? (
                 <Board
                   createRequested={createRequested}
                   onCreateHandled={() => requestCreate(false)}
                   scope={project}
-                  expandedTasks={expandedTasks}
-                  onToggleTask={toggleTask}
                   returningTaskId={returningTaskId}
                 />
               ) : Page === SettingsPage ? (

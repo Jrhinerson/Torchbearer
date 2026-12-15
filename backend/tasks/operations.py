@@ -5,13 +5,13 @@ import json
 from collections import Counter
 
 from django.conf import settings
-from django.db.models import Prefetch, Q
+from django.db.models import OuterRef, Prefetch, Q, Subquery
 from django.utils import timezone
 from projects.readiness import MESSAGES, project_readiness
 from workflows.profiles import workflow_snapshot
 
 from .cli import agent_catalog
-from .models import AgentRun, Task
+from .models import AgentRun, ConversationRequest, Task
 from .routing import NEXT_STAGE, Stage, agent_for
 from .run_usage import summarize_usage
 from .serializers import DecisionSerializer, RunSerializer, TaskSerializer
@@ -28,11 +28,20 @@ STAGE_LABELS = {
 GROUPS = ("backlog", "active", "needs_you", "done")
 
 
+def pending_requests():
+    return ConversationRequest.objects.filter(
+        run_id=OuterRef("pk"), expired=False, answer__isnull=True
+    )
+
+
 def task_queryset():
     return Task.objects.select_related("project").prefetch_related(
         Prefetch(
             "runs",
-            queryset=AgentRun.objects.only(
+            queryset=AgentRun.objects.annotate(
+                pending_request=Subquery(pending_requests().values("id")[:1])
+            )
+            .only(
                 "task_id",
                 "stage",
                 "agent",
@@ -41,7 +50,12 @@ def task_queryset():
                 "error",
                 "cancel_requested",
                 "worker_id",
-            ).order_by("-sequence")[:1],
+                "created_at",
+                "started_at",
+                "finished_at",
+                "activity",
+            )
+            .order_by("-sequence")[:1],
             to_attr="operation_runs",
         )
     )
@@ -106,8 +120,11 @@ def projection(task, worker):
         else owner_for(task, task.status if task.status in Stage.values else "plan")
     )
     state = run.state if run else "ready"
+    pending = getattr(run, "pending_request", None)
     if task.completed_at:
         group, reason = "done", "Approved"
+    elif pending and state == "running" and not run.cancel_requested:
+        group, reason = "needs_you", "Answer question"
     elif run and state in {"queued", "running"}:
         group = "active"
         reason = "Stopping" if run.cancel_requested else state.title()
@@ -154,6 +171,21 @@ def projection(task, worker):
         "group": group,
         "reason": reason,
         "state": "approved" if task.completed_at else state,
+        "request_id": str(pending) if pending else None,
+        "since": (
+            task.completed_at
+            or (run.finished_at or run.started_at or run.created_at if run else task.updated_at)
+        ),
+        "live_status": next(
+            (
+                item.get("label", "")
+                for item in reversed(run.activity)
+                if item.get("status") == "running"
+            ),
+            "",
+        )
+        if run and state == "running"
+        else "",
         "agent": agent,
         "next_agent": next_agent,
         "stage_label": snapshot.get("stage_labels", {}).get(
@@ -245,8 +277,21 @@ def overview(params):
     queryset, filters = filtered(task_queryset(), params)
     tasks = list(queryset)
     worker = worker_status()
+    positions = {
+        task_id: position
+        for position, task_id in enumerate(
+            AgentRun.objects.filter(state="queued")
+            .order_by("created_at", "id")
+            .values_list("task_id", flat=True),
+            1,
+        )
+    }
     cards = [
-        {**TaskSerializer(task).data, "operations": projection(task, worker)} for task in tasks
+        {
+            **TaskSerializer(task).data,
+            "operations": {**projection(task, worker), "queue_position": positions.get(task.pk)},
+        }
+        for task in tasks
     ]
     counts = Counter(card["operations"]["group"] for card in cards)
     agents = agent_catalog()
@@ -414,6 +459,13 @@ def flow(task):
                     "decision_id": decision.id,
                 }
             )
+    if runs and not hasattr(task, "operation_runs"):
+        runs[0].pending_request = (
+            ConversationRequest.objects.filter(run=runs[0], expired=False, answer__isnull=True)
+            .values_list("id", flat=True)
+            .first()
+        )
+        task.operation_runs = runs[:1]
     operation_state = projection(task, worker_status())
     return {
         **({"read_only": True} if settings.DEMO_MODE else {}),
@@ -439,26 +491,32 @@ def flow_etag(task):
     Read only the bounded latest log, not every historical result, context and log.
     Heartbeat timestamps are excluded so an idle worker does not invalidate a view.
     """
-    run = task.runs.only(
-        "task_id",
-        "stage",
-        "agent",
-        "state",
-        "sequence",
-        "error",
-        "cancel_requested",
-        "worker_id",
-        "activity",
-        "live_text",
-        "log",
-        "cli_version",
-        "started_at",
-        "finished_at",
-    ).first()
+    run = (
+        task.runs.annotate(pending_request=Subquery(pending_requests().values("id")[:1]))
+        .only(
+            "task_id",
+            "stage",
+            "agent",
+            "state",
+            "sequence",
+            "error",
+            "cancel_requested",
+            "worker_id",
+            "activity",
+            "live_text",
+            "log",
+            "cli_version",
+            "started_at",
+            "finished_at",
+            "created_at",
+        )
+        .first()
+    )
     task.operation_runs = [run] if run else []
     worker = worker_status()
     payload = {
         "task": TaskSerializer(task).data,
+        "request": getattr(run, "pending_request", None),
         "activity": run.activity if run else [],
         "live_text": run.live_text if run else "",
         "log": run.log if run else "",

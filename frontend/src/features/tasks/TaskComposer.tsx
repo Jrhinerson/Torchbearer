@@ -32,10 +32,10 @@ interface Props {
   repositories: Repository[]
   scope: string
   onStartError: (message: string) => void
-  onImport: () => void
+  onImport?: () => void
   onClose: () => void
   onSave: (task: Task) => void
-  onProjectChange: (project: Project) => void
+  onProjectChange?: (project: Project) => void
 }
 
 function draftFromTask(task: Task): TaskDraft {
@@ -315,7 +315,7 @@ function ComposerDialog({
           <h2 id="task-composer-heading">{heading}</h2>
           {!task && <small>Create &amp; route work</small>}
         </div>
-        {!task && !issue && (
+        {!task && !issue && onImport && (
           <button
             type="button"
             className="button button-quiet composer-import"
@@ -403,7 +403,7 @@ function ComposerDialog({
               }}
               disabled={formBusy}
               onBusyChange={setProjectBusy}
-              onProjectChange={onProjectChange}
+              onProjectChange={(project) => onProjectChange?.(project)}
             />
             {legacyRepository && (
               <p className="workflow-hint">

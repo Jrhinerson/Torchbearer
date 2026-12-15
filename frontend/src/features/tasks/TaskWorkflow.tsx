@@ -13,14 +13,15 @@ import {
   updateTaskSettings,
 } from './api'
 import type {
-  Repository,
+  OperationsOverview,
   Routing,
   TaskFlowData,
-  RunState,
   Task,
   TaskAction,
 } from './api'
-import { useProjectReadiness } from '../projects/useProjectReadiness'
+import { TaskBacklogActions } from './TaskBacklogActions'
+import { workspaceUrl } from './workspaceUrl'
+import { elapsedSince } from './waiting'
 import { TaskRoutingEditor } from './TaskRouting'
 import { WorkflowConversation } from './WorkflowConversation'
 import { useConversationEvents } from './useConversationEvents'
@@ -31,15 +32,6 @@ import { TaskBrowserPane } from './TaskBrowserPane'
 import { BrowserDivider } from './BrowserDivider'
 import type { BrowserAnnotation } from './browserApi'
 
-const states: Record<RunState, string> = {
-  queued: 'Queued',
-  running: 'Running',
-  succeeded: 'Awaiting review',
-  blocked: 'Blocked',
-  failed: 'Failed',
-  cancelled: 'Cancelled',
-  interrupted: 'Interrupted',
-}
 const isActive = (task: Task) =>
   task.latest_run?.state === 'queued' || task.latest_run?.state === 'running'
 
@@ -58,234 +50,20 @@ async function taskUpdateError(
   }
 }
 
-export function CardWorkflow({
-  task,
-  expanded,
-  readOnly,
-  busy,
-  repositories,
-  routing,
-  onBusyChange,
-  onTask,
-  onReview,
-}: {
-  task: Task
-  expanded: boolean
-  readOnly?: boolean
-  busy: boolean
-  repositories: Repository[]
-  routing: Routing | null
-  onBusyChange: (busy: boolean) => void
-  onTask: (task: Task) => void
-  onReview: (task: Task) => void
-}) {
-  const [error, setError] = useState('')
-  const run = task.latest_run
-  const readiness = useProjectReadiness(
-    task.project?.id,
-    expanded && task.status === 'backlog' && !run,
-  )
-  const canExecute = readiness
-    ? readiness.state === 'ready'
-    : Boolean(task.repository)
-  const repository = repositories.find((item) => item.id === task.repository)
-  async function change(operation: () => Promise<Task>) {
-    onBusyChange(true)
-    setError('')
-    try {
-      onTask(await operation())
-    } catch (cause) {
-      setError(await taskUpdateError(cause, task, onTask))
-    } finally {
-      onBusyChange(false)
-    }
-  }
-  if (!expanded) {
-    const editable = task.status === 'backlog' && !run && !readOnly
-    const start =
-      editable && Boolean(task.repository || task.project) && task.routing_mode
-    const action = task.completed_at
-      ? 'History'
-      : isActive(task)
-        ? run?.state === 'running'
-          ? 'Open live'
-          : 'View queue'
-        : run?.state === 'blocked'
-          ? 'Answer'
-          : run?.state === 'succeeded'
-            ? 'Review & approve'
-            : editable
-              ? 'Edit task'
-              : 'Review step'
-    return (
-      <div className="card-quick">
-        {start && (
-          <button
-            className="button button-quiet"
-            disabled={busy}
-            onClick={() => onReview(task)}
-          >
-            Edit
-          </button>
-        )}
-        {!start && task.branch && (
-          <small title={task.branch}>{task.branch}</small>
-        )}
-        <button
-          className="button button-secondary"
-          disabled={busy}
-          onClick={() =>
-            start
-              ? void change(() => performAction(task, 'start'))
-              : onReview(task)
-          }
-        >
-          {busy ? 'Starting…' : start ? 'Start planning' : action}{' '}
-          <span aria-hidden="true">→</span>
-        </button>
-        {error && (
-          <p className="feedback feedback-error" role="alert">
-            {error}
-          </p>
-        )}
-      </div>
-    )
-  }
-  return (
-    <fieldset disabled={readOnly} className="demo-action-group card-workflow">
-      <p className="workflow-hint">
-        {routing?.approaches.find((mode) => mode.id === task.routing_mode)
-          ?.label ?? 'Routing needed'}
-        {task.frontier_agent
-          ? ` - ${agentLabel(task.frontier_agent, routing)}`
-          : ''}
-      </p>
-      {(task.workspace_mode === 'local' || task.base_branch) && (
-        <p className="workflow-hint">
-          {task.workspace_mode === 'local'
-            ? 'Local checkout'
-            : `New worktree from ${task.base_branch}`}
-        </p>
-      )}
-      {task.status === 'backlog' ? (
-        <>
-          <button
-            type="button"
-            className="button button-secondary step-button"
-            disabled={
-              busy ||
-              isActive(task) ||
-              !canExecute ||
-              !task.routing_mode ||
-              Boolean(run && run.state !== 'succeeded')
-            }
-            onClick={() => void change(() => performAction(task, 'start'))}
-          >
-            {busy ? 'Starting…' : 'Start planning'}
-          </button>
-          {!run ? (
-            <>
-              <button
-                type="button"
-                className="button button-quiet step-button"
-                disabled={busy || !canExecute || !task.routing_mode}
-                onClick={() =>
-                  void change(async () => {
-                    const updated = await performAction(task, 'refine')
-                    onReview(updated)
-                    return updated
-                  })
-                }
-              >
-                Refine task
-              </button>
-              <p className="workflow-hint">
-                Optional: clarify the goal first. Starting refinement fixes this
-                task's project and agent choices.
-              </p>
-            </>
-          ) : (
-            <>
-              <p className={`run-state state-${run.state}`}>
-                Refinement:{' '}
-                {run.state === 'succeeded'
-                  ? 'Ready to plan'
-                  : states[run.state]}
-              </p>
-              <button
-                className="button button-secondary step-button"
-                onClick={() => onReview(task)}
-              >
-                View refinement
-              </button>
-            </>
-          )}
-          {!task.routing_mode && (
-            <p className="workflow-hint">
-              Open the task title to choose routing.
-            </p>
-          )}
-          {!canExecute && (
-            <p className="workflow-hint">
-              {readiness?.message ??
-                'Open the task title to choose a Git project.'}
-            </p>
-          )}
-        </>
-      ) : (
-        <>
-          <p className="repository-name" title={repository?.path}>
-            {repository?.name}
-          </p>
-          <p
-            className={`run-state state-${task.completed_at ? 'approved' : run?.state}`}
-          >
-            {task.completed_at
-              ? 'Approved'
-              : task.status === 'final_approval'
-                ? 'Awaiting final approval'
-                : run
-                  ? states[run.state]
-                  : 'Ready'}
-            {run && (
-              <span>
-                {agentLabel(run.agent, routing)} · Run {run.sequence}
-              </span>
-            )}
-          </p>
-          {run?.error && (
-            <p className="feedback feedback-error form-error">{run.error}</p>
-          )}
-          <button
-            type="button"
-            className="button button-secondary step-button"
-            onClick={() => onReview(task)}
-          >
-            {task.completed_at
-              ? 'View history'
-              : isActive(task)
-                ? 'View run'
-                : 'Review step'}
-          </button>
-        </>
-      )}
-      {error && (
-        <p role="alert" className="feedback feedback-error form-error">
-          {error}
-        </p>
-      )}
-    </fieldset>
-  )
-}
-
 export function TaskWorkspacePage({
   taskId,
   boardUrl,
   selectedRunId,
+  reviewQueue,
+  scope,
+  summary,
 }: {
   taskId: string
   boardUrl: string
   selectedRunId: string | null
+  reviewQueue: Task[]
+  scope: string
+  summary: OperationsOverview | null
 }) {
   const [history, setHistory] = useState<TaskFlowData | null>(null)
   const [taskUpdate, setTaskUpdate] = useState<Task | null>(null)
@@ -298,6 +76,7 @@ export function TaskWorkspacePage({
   } | null>(null)
   const [loadError, setLoadError] = useState('')
   const [error, setError] = useState('')
+  const [copyFeedback, setCopyFeedback] = useState('')
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
   const refreshConversation = useCallback(
@@ -531,6 +310,14 @@ export function TaskWorkspacePage({
     }
   }
 
+  const waitingIndex = reviewQueue.findIndex((item) => item.id === task.id)
+  const pageWaiting = (index: number) => {
+    const item = reviewQueue[index]
+    if (item) navigateTo(workspaceUrl(item.id, scope, null, true))
+  }
+  const running =
+    task.latest_run?.state === 'running' && !task.operations?.request_id
+
   return (
     <section className="task-workspace" aria-labelledby="workflow-heading">
       <header className="workspace-heading">
@@ -541,7 +328,36 @@ export function TaskWorkspacePage({
             <span aria-hidden="true">/</span>
             <span>{taskStageLabel(task, task.status)}</span>
           </p>
-          <h1 id="workflow-heading">{task.title}</h1>
+          <h1 id="workflow-heading">
+            {task.title}
+            {task.github_issue_number && (
+              <small> #{task.github_issue_number}</small>
+            )}
+          </h1>
+          <div className="workspace-metadata">
+            {run && (
+              <span>
+                {agentLabel(run.agent, routing)} · Attempt {run.sequence}
+              </span>
+            )}
+            {task.branch && (
+              <button
+                className="button button-quiet copy-branch"
+                title={task.branch}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(task.branch)
+                    setCopyFeedback('Branch copied')
+                  } catch {
+                    setCopyFeedback('Could not copy branch')
+                  }
+                }}
+              >
+                <code>{task.branch}</code> <span>Copy</span>
+              </button>
+            )}
+            {copyFeedback && <small role="status">{copyFeedback}</small>}
+          </div>
           <p
             className="workflow-hint workflow-header-hint"
             title={
@@ -607,6 +423,57 @@ export function TaskWorkspacePage({
           Browser
         </button>
       </header>
+      <div className="workspace-queue">
+        {running ? (
+          <span className="running-label">
+            Running ·{' '}
+            {run?.started_at ? elapsedSince(run.started_at, true) : 'Starting'}
+          </span>
+        ) : waitingIndex >= 0 ? (
+          <>
+            <button
+              className="button button-quiet"
+              disabled={busy || waitingIndex === 0}
+              aria-label="Previous waiting task"
+              onClick={() => pageWaiting(waitingIndex - 1)}
+            >
+              ↑
+            </button>
+            <span>
+              {waitingIndex + 1} of {reviewQueue.length} waiting
+            </span>
+            <button
+              className="button button-quiet"
+              disabled={busy || waitingIndex === reviewQueue.length - 1}
+              aria-label="Next waiting task"
+              onClick={() => pageWaiting(waitingIndex + 1)}
+            >
+              ↓
+            </button>
+          </>
+        ) : (
+          summary &&
+          reviewQueue[0] && (
+            <button
+              className="button button-quiet"
+              onClick={() => pageWaiting(0)}
+            >
+              Review remaining ({reviewQueue.length}) →
+            </button>
+          )
+        )}
+      </div>
+      {task.status === 'backlog' && !active && !history.read_only && (
+        <TaskBacklogActions
+          task={task}
+          routing={routing}
+          scope={scope}
+          boardUrl={boardUrl}
+          busy={busy}
+          onTask={onTask}
+          act={act}
+        />
+      )}
       {!task.completed_at && !task.routing_mode && (
         <TaskRoutingEditor
           task={task}

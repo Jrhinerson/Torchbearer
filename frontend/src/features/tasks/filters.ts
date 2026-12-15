@@ -1,16 +1,16 @@
-﻿import type { Task } from './api'
+import type { Task } from './api'
 import { taskCardStatus } from './taskCardStatus'
 
 export const initialFilters = {
   query: '',
   attention: '',
   agent: '',
-  density: 'compact',
 }
 export type Filters = typeof initialFilters
 
 export function attentionKind(task: Task) {
   if (task.completed_at) return ''
+  if (task.operations?.request_id) return 'blocked'
   if (
     ['blocked', 'failed', 'interrupted', 'cancelled'].includes(
       task.latest_run?.state ?? '',
