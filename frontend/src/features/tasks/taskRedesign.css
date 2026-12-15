@@ -874,3 +874,69 @@
     margin-inline-start: auto;
   }
 }
+@media (max-width: 850px) {
+  .redesigned-workspace
+    .selected-task-layout[data-view='Conversation']:not(.browser-docked)
+    .selected-task-content {
+    flex: 0 0 100%;
+  }
+  .redesigned-workspace
+    .selected-task-layout[data-view='Conversation']
+    .workspace-conversation-panel,
+  .redesigned-workspace
+    .selected-task-layout[data-view='Conversation']
+    .planning-thread {
+    min-height: 0;
+    max-height: none;
+  }
+  .redesigned-workspace .workspace-queue {
+    padding-inline: 4px;
+    gap: 4px;
+  }
+  .redesigned-workspace .workspace-queue .button {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 760px) {
+  .app-shell[data-page='workspace'] .app-footer {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .app-shell .app-header .brand {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .app-shell .app-header .brand .badge {
+    white-space: nowrap;
+  }
+  .board-toolbar .board-mobile-tabs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.4rem), 1fr));
+  }
+  .board-toolbar .board-mobile-tabs .button {
+    white-space: normal;
+    min-width: 0;
+  }
+  .tile-meta > small {
+    white-space: nowrap;
+  }
+}
+.task-update-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  position: fixed;
+  z-index: 13;
+  right: 16px;
+  top: 60px;
+  max-width: min(29rem, calc(100% - 32px));
+  padding: 10px;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  overflow-wrap: anywhere;
+}
+.task-update-notice > span {
+  flex: 1 1 12rem;
+}

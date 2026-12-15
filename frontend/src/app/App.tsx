@@ -11,7 +11,7 @@ import { projectUrl } from '../features/projects/projectUrl'
 import { TaskDraftProvider } from '../features/tasks/taskDraft'
 import Board from '../features/tasks/Board'
 import { TaskWorkspacePage } from '../features/tasks/TaskWorkflow'
-import { workspacePath } from '../features/tasks/workspaceUrl'
+import { workspacePath, workspaceUrl } from '../features/tasks/workspaceUrl'
 import WorkflowsPage from '../features/workflows/WorkflowsPage'
 import SettingsPage from '../features/settings/SettingsPage'
 import { AgentActivity } from '../features/tasks/OperationsContext'
@@ -63,6 +63,38 @@ export default function App() {
 function AppShell() {
   const [createRequested, requestCreate] = useState(false)
   const [summary, setSummary] = useState<OperationsOverview | null>(null)
+  const [notice, setNotice] = useState<{ id: string; text: string } | null>(
+    null,
+  )
+  const previousTasks = useRef<OperationsOverview['tasks']>([])
+  useEffect(() => {
+    if (!summary) return
+    const previous = previousTasks.current
+    previousTasks.current = summary.tasks
+    if (summary.read_only) return
+    const active = new Set(
+      previous
+        .filter((task) => task.operations?.group === 'active')
+        .map((task) => task.id),
+    )
+    const update = summary.tasks.find(
+      (task) => active.has(task.id) && task.operations?.group === 'needs_you',
+    )
+    if (update) {
+      const reason =
+        update.operations?.request_id || update.latest_run?.state === 'blocked'
+          ? 'Needs an answer'
+          : update.latest_run?.state === 'succeeded'
+            ? 'Ready for review'
+            : 'Needs attention'
+      setNotice({ id: update.id, text: `${reason} · ${update.title}` })
+    }
+  }, [summary])
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(null), 8000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
   const [{ location, previousPath }, setLocation] = useState(() => ({
     location: new URL(window.location.href),
     previousPath: window.location.pathname,
@@ -202,6 +234,27 @@ function AppShell() {
             <AppUpdates />
           </div>
         </header>
+        {notice && (
+          <div className="task-update-notice surface">
+            <span role="status">{notice.text}</span>
+            <button
+              className="button button-secondary"
+              onClick={() => {
+                navigateTo(workspaceUrl(notice.id, ''))
+                setNotice(null)
+              }}
+            >
+              Open task
+            </button>
+            <button
+              className="button button-quiet"
+              aria-label="Dismiss task update"
+              onClick={() => setNotice(null)}
+            >
+              ×
+            </button>
+          </div>
+        )}
         <div
           className="app-layout"
           data-page={inOperations ? 'operations' : undefined}
@@ -281,6 +334,7 @@ function AppShell() {
                   onCreateHandled={() => requestCreate(false)}
                   scope={project}
                   returningTaskId={returningTaskId}
+                  globalSummary={summary}
                 />
               ) : Page === SettingsPage ? (
                 <SettingsPage

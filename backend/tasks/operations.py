@@ -39,7 +39,8 @@ def task_queryset():
         Prefetch(
             "runs",
             queryset=AgentRun.objects.annotate(
-                pending_request=Subquery(pending_requests().values("id")[:1])
+                pending_request=Subquery(pending_requests().values("id")[:1]),
+                pending_since=Subquery(pending_requests().values("created_at")[:1]),
             )
             .only(
                 "task_id",
@@ -174,6 +175,7 @@ def projection(task, worker):
         "request_id": str(pending) if pending else None,
         "since": (
             task.completed_at
+            or getattr(run, "pending_since", None)
             or (run.finished_at or run.started_at or run.created_at if run else task.updated_at)
         ),
         "live_status": next(
@@ -460,11 +462,12 @@ def flow(task):
                 }
             )
     if runs and not hasattr(task, "operation_runs"):
-        runs[0].pending_request = (
+        pending = (
             ConversationRequest.objects.filter(run=runs[0], expired=False, answer__isnull=True)
-            .values_list("id", flat=True)
+            .values_list("id", "created_at")
             .first()
         )
+        runs[0].pending_request, runs[0].pending_since = pending or (None, None)
         task.operation_runs = runs[:1]
     operation_state = projection(task, worker_status())
     return {
@@ -492,7 +495,10 @@ def flow_etag(task):
     Heartbeat timestamps are excluded so an idle worker does not invalidate a view.
     """
     run = (
-        task.runs.annotate(pending_request=Subquery(pending_requests().values("id")[:1]))
+        task.runs.annotate(
+            pending_request=Subquery(pending_requests().values("id")[:1]),
+            pending_since=Subquery(pending_requests().values("created_at")[:1]),
+        )
         .only(
             "task_id",
             "stage",

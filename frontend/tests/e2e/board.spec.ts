@@ -162,6 +162,9 @@ test('fits the popup and shows one board column on a narrow screen', async ({
   await page.setViewportSize({ width: 390, height: 844 })
   const title = `Plan a focused mobile task ${Date.now()}`
   await page.goto('/')
+  await expect(
+    page.getByRole('button', { name: /^Needs you/ }),
+  ).toHaveAttribute('aria-pressed', 'true')
   const dialog = await openComposer(page)
   await dialog.getByLabel('Title', { exact: false }).fill(title)
   const bounds = await dialog.boundingBox()
@@ -174,10 +177,10 @@ test('fits the popup and shows one board column on a narrow screen', async ({
   })
   await dialog.getByRole('button', { name: 'Add to backlog' }).click()
   await expect(dialog).not.toBeVisible()
-  await expect(
-    page.getByRole('button', { name: /^Needs you/ }),
-  ).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: /^Backlog/ }).click()
+  await expect(page.getByRole('button', { name: /^Backlog/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
   await expect(page.getByRole('article', { name: title })).toBeVisible()
   expect(
     await page.evaluate(

@@ -12,7 +12,7 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
     page.getByRole('button', { name: 'New Task', exact: true }),
   ).toBeDisabled()
   await page
-    .getByRole('button', {
+    .getByRole('link', {
       name: 'Open Fix duplicate webhook deliveries',
       exact: true,
     })
@@ -23,7 +23,7 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
   })
   await expect(
     workspace.getByRole('button', {
-      name: 'Approve implementation & start Code Review',
+      name: 'Approve & start review',
       exact: true,
     }),
   ).toBeDisabled()
@@ -40,14 +40,14 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
     .getByRole('button', { name: 'Back to Board', exact: true })
     .click()
   await page
-    .getByRole('button', { name: 'Open Choose queue backend', exact: true })
+    .getByRole('link', { name: 'Open Choose queue backend', exact: true })
     .click()
   const discovery = page.getByRole('region', {
     name: 'Choose queue backend',
     exact: true,
   })
   await expect(
-    discovery.getByRole('region', { name: 'Decision artifact' }),
+    discovery.getByRole('region', { name: 'Decision findings' }),
   ).toContainText('SQLite')
   await page.setViewportSize({ width: 320, height: 800 })
   expect(
@@ -93,7 +93,7 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
   ).toBeVisible()
   await page
     .getByRole('region', { name: 'Backlog', exact: true })
-    .getByRole('button', { name: /^Open / })
+    .getByRole('link', { name: /^Open / })
     .first()
     .click()
   await expect(page.getByRole('main', { name: 'Task workspace' })).toBeVisible()
@@ -105,13 +105,17 @@ test('filters the board and jumps across tasks with the keyboard', async ({
 }) => {
   await page.goto('/')
   await expect(page.getByRole('article')).toHaveCount(40)
+  await page.locator('.board-filter-menu summary').click()
   await page
     .getByRole('searchbox', { name: 'Search tasks' })
     .fill('duplicate webhook')
   await expect(page.getByRole('article')).toHaveCount(1)
-  await page.getByRole('button', { name: /Blocked \/ Failed/ }).click()
+  await page
+    .getByRole('combobox', { name: 'Attention' })
+    .selectOption('blocked')
   await expect(page.getByRole('article')).toHaveCount(0)
-  await page.getByRole('button', { name: 'All (40)' }).click()
+  await page.getByRole('button', { name: 'Clear filters' }).click()
+  await page.locator('.board-filter-menu summary').click()
   await expect(page.getByRole('article')).toHaveCount(40)
   await page.keyboard.press('Control+k')
   await page

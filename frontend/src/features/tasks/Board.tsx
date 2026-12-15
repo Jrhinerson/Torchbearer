@@ -85,11 +85,13 @@ export default function Board({
   createRequested,
   onCreateHandled,
   returningTaskId,
+  globalSummary,
 }: {
   scope: string
   createRequested: boolean
   onCreateHandled: () => void
   returningTaskId?: string
+  globalSummary: OperationsOverview | null
 }) {
   const {
     projects,
@@ -127,7 +129,11 @@ export default function Board({
     overview?.agents.reduce((total, agent) => total + agent.running, 0) ?? 0
   const queued =
     overview?.agents.reduce((total, agent) => total + agent.queued, 0) ?? 0
-  const capacity = overview?.worker.capacity
+  const workerOverview = (scope ? globalSummary : overview) ?? overview
+  const inUse =
+    workerOverview?.agents.reduce((count, agent) => count + agent.running, 0) ??
+    0
+  const capacity = workerOverview?.worker.capacity
   const restoreTaskFocus = useRef(returningTaskId)
   const [routing, setRouting] = useState<Routing | null>(null)
   const [repositories, setRepositories] = useState<Repository[]>([])
@@ -223,16 +229,24 @@ export default function Board({
   useEffect(() => {
     const id = restoreTaskFocus.current
     if (!id || !currentScope) return
+    const previous = tasks.find((task) => task.id === id)
     restoreTaskFocus.current = undefined
-    if (
-      document.activeElement === document.body ||
-      document.activeElement?.matches('main')
-    ) {
-      document
-        .querySelector<HTMLElement>(`.task-title-button[data-task-id="${id}"]`)
-        ?.focus()
-    }
-  }, [currentScope])
+    if (!previous) return
+    if (window.matchMedia('(max-width: 760px)').matches)
+      setMobileColumn(previous.operations?.group ?? 'backlog')
+    requestAnimationFrame(() => {
+      if (
+        document.activeElement === document.body ||
+        document.activeElement?.matches('main')
+      ) {
+        document
+          .querySelector<HTMLElement>(
+            `.task-title-button[data-task-id="${id}"]`,
+          )
+          ?.focus()
+      }
+    })
+  }, [currentScope, tasks])
 
   function openComposer(issue?: GitHubIssue) {
     if (draft.fresh) {
@@ -596,12 +610,12 @@ export default function Board({
                     )}
                     {column.id === 'active' &&
                       capacity &&
-                      overview?.worker.available && (
+                      workerOverview?.worker.available && (
                         <p className="worker-capacity">
-                          {running >= capacity
+                          {inUse >= capacity
                             ? 'Worker at capacity · '
                             : 'Worker · '}
-                          {running} of {capacity}{' '}
+                          {inUse} of {capacity}{' '}
                           {capacity === 1 ? 'slot' : 'slots'}{' '}
                           <a
                             href="/settings?section=agents"

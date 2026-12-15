@@ -73,8 +73,11 @@ test('browses and annotates a dev server from the workspace page', async ({
     })
     expect(start.ok()).toBeTruthy()
 
-    await page.getByRole('button', { name: `Open ${title}` }).click()
+    await page.getByRole('link', { name: `Open ${title}` }).click()
     const workspace = page.getByRole('region', { name: title, exact: true })
+    await workspace
+      .getByRole('tab', { name: 'Conversation', exact: true })
+      .click()
     const composer = workspace.getByLabel('Message your planning agent')
     await composer.fill('Keep this draft')
     const browserToggle = workspace.getByRole('button', {
@@ -320,7 +323,7 @@ test('browses and annotates a dev server from the workspace page', async ({
     await workspace.getByRole('button', { name: 'Back to Board' }).click()
     expect((await closed).status()).toBe(204)
     expect((await page.request.get(sessionUrl)).status()).toBe(404)
-    await page.getByRole('button', { name: `Open ${title}` }).click()
+    await page.getByRole('link', { name: `Open ${title}` }).click()
     await workspace
       .getByRole('button', { name: 'Browser', exact: true })
       .click()

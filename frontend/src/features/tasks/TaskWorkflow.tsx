@@ -117,6 +117,14 @@ export function TaskWorkspacePage({
     if (!popup) setBrowserOpen(true)
   }, [])
   const [flowOpen, setFlowOpen] = useState(false)
+  useEffect(() => {
+    const narrow = window.matchMedia('(max-width: 850px)')
+    const closeFlow = () => {
+      if (narrow.matches) setFlowOpen(false)
+    }
+    narrow.addEventListener('change', closeFlow)
+    return () => narrow.removeEventListener('change', closeFlow)
+  }, [])
   const [focusComposer, setFocusComposer] = useState(0)
   const [browserAnnotations, setBrowserAnnotations] = useState<
     BrowserAnnotation[]
@@ -353,6 +361,7 @@ export function TaskWorkspacePage({
     !active &&
     task.status !== 'backlog',
   )
+  const historical = Boolean(inspectedRunId && inspectedRunId !== run?.id)
   const isDecision = task.workflow_snapshot?.execution_mode === 'decision'
   const request = requests.find(
     (item) => item.id === requestId && !item.answered && !item.expired,
@@ -579,7 +588,7 @@ export function TaskWorkspacePage({
           )
         )}
       </div>
-      {task.status === 'backlog' && !task.latest_run && !history.read_only && (
+      {!history.read_only && (
         <TaskBacklogActions
           task={task}
           routing={routing}
@@ -818,7 +827,7 @@ export function TaskWorkspacePage({
                       task={task}
                       run={run}
                       onComment={
-                        currentActions && review
+                        currentActions && review && !historical
                           ? (line) => openRequest(`${line}\n`)
                           : undefined
                       }
@@ -917,10 +926,16 @@ export function TaskWorkspacePage({
               run={run}
               routing={routing}
               busy={busy}
-              canApprove={canApprove && !missingAgent}
-              hint={approvalHint}
+              canApprove={canApprove && !missingAgent && !historical}
+              hint={
+                historical
+                  ? 'Choose the latest attempt in History to approve.'
+                  : approvalHint
+              }
               onApprove={approve}
-              onRequest={currentActions ? () => openRequest() : undefined}
+              onRequest={
+                currentActions && !historical ? () => openRequest() : undefined
+              }
               onConversation={conversation}
             />
           ) : failed && run ? (

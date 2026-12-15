@@ -66,7 +66,7 @@ test('links the CLI account before the first import and reuses it when reopened'
   expect(linkRequests).toBe(1)
 })
 
-test('imports a GitHub issue into an editable task and keeps its card link', async ({
+test('imports a GitHub issue into an editable task and keeps its source link', async ({
   page,
 }) => {
   await page.route('**/api/v1/connections/github/browse/', async (route) => {
@@ -153,21 +153,29 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
   await expect(pull).toBeFocused()
 
   const card = page.getByRole('article', { name: title })
-  const metadata = card.locator('.task-project')
-  await expect(metadata).toHaveText('Browser fixture repository #42')
-  const issue = metadata.getByRole('link', { name: 'GitHub #42' })
+  await expect(card.locator('.tile-meta')).toContainText('#42')
+  await page.reload()
+  await expect(
+    page.getByRole('button', { name: 'New Task', exact: true }),
+  ).toBeEnabled()
+  const backlogTab = page.getByRole('button', { name: /^Backlog \d/ })
+  if (await backlogTab.isVisible()) await backlogTab.click()
+  await card.getByRole('link', { name: `Open ${title}`, exact: true }).click()
+  const workspace = page.getByRole('region', {
+    name: title + ' #42',
+    exact: true,
+  })
+  const issue = workspace.getByRole('link', { name: '#42', exact: true })
   await expect(issue).toHaveAttribute(
     'href',
     'https://github.com/octo/project/issues/42',
   )
-  await page.reload()
-  await expect(issue).toBeVisible()
-  await card
-    .getByRole('button', { name: `Expand ${title}`, exact: true })
+  await expect(
+    workspace.getByRole('tabpanel', { name: 'Conversation' }),
+  ).toContainText(description)
+  await workspace
+    .getByRole('button', { name: 'Edit task', exact: true })
     .click()
-  await expect(card).toContainText(description)
-
-  await card.getByRole('button', { name: `Open ${title}`, exact: true }).click()
   const editor = page.getByRole('dialog', { name: 'Edit task', exact: true })
   await expect(
     editor.getByRole('link', { name: 'Open GitHub issue octo/project#42' }),
@@ -180,6 +188,7 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
     'https://github.com/octo/project/issues/42',
   )
 
+  await workspace.getByRole('button', { name: 'Back to Board' }).click()
   await page.getByRole('button', { name: 'New Task', exact: true }).click()
   await expect(
     composer.getByRole('link', { name: /^Open GitHub issue/ }),

@@ -22,16 +22,22 @@ test('shows live CLI activity and keeps it available after cancellation', async 
     data: { action: 'start', revision: task.revision },
   })
   expect(started.ok()).toBe(true)
-  await page.getByRole('button', { name: `Open ${title}`, exact: true }).click()
+  await page.getByRole('link', { name: `Open ${title}`, exact: true }).click()
   const workspace = page.getByRole('region', { name: title, exact: true })
   await workspace.getByRole('button', { name: 'Workflow stages' }).click()
-  const active = workspace.getByRole('region', { name: 'Live activity' })
+  const active = workspace.getByRole('tabpanel', {
+    name: 'Activity',
+    exact: true,
+  })
   await expect(
     active.getByText('python -m pytest -q', { exact: true }),
   ).toBeVisible({
     timeout: 20000,
   })
-  await expect(active.getByText('Running', { exact: true })).toBeVisible()
+  await expect(workspace.locator('.running-label')).toContainText('Running')
+  await workspace
+    .getByRole('tab', { name: 'Conversation', exact: true })
+    .click()
   await expect(
     workspace.getByRole('button', { name: /^Plan:/ }),
   ).toHaveAttribute('aria-current', 'step')
@@ -43,23 +49,35 @@ test('shows live CLI activity and keeps it available after cancellation', async 
   })
   await expect(settings).toBeHidden()
   await page.setViewportSize({ width: 320, height: 800 })
+  await workspace.getByRole('tab', { name: 'Activity', exact: true }).click()
   await expect(active.getByText('Bash', { exact: true })).toBeVisible()
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(320)
-  await workspace.getByRole('button', { name: 'Stop reply' }).click()
+  await workspace.getByRole('button', { name: 'Stop run' }).click()
+  await expect(
+    workspace.getByRole('tab', { name: 'Checks', exact: true }),
+  ).toHaveAttribute('aria-selected', 'true')
+  await workspace
+    .getByRole('tab', { name: 'Conversation', exact: true })
+    .click()
   await expect(
     workspace.getByText('Reply stopped.', { exact: true }),
   ).toBeVisible()
-  await expect(active).toHaveCount(0)
+  await expect(active).toBeHidden()
   await expect(
     workspace.getByRole('button', { name: /^Model and thinking:/ }),
   ).toBeEnabled()
   await workspace.getByRole('button', { name: /^Model and thinking:/ }).click()
   await expect(settings.getByLabel('Sandbox', { exact: true })).toBeEnabled()
   await page.keyboard.press('Escape')
-  await workspace.getByText('Activity', { exact: true }).click()
-  await expect(workspace.getByText('Completion unconfirmed')).toBeVisible()
+  await workspace.getByRole('tab', { name: 'Activity', exact: true }).click()
+  await expect(
+    active.getByText('python -m pytest -q', { exact: true }),
+  ).toBeVisible()
+  await workspace
+    .getByRole('tab', { name: 'Conversation', exact: true })
+    .click()
   const diagnostics = workspace.getByText('Reply diagnostics', { exact: true })
   await expect(diagnostics.locator('..')).toHaveJSProperty('open', false)
   await diagnostics.click()
@@ -104,9 +122,7 @@ for (const frontier of ['claude', 'codex'] as const) {
       },
     )
     expect(started.ok()).toBe(true)
-    await page
-      .getByRole('button', { name: `Open ${title}`, exact: true })
-      .click()
+    await page.getByRole('link', { name: `Open ${title}`, exact: true }).click()
     const workspace = page.getByRole('region', { name: title, exact: true })
     const forStage = (stage: string) =>
       workspace
@@ -124,15 +140,10 @@ for (const frontier of ['claude', 'codex'] as const) {
     await expect(plan).toContainText(
       reportedCost ? 'Estimated cost $0.00' : 'Cost unavailable',
     )
-    const inspector = workspace.getByRole('complementary', {
-      name: 'Task details and actions',
-    })
-    const summary = inspector.getByRole('group', {
+    await workspace.getByRole('tab', { name: 'History', exact: true }).click()
+    const summary = workspace.getByRole('group', {
       name: 'Task usage and cost',
     })
-    await expect(
-      inspector.locator(':scope > :last-child'),
-    ).toHaveAccessibleName('Task usage and cost')
     await expect(summary).toHaveJSProperty('open', false)
     await expect(
       summary.getByText('Estimated cost', { exact: true }),
@@ -153,7 +164,8 @@ for (const frontier of ['claude', 'codex'] as const) {
     await expect(integrate).toContainText('90 input tokens', { timeout: 20000 })
     await expect(integrate).toContainText('10 output tokens')
     await expect(integrate).toContainText('Cost unavailable')
-    await expect(summary).toHaveJSProperty('open', true)
+    await workspace.getByRole('tab', { name: 'History', exact: true }).click()
+    await summary.getByText('Usage & cost', { exact: true }).press('Enter')
     await expect(value('Input tokens')).toHaveText('240')
     await expect(value('Cache read tokens')).toHaveText('60')
     await expect(value('Estimated cost')).toHaveText(
@@ -185,15 +197,12 @@ test('uses a selected discovery workflow through decision acceptance', async ({
     .click()
   await composer.getByRole('button', { name: 'Add to backlog' }).click()
   const card = page.getByRole('article', { name: title, exact: true })
-  await expect(card).toContainText('Discovery and design review')
-  await card
-    .getByRole('button', { name: `Expand ${title}`, exact: true })
-    .click()
-  await card
+  await card.getByRole('link', { name: `Open ${title}`, exact: true }).click()
+  const workspace = page.getByRole('region', { name: title, exact: true })
+  await expect(workspace).toContainText('Discovery and design review')
+  await workspace
     .getByRole('button', { name: 'Start planning', exact: true })
     .click()
-  await card.getByRole('button', { name: `Open ${title}`, exact: true }).click()
-  const workspace = page.getByRole('region', { name: title, exact: true })
   const approve = (name: string) =>
     workspace.getByRole('button', { name, exact: true })
   await expect(approve('Approve plan & start investigation')).toBeEnabled({
@@ -220,16 +229,20 @@ test('uses a selected discovery workflow through decision acceptance', async ({
     { timeout: 20000 },
   )
   const findings = workspace.getByRole('button', { name: /^Approve findings:/ })
-  await plan.click()
+  const stages = workspace.getByRole('button', { name: 'Workflow stages' })
+  if ((await stages.getAttribute('aria-expanded')) === 'false')
+    await stages.click()
+  await plan.click({ timeout: 5000 })
   await expect(
-    workspace.getByRole('heading', { name: 'Historical attempt' }),
+    workspace.getByRole('heading', { name: 'Attempt 1 result' }),
   ).toBeVisible()
   await expect(findings).toHaveAttribute('aria-current', 'step')
+  await workspace.getByRole('button', { name: /^Attempt 2/ }).click()
   await workspace
-    .getByRole('button', { name: 'Return to latest attempt' })
+    .getByRole('tab', { name: 'Conversation', exact: true })
     .click()
   await expect(
-    workspace.getByRole('region', { name: 'Decision artifact' }),
+    workspace.getByRole('region', { name: 'Decision findings' }),
   ).toContainText('Local queue')
   await page.evaluate(() => window.scrollTo(0, 0))
   await page.screenshot({
@@ -238,22 +251,21 @@ test('uses a selected discovery workflow through decision acceptance', async ({
   })
   await page.setViewportSize({ width: 320, height: 800 })
   const flow = workspace.locator('.workspace-flow')
+  if (await flow.evaluate((element: HTMLDetailsElement) => element.open))
+    await workspace.getByRole('button', { name: 'Workflow stages' }).click()
   await expect(flow).toHaveJSProperty('open', false)
   await workspace.getByRole('button', { name: 'Workflow stages' }).click()
   await expect(investigationEmblem).toBeVisible()
   await workspace.getByRole('button', { name: 'Workflow stages' }).click()
-  await workspace.getByText('Task details and actions', { exact: true }).click()
-  const inspector = workspace.getByRole('complementary', {
-    name: 'Task details and actions',
-  })
+  await workspace.getByRole('tab', { name: 'History', exact: true }).click()
   await expect(
-    inspector.getByRole('region', { name: 'Procedure evidence' }),
-  ).toHaveCount(0)
-  await expect(
-    inspector.getByRole('group', { name: 'Task usage and cost' }),
+    workspace.getByRole('group', { name: 'Task usage and cost' }),
   ).toHaveJSProperty('open', false)
+  await workspace
+    .getByRole('tab', { name: 'Conversation', exact: true })
+    .click()
   await expect(
-    workspace.getByRole('region', { name: 'Decision artifact' }),
+    workspace.getByRole('region', { name: 'Decision findings' }),
   ).toContainText('Local queue')
   expect(
     await page.evaluate(
@@ -305,7 +317,7 @@ test('preserves drafts across failed workspace refreshes', async ({ page }) => {
     headers: { 'X-CSRFToken': token },
     data: { action: 'start', revision: created.revision },
   })
-  await page.getByRole('button', { name: `Open ${title}`, exact: true }).click()
+  await page.getByRole('link', { name: `Open ${title}`, exact: true }).click()
   const workspace = page.getByRole('region', { name: title, exact: true })
   await expect(
     workspace.getByRole('button', {
@@ -315,7 +327,7 @@ test('preserves drafts across failed workspace refreshes', async ({ page }) => {
   ).toBeEnabled({ timeout: 20000 })
   await expect(
     workspace.getByRole('complementary', { name: 'Task details and actions' }),
-  ).toContainText('Decision required')
+  ).toContainText('Approval needed')
   await workspace
     .getByLabel('Message your planning agent')
     .fill('Keep this draft')
@@ -353,7 +365,7 @@ test('preserves drafts across failed workspace refreshes', async ({ page }) => {
   ).toHaveCount(0)
   await workspace.getByRole('button', { name: 'Back to Board' }).click()
   await expect(
-    page.getByRole('button', { name: `Open ${title}`, exact: true }),
+    page.getByRole('link', { name: `Open ${title}`, exact: true }),
   ).toBeFocused()
 })
 
@@ -399,12 +411,12 @@ test('ignores delayed flow responses after selecting another task', async ({
     request.url().endsWith(`/tasks/${tasks[0].id}/flow/`),
   )
   await page
-    .getByRole('button', { name: `Open ${tasks[0].title}`, exact: true })
+    .getByRole('link', { name: `Open ${tasks[0].title}`, exact: true })
     .click()
   await requested
   await page.getByRole('button', { name: 'Back to Board' }).click()
   await page
-    .getByRole('button', { name: `Open ${tasks[1].title}`, exact: true })
+    .getByRole('link', { name: `Open ${tasks[1].title}`, exact: true })
     .click()
   release()
   const selected = page.getByRole('region', {
@@ -438,9 +450,11 @@ test('shows the Operations board with a compact header and task actions', async 
   await expect(
     page.getByRole('region', { name: 'Agent task activity' }),
   ).toBeVisible()
+  await page.locator('.board-filter-menu summary').click()
   await expect(
     page.getByRole('searchbox', { name: 'Search tasks' }),
   ).toBeVisible()
+  await page.locator('.board-filter-menu summary').click()
   await expect(page.getByLabel('Filter by project')).toHaveCount(0)
   await expect(
     page.getByText('Agent work, handoffs, and decisions.', { exact: true }),
@@ -450,7 +464,7 @@ test('shows the Operations board with a compact header and task actions', async 
   await expect(header.getByRole('button', { name: 'New Task' })).toBeVisible()
   await expect(header.getByRole('button', { name: 'GitHub' })).toBeVisible()
   const bounds = (await header.boundingBox())!
-  expect(bounds.height).toBeLessThan(70)
+  expect(bounds.height).toBeLessThan(90)
   await page.setViewportSize({ width: 320, height: 800 })
   await expect(
     page.getByRole('heading', { name: 'Operations', exact: true }),
@@ -483,7 +497,7 @@ test('retries a failed attempt from the shared composer and preserves the source
     data: { action: 'start', revision: task.revision },
   })
   await page
-    .getByRole('button', { name: `Open ${task.title}`, exact: true })
+    .getByRole('link', { name: `Open ${task.title}`, exact: true })
     .click()
   const workspace = page.getByRole('region', { name: task.title, exact: true })
   await workspace
@@ -495,17 +509,15 @@ test('retries a failed attempt from the shared composer and preserves the source
   const inspector = workspace.getByRole('complementary', {
     name: 'Task details and actions',
   })
+  await expect(inspector).toContainText('Recover this run', { timeout: 20000 })
   await expect(
-    inspector.getByRole('region', { name: 'Execution blocker' }),
-  ).toBeVisible({ timeout: 20000 })
-  await expect(inspector).toContainText('Execution needs attention')
+    workspace.getByRole('tab', { name: 'Checks', exact: true }),
+  ).toHaveAttribute('aria-selected', 'true')
   const before = await (
     await page.request.get(`/api/v1/tasks/${task.id}/runs/`)
   ).json()
-  await workspace
-    .locator('.planning-conversation')
-    .getByRole('button', { name: 'Retry step', exact: true })
-    .click()
+  await inspector.getByRole('radio', { name: 'Run checks again' }).check()
+  await inspector.getByRole('button', { name: 'Rerun checks' }).click()
   await expect
     .poll(
       async () =>
@@ -554,7 +566,7 @@ test('revalidates unchanged flows and checks only workspace fingerprints', async
     else previews++
   })
   await page
-    .getByRole('button', { name: `Open ${task.title}`, exact: true })
+    .getByRole('link', { name: `Open ${task.title}`, exact: true })
     .click()
   const workspace = page.getByRole('region', { name: task.title, exact: true })
   await expect(
@@ -570,7 +582,7 @@ test('revalidates unchanged flows and checks only workspace fingerprints', async
   )
   await expect.poll(() => fingerprints).toBeGreaterThanOrEqual(2)
   expect(previews).toBe(0)
-  await expect(workspace.getByRole('tab')).toHaveCount(3)
+  await expect(workspace.getByRole('tab')).toHaveCount(5)
   await expect(
     workspace.getByText('Current workspace changes', { exact: true }),
   ).toHaveCount(0)
@@ -607,7 +619,7 @@ for (const height of [850, 1100]) {
       headers: { 'X-CSRFToken': token },
       data: { action: 'start', revision: task.revision },
     })
-    const trigger = page.getByRole('button', {
+    const trigger = page.getByRole('link', {
       name: `Open ${task.title}`,
       exact: true,
     })
@@ -680,6 +692,9 @@ for (const height of [850, 1100]) {
     const workspaceBounds = (await workspace.boundingBox())!
     expect(workspaceBounds.x).toBe(boardBounds.x)
     expect(workspaceBounds.width).toBe(boardBounds.width)
+    await workspace
+      .getByRole('tab', { name: 'Conversation', exact: true })
+      .click()
     const message = workspace.getByLabel('Message your planning agent')
     await message.fill('Keep this draft in the workspace.')
     const browser = workspace.getByRole('button', {

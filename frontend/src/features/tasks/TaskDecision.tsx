@@ -428,7 +428,7 @@ export function LiveDecision({
       <p>
         {queued
           ? 'This attempt will start when a worker slot is available.'
-          : `The board will show when ${agent ?? 'the agent'} asks a question or finishes.`}
+          : `Torchbearer will notify you when ${agent ?? 'the agent'} asks a question or finishes.`}
       </p>
       <section className="rail-section">
         <h3>Worker and queue</h3>

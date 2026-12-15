@@ -29,19 +29,16 @@ export function TaskBacklogActions({
   onTask: (updated: Task) => void
   act: (action: TaskAction) => Promise<boolean>
 }) {
-  const readiness = useProjectReadiness(task.project?.id, !task.latest_run)
+  const canEdit = canEditBacklogTask(task)
+  const readiness = useProjectReadiness(task.project?.id, canEdit)
   const [repositories, setRepositories] = useState<Repository[]>([])
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
-  const canEdit = canEditBacklogTask(task)
   const ready = readiness
     ? readiness.state === 'ready'
     : Boolean(task.repository)
-  const start =
-    ready &&
-    task.routing_mode &&
-    (!task.latest_run || task.latest_run.state === 'succeeded')
+  const start = ready && task.routing_mode
 
   useEffect(() => {
     if (!editing) return
@@ -67,26 +64,26 @@ export function TaskBacklogActions({
     }
   }
 
+  if (!canEdit && !editing) return null
+
   return (
     <div className="task-backlog-actions">
-      <button
-        className="button button-primary"
-        disabled={!start || busy || deleting}
-        onClick={() => void act('start')}
-      >
-        Start planning
-      </button>
-      {!task.latest_run && (
-        <button
-          className="button button-secondary"
-          disabled={!start || busy || deleting}
-          onClick={() => void act('refine')}
-        >
-          Refine task
-        </button>
-      )}
       {canEdit && (
         <>
+          <button
+            className="button button-primary"
+            disabled={!start || busy || deleting}
+            onClick={() => void act('start')}
+          >
+            Start planning
+          </button>
+          <button
+            className="button button-secondary"
+            disabled={!start || busy || deleting}
+            onClick={() => void act('refine')}
+          >
+            Refine task
+          </button>
           <button
             className="button button-secondary"
             disabled={busy || deleting}
@@ -101,13 +98,16 @@ export function TaskBacklogActions({
           >
             Delete task
           </button>
+
+          {!ready && (
+            <p>
+              {readiness?.message || 'Choose a Git project to start planning.'}
+            </p>
+          )}
         </>
       )}
-      {!ready && (
-        <p>{readiness?.message || 'Choose a Git project to start planning.'}</p>
-      )}
       {error && <p role="alert">{error}</p>}
-      {editing && canEdit && (
+      {editing && (
         <TaskComposer
           mode={{ kind: 'edit', task }}
           routing={routing}

@@ -13,7 +13,7 @@ import { PlanningMessage } from './PlanningMessage'
 import { questionKey, snooze } from './waiting'
 import { taskStageLabel } from './workflowLabels'
 
-export const questionFormId = 'task-question-form'
+const questionFormId = 'task-question-form'
 
 export function TaskQuestion({
   task,

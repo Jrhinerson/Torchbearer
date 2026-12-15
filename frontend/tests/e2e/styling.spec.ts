@@ -255,10 +255,6 @@ for (const { theme, palette } of themeVariants) {
       },
       { theme, palette },
     )
-    await page
-      .getByRole('article', { name: sampleTask.title })
-      .getByRole('button', { name: `Expand ${sampleTask.title}`, exact: true })
-      .click()
     await expect(page.locator('html')).toHaveCSS('color-scheme', theme)
     const canvas = await page.evaluate(() =>
       getComputedStyle(document.documentElement)
@@ -273,9 +269,8 @@ for (const { theme, palette } of themeVariants) {
       '.brand',
       '.column-heading h2',
       '.task-count',
-      '.task-card h3',
-      '.task-description',
-      '.task-footer > span',
+      '.task-tile h3',
+      '.tile-state time',
       '.column-empty-state',
       '.app-footer',
     ]) {
@@ -337,11 +332,7 @@ for (const { theme, palette } of themeVariants) {
     const trigger = page.getByRole('button', { name: 'New Task', exact: true })
     const columns = page.getByRole('region', { name: 'Operations columns' })
     await page.bringToFront()
-    await trigger.press('Tab')
-    await expect(
-      page.getByRole('searchbox', { name: 'Search tasks' }),
-    ).toBeFocused()
-    await page.getByRole('combobox', { name: 'Card density' }).press('Tab')
+    await page.getByRole('button', { name: 'List', exact: true }).press('Tab')
     await expect(columns).toBeFocused()
     await expect(columns).toHaveCSS('outline-style', 'solid')
 
