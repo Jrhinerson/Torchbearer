@@ -66,12 +66,26 @@ test('chooses and remembers independent dark and light palettes in Settings', as
 test('opens project and agent settings and restores history', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1920, height: 1000 })
   await page.goto('/settings')
   const nav = page.getByRole('navigation', { name: 'Settings categories' })
   await nav.getByText('Agents & CLIs').click()
   await expect(page.locator('.agent-health')).toContainText('Codex')
   await nav.getByText('Projects & defaults').click()
   await expect(page.getByText('Manage projects', { exact: true })).toBeVisible()
+  const projects = page.getByRole('region', { name: 'Projects', exact: true })
+  const list = projects.locator('.project-list')
+  await expect(list).toHaveCSS('max-height', 'none')
+  const projectBounds = (await projects.boundingBox())!
+  const content = (await page.getByRole('main').boundingBox())!
+  expect(
+    content.x + content.width - projectBounds.x - projectBounds.width,
+  ).toBeLessThan(40)
+  await page.setViewportSize({ width: 320, height: 800 })
+  await expect(projects).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  )
   await page.goBack()
   await expect(nav.getByText('Agents & CLIs')).toHaveAttribute(
     'aria-current',

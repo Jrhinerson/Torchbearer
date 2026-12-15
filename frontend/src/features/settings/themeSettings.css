@@ -94,6 +94,47 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 24px;
 }
+.app-content .settings-page[data-section='projects'] {
+  max-width: none;
+}
+.settings-page[data-section='projects'] .settings-body {
+  container-type: inline-size;
+}
+.settings-page[data-section='projects'] .project-management {
+  grid-template-columns: minmax(0, 1fr);
+}
+.settings-page[data-section='projects'] .project-list {
+  max-height: none;
+  overflow: visible;
+}
+.settings-page[data-section='projects'] .project-row-actions {
+  flex-wrap: wrap;
+}
+@container (min-width: 38rem) {
+  .settings-page[data-section='projects'] .managed-project {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .settings-page[data-section='projects'] .managed-project > .project-summary {
+    flex: 1 1 18rem;
+  }
+  .settings-page[data-section='projects'] .managed-project > input {
+    flex: 1 1 14rem;
+    width: auto;
+    margin: 0;
+  }
+  .settings-page[data-section='projects'] .project-defaults {
+    grid-template-columns: minmax(10rem, 1fr) minmax(0, 3fr);
+    align-items: center;
+  }
+  .settings-page[data-section='projects']
+    .project-defaults
+    > :not(label, select) {
+    grid-column: 1 / -1;
+  }
+}
 .settings-index nav {
   display: flex;
   flex-wrap: wrap;

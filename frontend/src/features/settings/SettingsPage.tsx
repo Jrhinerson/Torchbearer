@@ -117,7 +117,11 @@ export default function SettingsPage({
   }
 
   return (
-    <section className="settings-page" aria-labelledby="settings-heading">
+    <section
+      className="settings-page"
+      data-section={current}
+      aria-labelledby="settings-heading"
+    >
       <div className="settings-index">
         <h1 id="settings-heading">Settings</h1>
         <nav aria-label="Settings categories">

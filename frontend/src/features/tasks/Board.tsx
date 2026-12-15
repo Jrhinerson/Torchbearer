@@ -562,6 +562,8 @@ export default function Board({
                                     {task.project?.name ||
                                       task.github_repository ||
                                       'No project'}
+                                    {task.project?.removed &&
+                                      ' · Removed project'}
                                   </span>
                                   {task.github_issue_number && (
                                     <small>#{task.github_issue_number}</small>

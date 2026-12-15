@@ -727,9 +727,11 @@ test('adds from the sidebar and scopes the board with saved defaults', async ({
     .getByRole('link', { name: 'All projects', exact: true })
     .click()
   await expect(page).toHaveURL('/')
+  await page.getByRole('button', { name: /^Needs you / }).click()
   await expect(otherProjectTask).toBeVisible()
   await page.goBack()
   await expect(page).toHaveURL(scopedBoard)
+  await page.getByRole('button', { name: /^Backlog / }).click()
   await expect(
     page.getByRole('article', { name: 'Project-scoped task', exact: true }),
   ).toBeVisible()
