@@ -1,3 +1,4 @@
+import { AgentLogo } from './TaskAgent'
 import type { OperationsOverview } from './api'
 
 export function AgentActivity({
@@ -11,21 +12,22 @@ export function AgentActivity({
       <h2>Agents</h2>
       {summary.agents.map((agent) => (
         <div className="agent-activity-row" key={agent.id}>
-          <span
-            className={`activity-dot ${agent.running ? 'running' : agent.queued ? 'queued' : ''}`}
-            aria-hidden="true"
-          />
+          <AgentLogo agent={agent.id} />
           <span>{agent.label}</span>
           <span>
-            {!agent.available
-              ? 'Not installed'
-              : agent.running
-                ? agent.running > 1
-                  ? `${agent.running} running`
-                  : 'Running'
-                : agent.queued
-                  ? `${agent.queued} queued`
-                  : 'Idle'}
+            {agent.running > 0 && (
+              <span className="badge" data-state="running">
+                {agent.running} running
+              </span>
+            )}
+            {agent.queued > 0 && (
+              <span className="badge" data-state="queued">
+                {agent.queued} queued
+              </span>
+            )}
+            {!agent.running &&
+              !agent.queued &&
+              (agent.available ? 'Idle' : 'Not installed')}
           </span>
         </div>
       ))}

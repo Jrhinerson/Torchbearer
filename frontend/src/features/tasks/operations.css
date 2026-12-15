@@ -28,6 +28,7 @@
   max-height: none;
 }
 .operations-board .workflow-column {
+  position: relative;
   overflow-y: auto;
   min-height: 0;
 }
@@ -136,12 +137,6 @@
   white-space: nowrap;
 }
 
-.task-mini-route li > span:last-child {
-  max-width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 .workflow-choice {
   margin-block: var(--space-3);
 }
@@ -165,41 +160,22 @@
 }
 .task-mini-route {
   display: flex;
-  padding: 0;
-  margin: var(--space-3) 0 var(--space-1);
+  gap: 4px;
   list-style: none;
+  padding: 0;
+  margin: 10px 0 6px;
 }
 .task-mini-route li {
-  position: relative;
   flex: 1;
-  min-width: 0;
-  display: grid;
-  justify-items: center;
-  gap: var(--space-1);
-  font-size: var(--text-meta);
-  color: var(--color-text-muted);
-  text-align: center;
-}
-.task-mini-route li + li::before {
-  content: '';
-  position: absolute;
-  height: 1px;
+  height: 4px;
+  border-radius: 4px;
   background: var(--color-border);
-  width: calc(100% - 1rem);
-  left: calc(-50% + 0.5rem);
-  top: 0.35rem;
 }
-.route-mark {
-  width: 0.7rem;
-  height: 0.7rem;
-  border: 1px solid var(--color-text-muted);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface-raised);
-  z-index: 1;
+.task-mini-route [data-complete='true'] {
+  background: var(--color-success);
 }
-.task-mini-route li[data-current='true'] .route-mark {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
+.task-mini-route [data-current='true'] {
+  background: var(--accent, var(--color-info));
 }
 .agent-activity {
   border-top: 1px solid var(--color-border);
@@ -224,18 +200,6 @@
 .agent-activity-row > :last-child {
   color: var(--color-text-muted);
   font-size: var(--text-meta);
-}
-.activity-dot {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: var(--radius-pill);
-  background: var(--color-text-muted);
-}
-.activity-dot.running {
-  background: var(--color-info);
-}
-.activity-dot.queued {
-  background: var(--color-warning);
 }
 .task-card[data-selected='true'] {
   border-color: var(--color-primary);

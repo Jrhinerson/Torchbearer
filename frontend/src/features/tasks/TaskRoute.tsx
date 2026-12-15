@@ -7,50 +7,24 @@ const stages = [
   ['final_approval', 'Accept'],
 ] as const
 
-const shortLabels: Record<string, string> = {
-  scope: 'Scope',
-  implement: 'Build',
-  validate: 'Verify',
-  review: 'Review',
-  spec: 'Spec',
-  slices: 'Build',
-  contracts: 'Contract',
-  examples: 'Examples',
-  red: 'Test',
-  green: 'Build',
-  refactor: 'Refactor',
-  diagnose: 'Diagnose',
-  reproduce: 'Reproduce',
-  fix: 'Fix',
-  regress: 'Verify',
-  baseline: 'Baseline',
-  question: 'Question',
-  investigate: 'Investigate',
-  compare: 'Compare',
-  recommend: 'Decide',
-}
-
 export default function TaskRoute({ task }: { task: Task }) {
-  const steps = task.workflow_snapshot?.steps?.length
-    ? task.workflow_snapshot.steps.map(
-        (step) => [step.stage, step.label, step.id] as const,
-      )
-    : stages.map(([id, label]) => [id, label, id] as const)
+  const current = stages.findIndex(([id]) => id === task.status)
   return (
     <ol className="task-mini-route" aria-label="Expected task route">
-      {steps.map(([id, label, key]) => (
+      {stages.map(([id, label], i) => (
         <li
-          key={key}
-          data-current={task.status === id}
-          title={
-            task.status === id
-              ? `${label}: part of the current stage; individual progress is shown in Flow.`
-              : `${label}: expected procedure step`
-          }
+          key={id}
+          data-current={i === current && !task.completed_at}
+          data-complete={!!task.completed_at || i < current}
+          title={task.workflow_snapshot?.stage_labels?.[id] ?? label}
         >
-          <span className="route-mark" aria-hidden="true" />
-          <span aria-label={label}>
-            {shortLabels[key] ?? label.split(' ')[0]}
+          <span className="sr-only">
+            {task.workflow_snapshot?.stage_labels?.[id] ?? label}
+            {task.completed_at || i < current
+              ? ' complete'
+              : i === current
+                ? ' current'
+                : ''}
           </span>
         </li>
       ))}

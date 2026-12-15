@@ -47,19 +47,30 @@
 }
 .project-menu-items {
   position: absolute;
-  inset: 100% auto auto 0;
+  inset: 100% 0 auto auto;
   z-index: 5;
   display: grid;
   min-width: max-content;
   padding: var(--space-1);
   background: var(--color-surface);
 }
-.project-state-dot {
-  width: 0.4rem;
-  height: 0.4rem;
-  border-radius: 100%;
-  flex: none;
-  background: var(--color-primary);
+.project-state-dot,
+.agent-activity-row .badge {
+  font-size: var(--text-meta);
+  border-radius: var(--radius-pill);
+  padding: 1px 6px;
+  background: var(--color-info-surface);
+  color: var(--color-info);
+  border: 0;
+}
+.project-state-dot[aria-label='Needs you'],
+.agent-activity-row [data-state='queued'] {
+  color: var(--color-warning);
+  background: var(--color-warning-surface);
+}
+.project-state-dot[aria-label='Clone needs attention'] {
+  color: var(--color-error);
+  background: var(--color-error-surface);
 }
 .project-add-dialog {
   max-width: min(36rem, calc(100vw - 2rem));

@@ -88,7 +88,7 @@ test('supports Cancel, Escape, and close while retaining a draft', async ({
 })
 
 for (const width of [1280, 390]) {
-  test(`shows workflow and status only on expanded cards at ${width}px`, async ({
+  test(`shows workflow and quick actions before expanding details at ${width}px`, async ({
     page,
   }, testInfo) => {
     await page.setViewportSize({ width, height: 844 })
@@ -114,7 +114,7 @@ for (const width of [1280, 390]) {
     const status = card.locator('.task-operation-state')
     const route = card.getByRole('list', { name: 'Expected task route' })
     await expect(route).toBeVisible()
-    await expect(workflow).not.toBeVisible()
+    await expect(workflow).toBeVisible()
     await expect(status).not.toBeVisible()
     await expect(card.getByText(description, { exact: true })).not.toBeVisible()
     await card
@@ -153,7 +153,9 @@ for (const width of [1280, 390]) {
       exact: true,
     })
     await expect(expand).toHaveAttribute('aria-expanded', 'false')
-    await expect(card.getByRole('button')).toHaveCount(2)
+    await expect(
+      card.getByRole('button', { name: 'Start planning' }),
+    ).toBeVisible()
     await expect(
       card.getByRole('button', { name: `Open ${title}`, exact: true }),
     ).toBeVisible()
@@ -161,7 +163,7 @@ for (const width of [1280, 390]) {
       'Browser fixture repository',
     )
     await expect(route).toBeVisible()
-    await expect(workflow).not.toBeVisible()
+    await expect(workflow).toBeVisible()
     await expect(status).not.toBeVisible()
     await expect(card.getByText(description, { exact: true })).not.toBeVisible()
     await expect(card.locator('.card-workflow')).not.toBeVisible()

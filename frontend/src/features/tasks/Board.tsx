@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+﻿import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
   deleteTask,
   getOperations,
@@ -9,6 +9,8 @@ import {
 } from './api'
 import type { OperationsOverview, Repository, Routing, Task } from './api'
 import { OperationsSummaryContext } from './operationsSummary'
+import { BoardFilters } from './BoardFilters'
+import { matchesTask, initialFilters, attentionKind } from './filters'
 import TaskRoute from './TaskRoute'
 import { TaskAgent } from './TaskAgent'
 import { canEditBacklogTask, taskCardStatus } from './taskCardStatus'
@@ -54,11 +56,15 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
 
 export default function Board({
   scope,
+  createRequested,
+  onCreateHandled,
   expandedTasks,
   onToggleTask,
   returningTaskId,
 }: {
   scope: string
+  createRequested: boolean
+  onCreateHandled: () => void
   expandedTasks: Set<string>
   onToggleTask: (id: string) => void
   returningTaskId?: string
@@ -86,9 +92,11 @@ export default function Board({
       !projectsError,
     )
   const { draft, prefill } = useTaskDraft()
+  const [filters, setFilters] = useState(initialFilters)
   const publishSummary = useContext(OperationsSummaryContext)
   const [overview, setOverview] = useState<OperationsOverview | null>(null)
   const [tasks, setTasks] = useState<Task[]>([])
+  const visibleTasks = tasks.filter((task) => matchesTask(task, filters))
   const restoreTaskFocus = useRef(returningTaskId)
   const [routing, setRouting] = useState<Routing | null>(null)
   const [repositories, setRepositories] = useState<Repository[]>([])
@@ -238,6 +246,12 @@ export default function Board({
     setComposer({ kind: 'create', issue })
   }
 
+  useEffect(() => {
+    if (createRequested && !taskCreationDisabled && !composer) {
+      newTaskButton.current?.click()
+      onCreateHandled()
+    }
+  }, [createRequested, taskCreationDisabled, composer, onCreateHandled])
   function importIssue(issue: GitHubIssue) {
     setGitHubPickerOpen(false)
     openComposer(issue)
@@ -388,7 +402,16 @@ export default function Board({
           {syncError} The board will retry automatically.
         </p>
       )}
+      {currentScope && !invalidScope && (
+        <BoardFilters
+          tasks={tasks}
+          agents={overview?.agents ?? []}
+          filters={filters}
+          onChange={setFilters}
+        />
+      )}
       <div
+        data-density={filters.density}
         className="operations-board-panel"
         hidden={(overview !== null && !currentScope) || invalidScope}
       >
@@ -400,7 +423,7 @@ export default function Board({
         >
           <div className="kanban-board operations-board">
             {columns.map((column) => {
-              const columnTasks = tasks.filter(
+              const columnTasks = visibleTasks.filter(
                 (task) => (task.operations?.group ?? 'backlog') === column.id,
               )
               const isBacklog = column.id === 'backlog'
@@ -424,9 +447,7 @@ export default function Board({
                       {columnTasks.length}
                     </span>
                   </div>
-                  <p className="workflow-hint column-description">
-                    {column.description}
-                  </p>
+                  <p className="sr-only">{column.description}</p>
                   {isBacklog && loading ? (
                     <p className="state-message" role="status">
                       Loading your tasks…
@@ -449,13 +470,18 @@ export default function Board({
                       </button>
                     </div>
                   ) : columnTasks.length === 0 ? (
-                    <p className="column-empty-state">No tasks yet.</p>
+                    <p className="column-empty-state">
+                      {visibleTasks.length === tasks.length
+                        ? 'No tasks yet.'
+                        : 'No matches.'}
+                    </p>
                   ) : (
                     <ul className="task-list">
                       {columnTasks.map((task) => (
                         <li key={task.id}>
                           <article
                             className="surface surface-raised task-card"
+                            data-attention={attentionKind(task)}
                             data-activity={
                               taskCardStatus(task).activity === 'running'
                                 ? task.operations?.running
@@ -535,7 +561,7 @@ export default function Board({
                             <div
                               className="task-card-details"
                               id={`task-details-${task.id}`}
-                              hidden={!expandedTasks.has(task.id)}
+                              data-expanded={expandedTasks.has(task.id)}
                             >
                               <p className="task-workflow-label">
                                 {task.workflow_snapshot?.name ??
@@ -552,16 +578,21 @@ export default function Board({
                                 {task.operations?.reason ??
                                   taskCardStatus(task).label}
                               </p>
-                              {task.description && (
-                                <p className="task-description">
-                                  {task.description}
-                                </p>
-                              )}
+                              {expandedTasks.has(task.id) &&
+                                task.description && (
+                                  <p className="task-description">
+                                    {task.description}
+                                  </p>
+                                )}
                               <fieldset
                                 className="demo-action-group"
-                                disabled={overview?.read_only}
+                                disabled={
+                                  overview?.read_only &&
+                                  canEditBacklogTask(task)
+                                }
                               >
                                 <CardWorkflow
+                                  readOnly={overview?.read_only}
                                   task={task}
                                   expanded={expandedTasks.has(task.id)}
                                   busy={pendingTaskActions.has(task.id)}
@@ -574,7 +605,10 @@ export default function Board({
                                   onReview={selectTask}
                                 />
                               </fieldset>
-                              <footer className="task-footer">
+                              <footer
+                                className="task-footer"
+                                hidden={!expandedTasks.has(task.id)}
+                              >
                                 <span>
                                   Added{' '}
                                   <time dateTime={task.created_at}>

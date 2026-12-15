@@ -99,3 +99,26 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
   await expect(page.getByRole('main', { name: 'Task workspace' })).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
+
+test('filters the board and jumps across tasks with the keyboard', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await expect(page.getByRole('article')).toHaveCount(40)
+  await page
+    .getByRole('searchbox', { name: 'Search tasks' })
+    .fill('duplicate webhook')
+  await expect(page.getByRole('article')).toHaveCount(1)
+  await page.getByRole('button', { name: /Blocked \/ Failed/ }).click()
+  await expect(page.getByRole('article')).toHaveCount(0)
+  await page.getByRole('button', { name: 'All (40)' }).click()
+  await expect(page.getByRole('article')).toHaveCount(40)
+  await page.keyboard.press('Control+k')
+  await page
+    .getByRole('combobox', { name: /Find tasks/ })
+    .fill('Choose queue backend')
+  await page.keyboard.press('Enter')
+  await expect(
+    page.getByRole('region', { name: 'Choose queue backend', exact: true }),
+  ).toBeVisible()
+})

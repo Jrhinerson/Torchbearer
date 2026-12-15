@@ -437,7 +437,7 @@ test('shows the Operations board with a compact header and task actions', async 
   ).toBeVisible()
   await expect(
     page.getByRole('searchbox', { name: 'Search tasks' }),
-  ).toHaveCount(0)
+  ).toBeVisible()
   await expect(page.getByLabel('Filter by project')).toHaveCount(0)
   await expect(
     page.getByText('Agent work, handoffs, and decisions.', { exact: true }),
@@ -611,7 +611,9 @@ for (const height of [850, 1100]) {
       exact: true,
     })
     const allProjects = projects.getByRole('link', { name: 'All projects' })
-    await expect(toggleProjects).toHaveAttribute('aria-expanded', 'false')
+    await expect(toggleProjects).toHaveAttribute('aria-expanded', 'true')
+    await expect(allProjects).toBeVisible()
+    await toggleProjects.press('Enter')
     await expect(allProjects).toBeHidden()
     await toggleProjects.press('Enter')
     await expect(allProjects).toBeVisible()
@@ -683,7 +685,7 @@ for (const height of [850, 1100]) {
     await page.reload()
     await expect(workspace).toBeVisible()
     await expect(page).toHaveURL(workspaceUrl)
-    await expect(toggleProjects).toHaveAttribute('aria-expanded', 'false')
+    await expect(toggleProjects).toHaveAttribute('aria-expanded', 'true')
     await expect(operationsLink).toHaveAttribute('aria-current', 'location')
     await expect(
       page.getByRole('region', { name: 'Agent task activity' }),

@@ -29,7 +29,7 @@ export default function ProjectSidebar({
     notice,
     setNotice,
   } = useProjects()
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(() => window.innerWidth > 760)
   const projectListId = useId()
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -124,18 +124,21 @@ export default function ProjectSidebar({
         className="project-sidebar-links"
         hidden={!expanded}
       >
-        {link('All projects', '')}
+        <div className="project-sidebar-row">
+          {link('All projects', '')}
+          {summary && <span className="badge">{summary.tasks.length}</span>}
+        </div>
         {visible.map((project) => {
           const tasks = summary?.tasks.filter(
             (task) => task.project?.id === project.id,
           )
-          const attention = tasks?.some(
+          const attention = tasks?.filter(
             (task) => task.operations?.group === 'needs_you',
-          )
+          ).length
           const clone = clones.find((item) => item.project_id === project.id)
-          const active = tasks?.some(
+          const active = tasks?.filter(
             (task) => task.operations?.group === 'active',
-          )
+          ).length
           return (
             <div key={project.id} className="project-sidebar-row">
               <ProjectIcon project={project} />
@@ -145,21 +148,32 @@ export default function ProjectSidebar({
                   className="project-state-dot"
                   role="img"
                   aria-label="Cloning"
-                />
+                  title="Cloning"
+                >
+                  …
+                </span>
               )}
               {clone && ['failed', 'interrupted'].includes(clone.state) && (
                 <span
                   className="project-state-dot"
                   role="img"
                   aria-label="Clone needs attention"
-                />
+                  title="Clone needs attention"
+                >
+                  !
+                </span>
               )}
-              {(attention || active) && (
+              {Boolean(attention || active) && (
                 <span
                   className="project-state-dot"
                   role="img"
                   aria-label={attention ? 'Needs you' : 'Active'}
-                />
+                  title={
+                    attention ? attention + ' need you' : active + ' active'
+                  }
+                >
+                  {attention || active}
+                </span>
               )}
               {!readOnly && (
                 <details className="project-menu">

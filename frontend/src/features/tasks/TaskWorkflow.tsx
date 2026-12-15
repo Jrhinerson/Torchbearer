@@ -61,6 +61,7 @@ async function taskUpdateError(
 export function CardWorkflow({
   task,
   expanded,
+  readOnly,
   busy,
   repositories,
   routing,
@@ -70,6 +71,7 @@ export function CardWorkflow({
 }: {
   task: Task
   expanded: boolean
+  readOnly?: boolean
   busy: boolean
   repositories: Repository[]
   routing: Routing | null
@@ -98,8 +100,59 @@ export function CardWorkflow({
       onBusyChange(false)
     }
   }
+  if (!expanded) {
+    const editable = task.status === 'backlog' && !run && !readOnly
+    const start =
+      editable && Boolean(task.repository || task.project) && task.routing_mode
+    const action = task.completed_at
+      ? 'History'
+      : isActive(task)
+        ? run?.state === 'running'
+          ? 'Open live'
+          : 'View queue'
+        : run?.state === 'blocked'
+          ? 'Answer'
+          : run?.state === 'succeeded'
+            ? 'Review & approve'
+            : editable
+              ? 'Edit task'
+              : 'Review step'
+    return (
+      <div className="card-quick">
+        {start && (
+          <button
+            className="button button-quiet"
+            disabled={busy}
+            onClick={() => onReview(task)}
+          >
+            Edit
+          </button>
+        )}
+        {!start && task.branch && (
+          <small title={task.branch}>{task.branch}</small>
+        )}
+        <button
+          className="button button-secondary"
+          disabled={busy}
+          onClick={() =>
+            start
+              ? void change(() => performAction(task, 'start'))
+              : onReview(task)
+          }
+        >
+          {busy ? 'Starting…' : start ? 'Start planning' : action}{' '}
+          <span aria-hidden="true">→</span>
+        </button>
+        {error && (
+          <p className="feedback feedback-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    )
+  }
   return (
-    <div className="card-workflow">
+    <fieldset disabled={readOnly} className="demo-action-group card-workflow">
       <p className="workflow-hint">
         {routing?.approaches.find((mode) => mode.id === task.routing_mode)
           ?.label ?? 'Routing needed'}
@@ -221,7 +274,7 @@ export function CardWorkflow({
           {error}
         </p>
       )}
-    </div>
+    </fieldset>
   )
 }
 

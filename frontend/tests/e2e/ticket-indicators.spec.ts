@@ -404,10 +404,15 @@ for (const theme of ['dark', 'light'] as const) {
       )
       const shadow = (await pulseStyle(cardFor(page, long.title))).shadow
       expect(shadow).not.toBe('none')
-      const navigationGold = await page
-        .getByRole('link', { name: 'Operations', exact: true })
-        .evaluate((element) => getComputedStyle(element).borderTopColor)
-      expect(shadow).toContain(navigationGold)
+      const warning = await page.evaluate(() => {
+        const el = document.createElement('span')
+        el.style.color = 'var(--color-warning)'
+        document.body.append(el)
+        const color = getComputedStyle(el).color
+        el.remove()
+        return color
+      })
+      expect(shadow).toContain(warning)
       // Preserve a repeatable frame for visual review without fading the text.
       await page.evaluate(() => {
         for (const animation of document.getAnimations()) {

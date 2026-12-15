@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import QuickSwitch from './QuickSwitch'
 import AppUpdates from './AppUpdates'
 import type { MouseEvent } from 'react'
 import { locationChanged, navigateTo } from '../lib/navigation'
@@ -58,6 +59,7 @@ export default function App() {
 }
 
 function AppShell() {
+  const [createRequested, requestCreate] = useState(false)
   const [summary, setSummary] = useState<OperationsOverview | null>(null)
   const [{ location, previousPath }, setLocation] = useState(() => ({
     location: new URL(window.location.href),
@@ -108,12 +110,12 @@ function AppShell() {
   }, [pathname, previousPath, pageLabel])
 
   useEffect(() => {
-    if (!inWorkspace) return
+    if (Page === Board && !project) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
     async function refreshSummary() {
       try {
-        const updated = await getOperations(controller.signal, '', project)
+        const updated = await getOperations(controller.signal)
         if (!controller.signal.aborted) setSummary(updated)
       } catch {
         // Keep the sidebar's last known activity during a temporary failure.
@@ -127,7 +129,7 @@ function AppShell() {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [inWorkspace, project])
+  }, [Page, project])
 
   function toggleTask(id: string) {
     setExpandedTasks((current) => {
@@ -156,7 +158,7 @@ function AppShell() {
   }
 
   return (
-    <OperationsSummaryContext.Provider value={setSummary}>
+    <OperationsSummaryContext.Provider value={project ? null : setSummary}>
       <div className="app-shell" data-page={pageKind}>
         <header className="app-header">
           <a
@@ -173,7 +175,27 @@ function AppShell() {
             </span>
             Torchbearer
           </a>
-          <AppUpdates />
+          <QuickSwitch
+            project={project}
+            summary={summary}
+            onCreate={() => {
+              navigateTo(projectUrl(inOperations ? project : ''))
+              requestCreate(true)
+            }}
+          />
+          <div className="header-status">
+            {summary && (
+              <span data-online={summary.worker.available}>
+                ●{' '}
+                {summary.read_only
+                  ? 'Demo'
+                  : summary.worker.available
+                    ? 'Worker online'
+                    : 'Worker offline'}
+              </span>
+            )}
+            <AppUpdates />
+          </div>
         </header>
         <div
           className="app-layout"
@@ -215,7 +237,7 @@ function AppShell() {
               scope={inOperations ? project : 'settings'}
               summary={summary}
             />
-            {inOperations && <AgentActivity summary={summary} />}
+            <AgentActivity summary={summary} />
           </aside>
           <div className="app-content">
             <main ref={main} tabIndex={-1} aria-label={pageLabel}>
@@ -228,6 +250,8 @@ function AppShell() {
                 />
               ) : Page === Board ? (
                 <Board
+                  createRequested={createRequested}
+                  onCreateHandled={() => requestCreate(false)}
                   scope={project}
                   expandedTasks={expandedTasks}
                   onToggleTask={toggleTask}
