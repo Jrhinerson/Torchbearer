@@ -287,7 +287,7 @@ export default function ProjectSettings({ projectId }: { projectId: string }) {
         <button
           type="button"
           className="button button-link"
-          onClick={() => navigateTo('/settings')}
+          onClick={() => navigateTo('/settings?section=projects')}
         >
           All project settings
         </button>
@@ -301,7 +301,7 @@ export default function ProjectSettings({ projectId }: { projectId: string }) {
           <button
             type="button"
             className="button button-link"
-            onClick={() => navigateTo('/settings')}
+            onClick={() => navigateTo('/settings?section=projects')}
           >
             All project settings
           </button>

@@ -2049,3 +2049,19 @@ main {
     min-height: var(--control-size);
   }
 }
+
+@media (max-width: 520px) {
+  .app-layout:not([data-page]) {
+    flex-direction: column;
+  }
+  .app-layout:not([data-page]) .app-sidebar {
+    flex: none;
+    max-width: 100%;
+    padding: 8px;
+    border: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .app-layout:not([data-page]) .app-nav {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

@@ -33,11 +33,6 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-.workflows-scope {
-  padding-block: var(--space-3);
-  border-block: var(--border-width) solid var(--color-border);
-  font-size: var(--text-compact);
-}
 .workflows-search {
   flex: 1 1 20rem;
   max-width: 36rem;
@@ -51,75 +46,142 @@
   min-width: 0;
   gap: var(--space-5);
 }
-.work-types-list,
 .workflow-skills-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  gap: var(--space-3);
+  gap: 12px;
   padding: 0;
   margin: 0;
   list-style: none;
 }
-.work-type-card,
 .workflow-skill-card {
   padding: var(--space-5);
-  min-width: 0;
   height: 100%;
   overflow-wrap: anywhere;
 }
-.work-type-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
-}
-.work-type-number {
-  color: var(--color-primary);
-  font-size: var(--text-meta);
-  font-weight: var(--weight-medium);
-}
-.work-type-card h2,
-.workflow-skill-card h2 {
-  margin: var(--space-1) 0 var(--space-2);
+.workflow-skill-card h2,
+.work-type-card h2 {
   font-size: var(--text-body);
-  font-weight: var(--weight-semibold);
+  margin: 0 0 4px;
 }
+.workflow-skill-card p,
 .work-type-description,
-.workflow-skill-card p {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-compact);
-}
-.work-type-current {
-  margin: var(--space-3) 0 var(--space-1);
-  font-size: var(--text-compact);
-}
-.work-type-recommendation {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-compact);
-}
-.work-type-badges,
-.work-type-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-}
+.work-type-current,
 .work-type-notice,
 .work-type-preview {
-  margin: var(--space-3) 0 0;
+  font-size: var(--text-meta);
   color: var(--color-text-muted);
+  margin: 0;
+}
+.workflows-toolbar select {
+  width: auto;
+  max-width: 100%;
+}
+.work-types-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+.work-types-list li + li {
+  border-top: 1px solid var(--color-border);
+}
+.work-type-card,
+.matrix-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 12px;
+}
+.work-type-card > * {
+  min-width: 0;
+}
+.matrix-heading {
+  display: none;
+  text-transform: uppercase;
+  font-size: var(--text-meta);
+  letter-spacing: 0.05em;
+  color: var(--color-text-muted);
+  padding-block: 0;
+}
+.work-type-card .button,
+.work-type-card select {
+  min-height: 34px;
+  padding: 6px;
   font-size: var(--text-compact);
+}
+.work-type-card .badge {
+  justify-self: start;
+  color: var(--color-success);
+  background: var(--color-success-surface);
+  border-radius: var(--radius-pill);
+  border: 0;
+}
+.work-type-card [data-custom='true'] {
+  background: var(--color-info-surface);
+  color: var(--color-info);
+}
+.work-type-card[data-edited='true'] .badge {
+  background: var(--color-warning-surface);
+  color: var(--color-warning);
+}
+.work-type-card[data-edited='true'] select {
+  border-color: var(--color-warning);
+}
+.row-tools,
+.assignment-save {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
 }
 .work-type-notice:empty {
   display: none;
 }
-.work-type-assignment .feedback {
-  margin-top: var(--space-3);
+.work-type-notice,
+.work-type-preview,
+.work-type-card .feedback {
+  grid-column: 1/-1;
 }
-@media (max-width: 30rem) {
-  .work-type-card,
-  .workflow-skill-card {
-    padding: var(--space-3);
+.assignment-save {
+  position: sticky;
+  bottom: 10px;
+  z-index: 1;
+  padding: 10px;
+}
+.assignment-save > div {
+  flex: 1 1 14rem;
+  max-height: 5rem;
+  overflow: auto;
+  font-size: var(--text-compact);
+}
+@container (min-width:54rem) {
+  .matrix-heading,
+  .work-type-card {
+    display: grid;
+    grid-template-columns: 1.05fr 1.1fr 1.1fr 8.6rem 8.5rem;
   }
+  .work-type-description {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+
+.workflow-assignments,
+.work-types-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workflows-toolbar,
+.work-types-list li {
+  min-width: 0;
+}
+.row-tools .button,
+.assignment-save .button {
+  max-width: 100%;
+  min-width: 0;
 }

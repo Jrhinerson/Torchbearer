@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import {
   getThemePreferences,
   palettes,
@@ -17,6 +17,16 @@ const paletteLabels: Record<(typeof palettes)[number], string> = {
 
 export default function ThemeSettings() {
   const [preferences, setPreferences] = useState(getThemePreferences)
+  useEffect(() => {
+    const observer = new MutationObserver(() =>
+      setPreferences(getThemePreferences()),
+    )
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'data-palette'],
+    })
+    return () => observer.disconnect()
+  }, [])
   const { mode } = preferences
   const id = useId()
 
@@ -68,6 +78,7 @@ export default function ThemeSettings() {
                   aria-hidden="true"
                 >
                   <span />
+                  <i />
                 </span>
                 {paletteLabels[palette]}
               </label>

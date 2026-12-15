@@ -62,3 +62,19 @@ test('chooses and remembers independent dark and light palettes in Settings', as
   await expect(grove).toBeChecked()
   await expect(root).toHaveCSS('background-color', 'rgb(27, 40, 33)')
 })
+
+test('opens project and agent settings and restores history', async ({
+  page,
+}) => {
+  await page.goto('/settings')
+  const nav = page.getByRole('navigation', { name: 'Settings categories' })
+  await nav.getByText('Agents & CLIs').click()
+  await expect(page.locator('.agent-health')).toContainText('Codex')
+  await nav.getByText('Projects & defaults').click()
+  await expect(page.getByText('Manage projects', { exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(nav.getByText('Agents & CLIs')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+})

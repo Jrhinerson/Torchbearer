@@ -87,3 +87,121 @@
   border-radius: var(--radius-pill);
   background: var(--color-primary);
 }
+
+.app-content .settings-page {
+  max-width: 78rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+.settings-index nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.settings-index .button {
+  justify-content: flex-start;
+  text-align: left;
+  max-width: 100%;
+}
+.settings-index .button[aria-current] {
+  background: var(--color-surface-active);
+  border-color: var(--color-primary);
+  color: var(--color-text);
+}
+.settings-index h1 {
+  margin-bottom: 14px;
+}
+.settings-body,
+.settings-index {
+  min-width: 0;
+}
+.settings-body .theme-settings,
+.settings-body .connections-section {
+  margin: 0;
+}
+.settings-body h2 {
+  font-size: var(--text-brand);
+}
+.settings-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.settings-summary {
+  padding: 16px;
+  min-width: 0;
+}
+.settings-summary h3 {
+  font-size: var(--text-body);
+  margin: 0 0 10px;
+}
+.settings-summary button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 6px;
+  gap: 10px;
+}
+.settings-summary button > span:nth-child(2) {
+  flex: 1;
+}
+.settings-summary small {
+  display: block;
+  color: var(--color-text-muted);
+}
+
+.settings-overview .connection-card {
+  height: 100%;
+  padding: 16px;
+}
+.agent-health,
+.agent-health > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.agent-health {
+  justify-content: space-between;
+}
+.agent-health [data-ready='true'] small {
+  color: var(--color-success);
+}
+.agent-health .task-agent-logo {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.settings-body > .settings-summary {
+  margin-top: 14px;
+}
+.theme-preview {
+  height: 4.4rem;
+  gap: 8px;
+}
+.theme-preview i {
+  justify-self: end;
+  width: 58%;
+  height: 1.4rem;
+  border-radius: 4px;
+  background: var(--color-surface-active);
+  border: 1px solid var(--color-border);
+}
+.theme-palette:has(input:checked) .theme-preview {
+  border-color: var(--color-primary);
+}
+@media (min-width: 65rem) {
+  .app-content .settings-page {
+    grid-template-columns: 12rem minmax(0, 1fr);
+  }
+  .settings-index nav {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (min-width: 76rem) {
+  .settings-overview[data-overview='true'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

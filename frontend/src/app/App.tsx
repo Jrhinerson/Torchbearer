@@ -258,7 +258,11 @@ function AppShell() {
                   returningTaskId={returningTaskId}
                 />
               ) : Page === SettingsPage ? (
-                <SettingsPage projectId={project} />
+                <SettingsPage
+                  projectId={project}
+                  summary={summary}
+                  section={location.searchParams.get('section') ?? ''}
+                />
               ) : Page ? (
                 <WorkflowsPage />
               ) : (
