@@ -27,7 +27,14 @@ import { WorkflowConversation } from './WorkflowConversation'
 import { useConversationEvents } from './useConversationEvents'
 import { taskStageLabel } from './workflowLabels'
 import { TaskFlow } from './TaskFlow'
-import { DecisionInspector } from './DecisionInspector'
+import { ReviewChanges } from './ReviewChanges'
+import { ChangeRequest, RecoveryDecision, ReviewDecision } from './TaskDecision'
+import {
+  DecisionFindings,
+  TaskChecks,
+  TaskHistory,
+  TaskActivity,
+} from './TaskEvidence'
 import { TaskBrowserPane } from './TaskBrowserPane'
 import { BrowserDivider } from './BrowserDivider'
 import type { BrowserAnnotation } from './browserApi'
@@ -98,15 +105,14 @@ export function TaskWorkspacePage({
     setBrowserPopup(popup)
     if (!popup) setBrowserOpen(true)
   }, [])
-  const [inspectorOpen, setInspectorOpen] = useState(
-    () => window.matchMedia('(min-width: 1101px)').matches,
-  )
   const [flowOpen, setFlowOpen] = useState(false)
   const [focusComposer, setFocusComposer] = useState(0)
   const [browserAnnotations, setBrowserAnnotations] = useState<
     BrowserAnnotation[]
   >([])
   const [inspectedRunId, setInspectedRunId] = useState(selectedRunId)
+  const [choice, setChoice] = useState<{ for: string; tab: string }>()
+  const [changeRequest, setChangeRequest] = useState<string | null>(null)
   const acting = useRef(false)
   const task =
     taskUpdate && taskUpdate.revision > (history?.revision ?? -1)
@@ -121,16 +127,6 @@ export function TaskWorkspacePage({
       : null
   const workspaceFingerprint = currentWorkspace?.fingerprint
   const workspaceError = currentWorkspace?.error ?? ''
-
-  useEffect(() => {
-    const media = window.matchMedia('(min-width: 1101px)')
-    function resize() {
-      setInspectorOpen(media.matches)
-      setFlowOpen(false)
-    }
-    media.addEventListener('change', resize)
-    return () => media.removeEventListener('change', resize)
-  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -315,11 +311,69 @@ export function TaskWorkspacePage({
     const item = reviewQueue[index]
     if (item) navigateTo(workspaceUrl(item.id, scope, null, true))
   }
+  const currentActions =
+    !history.read_only &&
+    !loadError &&
+    history.revision === task.revision &&
+    history.latest_run_id === task.latest_run?.id
+  const review = Boolean(
+    run?.state === 'succeeded' &&
+    run.result.outcome === 'complete' &&
+    !task.completed_at &&
+    !active &&
+    task.status !== 'backlog',
+  )
+  const failed = Boolean(
+    run &&
+    ['failed', 'interrupted', 'cancelled'].includes(run.state) &&
+    !task.completed_at &&
+    !active &&
+    task.status !== 'backlog',
+  )
+  const isDecision = task.workflow_snapshot?.execution_mode === 'decision'
+  const mode = inspectedRunId
+    ? 'History'
+    : failed
+      ? 'Checks'
+      : review && task.status !== 'plan' && !isDecision
+        ? 'Changes'
+        : active
+          ? 'Activity'
+          : task.completed_at
+            ? 'History'
+            : 'Conversation'
+  const tab = choice?.for === mode ? choice.tab : mode
+  const selectTab = (name: string) => setChoice({ for: mode, tab: name })
+  const tabs = ['Conversation', 'Changes', 'Checks', 'Activity', 'History']
+  const approvalHint =
+    workspaceError ||
+    (!reviewCurrent
+      ? workspaceFingerprint
+        ? 'Workspace changes have made this result stale. Request a new reply before approving.'
+        : 'Checking the workspace before approval…'
+      : missingAgent
+        ? 'Configure the agent for ' +
+          taskStageLabel(task, next!) +
+          ' before continuing.'
+        : '')
+  const approve = () =>
+    void act(task.status === 'final_approval' ? 'final_approve' : 'approve')
+  const conversation = () => {
+    selectTab('Conversation')
+    setFocusComposer((value) => value + 1)
+  }
+  const openRequest = (prefix = '') => {
+    setError('')
+    setChangeRequest(prefix)
+  }
   const running =
     task.latest_run?.state === 'running' && !task.operations?.request_id
 
   return (
-    <section className="task-workspace" aria-labelledby="workflow-heading">
+    <section
+      className="task-workspace redesigned-workspace"
+      aria-labelledby="workflow-heading"
+    >
       <header className="workspace-heading">
         {backButton}
         <div className="workspace-title">
@@ -483,6 +537,24 @@ export function TaskWorkspacePage({
         />
       )}
       {loadFeedback}
+      {error && tab !== 'Conversation' && changeRequest === null && (
+        <p role="alert" className="feedback feedback-error">
+          {error}
+        </p>
+      )}
+      {changeRequest !== null && (
+        <ChangeRequest
+          task={task}
+          initial={changeRequest}
+          busy={busy}
+          error={error}
+          onClose={() => {
+            setChangeRequest(null)
+            setError('')
+          }}
+          act={act}
+        />
+      )}
       <div
         className={`selected-task-layout${browserDocked ? ' browser-docked' : ''}`}
         style={{ '--browser-split': `${browserSplit}%` } as CSSProperties}
@@ -506,13 +578,58 @@ export function TaskWorkspacePage({
                 routing={routing}
                 onRun={(id) => {
                   setInspectedRunId(id)
-                  setInspectorOpen(true)
+                  selectTab('History')
                   if (browserDocked) setBrowserOpen(false)
                 }}
               />
             </details>
           )}
-          {history && (
+          <div
+            role="tablist"
+            aria-label="Workspace views"
+            className="workspace-tabs"
+          >
+            {tabs.map((name, index) => (
+              <button
+                key={name}
+                type="button"
+                role="tab"
+                id={`workspace-tab-${name}`}
+                aria-controls={`workspace-panel-${name}`}
+                aria-selected={tab === name}
+                tabIndex={tab === name ? 0 : -1}
+                onClick={() => selectTab(name)}
+                onKeyDown={(event) => {
+                  const key = event.key
+                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key))
+                    return
+                  event.preventDefault()
+                  const nextIndex =
+                    key === 'Home'
+                      ? 0
+                      : key === 'End'
+                        ? tabs.length - 1
+                        : (index +
+                            (key === 'ArrowRight' ? 1 : tabs.length - 1)) %
+                          tabs.length
+                  selectTab(tabs[nextIndex])
+                  document
+                    .getElementById(`workspace-tab-${tabs[nextIndex]}`)
+                    ?.focus()
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+          <div
+            className="workspace-conversation-panel"
+            id="workspace-panel-Conversation"
+            role="tabpanel"
+            aria-labelledby="workspace-tab-Conversation"
+            hidden={tab !== 'Conversation'}
+          >
+            {isDecision && review && <DecisionFindings run={run} />}
             <WorkflowConversation
               key={
                 task.id +
@@ -521,7 +638,7 @@ export function TaskWorkspacePage({
                 ':' +
                 (task.latest_run?.stage === 'retro' ? 'retro' : 'workflow')
               }
-              showApproval={!inspectedRunId || inspectedRunId === run?.id}
+              showApproval={task.status === 'backlog'}
               focusRequest={focusComposer}
               browserAnnotations={browserAnnotations}
               onRemoveBrowserAnnotation={(id) =>
@@ -539,18 +656,7 @@ export function TaskWorkspacePage({
               busy={busy}
               error={error}
               canApprove={canApprove && !missingAgent}
-              approvalHint={
-                workspaceError ||
-                (!reviewCurrent
-                  ? workspaceFingerprint
-                    ? 'Workspace changes have made this result stale. Request a new reply before approving.'
-                    : 'Checking the workspace before approval…'
-                  : missingAgent
-                    ? 'The agent for ' +
-                      taskStageLabel(task, next!) +
-                      ' must be configured and installed before continuing.'
-                    : '')
-              }
+              approvalHint={approvalHint}
               onMessage={(action, message, attachments) =>
                 act(action, message, attachments)
               }
@@ -593,7 +699,57 @@ export function TaskWorkspacePage({
                 )
               }
             />
-          )}
+          </div>
+          {tabs
+            .filter((name) => name !== 'Conversation')
+            .map((name) => (
+              <div
+                key={name}
+                className="workspace-evidence-panel"
+                id={`workspace-panel-${name}`}
+                role="tabpanel"
+                aria-labelledby={`workspace-tab-${name}`}
+                hidden={tab !== name}
+              >
+                {tab === name &&
+                  (name === 'Changes' ? (
+                    <ReviewChanges
+                      key={task.revision}
+                      task={task}
+                      run={run}
+                      onComment={
+                        currentActions && review
+                          ? (line) => openRequest(`${line}\n`)
+                          : undefined
+                      }
+                    />
+                  ) : name === 'Checks' ? (
+                    <TaskChecks run={run} history={history} />
+                  ) : name === 'Activity' ? (
+                    <TaskActivity
+                      run={
+                        liveHistory?.runs.find((item) => item.id === run?.id) ??
+                        run
+                      }
+                    />
+                  ) : (
+                    <TaskHistory
+                      task={task}
+                      history={history}
+                      routing={routing}
+                      run={
+                        history.runs.find(
+                          (item) => item.id === inspectedRunId,
+                        ) ?? run
+                      }
+                      onRun={(id) => {
+                        setInspectedRunId(id)
+                        selectTab('History')
+                      }}
+                    />
+                  ))}
+              </div>
+            ))}
         </div>
         {browserDocked && (
           <BrowserDivider split={browserSplit} onResize={setBrowserSplit} />
@@ -617,57 +773,74 @@ export function TaskWorkspacePage({
           onAttach={(annotation) => {
             setBrowserAnnotations((current) => [...current, annotation])
             if (browserPopup) window.focus()
-            setFocusComposer((value) => value + 1)
+            conversation()
           }}
         />
-        {history && (
-          <details
-            className="workspace-inspector"
-            hidden={browserDocked}
-            open={inspectorOpen}
-            onToggle={(event) => setInspectorOpen(event.currentTarget.open)}
-          >
-            <summary>Task details and actions</summary>
-            <DecisionInspector
-              key={inspectedRunId ?? 'latest'}
+        <aside
+          className="task-decision-rail"
+          aria-label="Task details and actions"
+          hidden={browserDocked}
+        >
+          {review && run ? (
+            <ReviewDecision
               task={task}
-              history={history}
-              onInspectRun={setInspectedRunId}
-              run={
-                history.runs.find((attempt) => attempt.id === inspectedRunId) ??
-                run
-              }
+              run={run}
               routing={routing}
-              historical={Boolean(inspectedRunId && inspectedRunId !== run?.id)}
-              onLatest={() => setInspectedRunId(null)}
-              canApprove={canApprove && !missingAgent}
               busy={busy}
-              actionsCurrent={
-                !history.read_only &&
-                !loadError &&
-                history.revision === task.revision &&
-                history.latest_run_id === task.latest_run?.id
-              }
-              onAction={(descriptor) => {
-                if (
-                  descriptor.action === 'settings' ||
-                  descriptor.label === 'Answer question'
-                ) {
-                  setInspectorOpen(
-                    window.matchMedia('(min-width: 1101px)').matches,
-                  )
-                  setFocusComposer((value) => value + 1)
-                } else void act(descriptor.action)
-              }}
-              onConversation={() => {
-                setInspectorOpen(
-                  window.matchMedia('(min-width: 1101px)').matches,
-                )
-                setFocusComposer((value) => value + 1)
-              }}
+              canApprove={canApprove && !missingAgent}
+              hint={approvalHint}
+              onApprove={approve}
+              onRequest={currentActions ? () => openRequest() : undefined}
+              onConversation={conversation}
             />
-          </details>
-        )}
+          ) : failed && run ? (
+            <RecoveryDecision
+              key={run.id}
+              task={task}
+              run={run}
+              routing={routing}
+              busy={busy}
+              disabled={!currentActions}
+              act={act}
+            />
+          ) : (
+            <>
+              <h2>
+                {task.completed_at
+                  ? 'Accepted'
+                  : task.operations?.reason ||
+                    taskStageLabel(task, task.status)}
+              </h2>
+              {run?.result.summary && <p>{run.result.summary}</p>}
+              {active && (
+                <button
+                  className="button button-secondary"
+                  disabled={
+                    busy || !currentActions || task.latest_run?.cancel_requested
+                  }
+                  onClick={() => void act('cancel')}
+                >
+                  Stop run
+                </button>
+              )}
+              {task.completed_at && !active && (
+                <button
+                  className="button button-secondary"
+                  disabled={busy || !currentActions}
+                  onClick={() => {
+                    if (tab !== 'Conversation') selectTab('Conversation')
+                    void act('retro')
+                  }}
+                >
+                  Run retrospective
+                </button>
+              )}
+              <button className="button button-link" onClick={conversation}>
+                View conversation
+              </button>
+            </>
+          )}
+        </aside>
       </div>
     </section>
   )

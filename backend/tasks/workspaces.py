@@ -178,13 +178,15 @@ def changes(task):
                     "removed": int(removed) if removed.isdigit() else None,
                 }
             )
+    tracked_diff = diff[:limit]
     truncated = False
     for name in git_bytes(path, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
         if not name:
             continue
         file = path / os.fsdecode(name)
         label = name.decode("utf-8", errors="replace")
-        files.append({"name": label, "untracked": True})
+        item = {"name": label, "untracked": True}
+        files.append(item)
         if len(diff) >= limit:
             truncated = True
             continue
@@ -193,9 +195,14 @@ def changes(task):
             with file.open("rb") as stream:
                 data = stream.read(limit + 1)
                 truncated |= len(data) > limit
-                diff += data[:limit].decode("utf-8", errors="replace")
+                text = data[: max(0, limit - len(diff))].decode("utf-8", errors="replace")
+                diff += text
+                if b"\0" not in data:
+                    item["patch"] = text
+                    item["added"] = len(text.splitlines())
     return {
         "diff": diff[:limit],
+        "tracked_diff": tracked_diff,
         "files": files,
         "truncated": truncated or len(diff) > limit,
         "fingerprint": fingerprint(task),
