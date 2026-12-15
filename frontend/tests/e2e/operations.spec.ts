@@ -24,6 +24,7 @@ test('shows live CLI activity and keeps it available after cancellation', async 
   expect(started.ok()).toBe(true)
   await page.getByRole('button', { name: `Open ${title}`, exact: true }).click()
   const workspace = page.getByRole('region', { name: title, exact: true })
+  await workspace.getByRole('button', { name: 'Workflow stages' }).click()
   const active = workspace.getByRole('region', { name: 'Live activity' })
   await expect(
     active.getByText('python -m pytest -q', { exact: true }),
@@ -198,6 +199,7 @@ test('uses a selected discovery workflow through decision acceptance', async ({
   await expect(approve('Approve plan & start investigation')).toBeEnabled({
     timeout: 20000,
   })
+  await workspace.getByRole('button', { name: 'Workflow stages' }).click()
   const plan = workspace.getByRole('button', { name: /^Frame question:/ })
   const investigation = workspace.getByRole('button', {
     name: /^Investigate sources:/,
@@ -237,9 +239,9 @@ test('uses a selected discovery workflow through decision acceptance', async ({
   await page.setViewportSize({ width: 320, height: 800 })
   const flow = workspace.locator('.workspace-flow')
   await expect(flow).toHaveJSProperty('open', false)
-  await flow.getByText('Workflow', { exact: true }).click()
+  await workspace.getByRole('button', { name: 'Workflow stages' }).click()
   await expect(investigationEmblem).toBeVisible()
-  await flow.getByText('Workflow', { exact: true }).click()
+  await workspace.getByRole('button', { name: 'Workflow stages' }).click()
   await workspace.getByText('Task details and actions', { exact: true }).click()
   const inspector = workspace.getByRole('complementary', {
     name: 'Task details and actions',
@@ -268,6 +270,7 @@ test('uses a selected discovery workflow through decision acceptance', async ({
     timeout: 20000,
   })
   await approve('Approve decision review & continue').click()
+  await workspace.getByRole('button', { name: 'Workflow stages' }).click()
   await expect(approve('Accept decision')).toBeEnabled({ timeout: 20000 })
   await expect(
     workspace.getByRole('button', { name: /^Accept decision: waiting/i }),
@@ -567,10 +570,17 @@ test('revalidates unchanged flows and checks only workspace fingerprints', async
   )
   await expect.poll(() => fingerprints).toBeGreaterThanOrEqual(2)
   expect(previews).toBe(0)
-  await expect(workspace.getByRole('tab')).toHaveCount(0)
+  await expect(workspace.getByRole('tab')).toHaveCount(3)
   await expect(
     workspace.getByText('Current workspace changes', { exact: true }),
   ).toHaveCount(0)
+  await workspace.getByRole('tab', { name: 'Changes' }).click()
+  await expect(
+    workspace.getByText('Snapshot matches this attempt.'),
+  ).toBeVisible()
+  expect(previews).toBe(1)
+  await workspace.getByRole('tab', { name: /Checks/ }).click()
+  await expect(workspace.getByText('Reported checks')).toBeVisible()
 })
 
 for (const height of [850, 1100]) {
@@ -645,7 +655,7 @@ for (const height of [850, 1100]) {
       page.getByRole('region', { name: 'Agent task activity' }),
     ).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect(workspace.getByRole('tab')).toHaveCount(0)
+    await expect(workspace.getByRole('tab')).toHaveCount(3)
     await expect(
       workspace.getByRole('button', { name: 'Browser', exact: true }),
     ).toBeVisible()
@@ -656,6 +666,7 @@ for (const height of [850, 1100]) {
         main,
       ),
     ).toBe(true)
+    await workspace.getByRole('button', { name: 'Workflow stages' }).click()
     const graph = workspace.locator('.workspace-flow')
     await expect(graph.locator('[data-flow-id]').first()).toBeVisible()
     await expect(
@@ -713,7 +724,7 @@ for (const height of [850, 1100]) {
     const { latest_run_id: runId } = await flow.json()
     expect(runId).toBeTruthy()
     await page.goto(`${workspaceUrl}?project=${project}&run=${runId}`)
-    await toggleProjects.click()
+    await expect(toggleProjects).toHaveAttribute('aria-expanded', 'true')
     await expect(
       projects.getByRole('link', { name: 'Browser fixture repository' }),
     ).toHaveAttribute('aria-current', 'page')

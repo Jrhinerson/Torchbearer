@@ -322,9 +322,7 @@ export function TaskWorkspacePage({
   const [inspectorOpen, setInspectorOpen] = useState(
     () => window.matchMedia('(min-width: 1101px)').matches,
   )
-  const [flowOpen, setFlowOpen] = useState(
-    () => window.matchMedia('(min-width: 1101px)').matches,
-  )
+  const [flowOpen, setFlowOpen] = useState(false)
   const [focusComposer, setFocusComposer] = useState(0)
   const [browserAnnotations, setBrowserAnnotations] = useState<
     BrowserAnnotation[]
@@ -349,7 +347,7 @@ export function TaskWorkspacePage({
     const media = window.matchMedia('(min-width: 1101px)')
     function resize() {
       setInspectorOpen(media.matches)
-      setFlowOpen(media.matches)
+      setFlowOpen(false)
     }
     media.addEventListener('change', resize)
     return () => media.removeEventListener('change', resize)
@@ -554,6 +552,34 @@ export function TaskWorkspacePage({
           </p>
         </div>
         <button
+          type="button"
+          className="stage-strip"
+          aria-label="Workflow stages"
+          aria-controls="stage-graph"
+          aria-expanded={flowOpen}
+          onClick={() => setFlowOpen(!flowOpen)}
+        >
+          {(
+            ['plan', 'integrate', 'code_review', 'final_approval'] as const
+          ).map((stage, i, stages) => {
+            const current = stages.findIndex((s) => s === task.status)
+            const done = !!task.completed_at || i < current
+            return (
+              <span
+                key={stage}
+                data-done={done}
+                aria-current={i === current && !done ? 'step' : undefined}
+                title={taskStageLabel(task, stage)}
+              >
+                {done ? '✓ ' : ''}
+                {stage === 'final_approval'
+                  ? 'Accept'
+                  : taskStageLabel(task, stage)}
+              </span>
+            )
+          })}
+        </button>
+        <button
           className="button button-quiet workspace-browser-toggle"
           type="button"
           aria-controls="task-browser-panel"
@@ -597,6 +623,7 @@ export function TaskWorkspacePage({
         <div className="selected-task-content" id="task-workspace-panel">
           {history && (
             <details
+              id="stage-graph"
               className="workspace-flow"
               open={flowOpen}
               onToggle={(event) => setFlowOpen(event.currentTarget.open)}
@@ -627,11 +654,7 @@ export function TaskWorkspacePage({
                 ':' +
                 (task.latest_run?.stage === 'retro' ? 'retro' : 'workflow')
               }
-              showApproval={
-                browserDocked ||
-                !inspectorOpen ||
-                Boolean(inspectedRunId && inspectedRunId !== run?.id)
-              }
+              showApproval={!inspectedRunId || inspectedRunId === run?.id}
               focusRequest={focusComposer}
               browserAnnotations={browserAnnotations}
               onRemoveBrowserAnnotation={(id) =>
@@ -647,7 +670,7 @@ export function TaskWorkspacePage({
               routing={routing}
               active={active}
               busy={busy}
-              error={inspectorOpen && !browserDocked ? '' : error}
+              error={error}
               canApprove={canApprove && !missingAgent}
               approvalHint={
                 workspaceError ||
@@ -739,6 +762,7 @@ export function TaskWorkspacePage({
           >
             <summary>Task details and actions</summary>
             <DecisionInspector
+              key={inspectedRunId ?? 'latest'}
               task={task}
               history={history}
               onInspectRun={setInspectedRunId}
@@ -750,14 +774,6 @@ export function TaskWorkspacePage({
               historical={Boolean(inspectedRunId && inspectedRunId !== run?.id)}
               onLatest={() => setInspectedRunId(null)}
               canApprove={canApprove && !missingAgent}
-              approvalHint={
-                workspaceError ||
-                (!reviewCurrent
-                  ? 'Review is unavailable until the current workspace matches this result.'
-                  : missingAgent
-                    ? 'Install the next agent before continuing.'
-                    : '')
-              }
               busy={busy}
               actionsCurrent={
                 !history.read_only &&
@@ -776,22 +792,12 @@ export function TaskWorkspacePage({
                   setFocusComposer((value) => value + 1)
                 } else void act(descriptor.action)
               }}
-              error={error}
               onConversation={() => {
                 setInspectorOpen(
                   window.matchMedia('(min-width: 1101px)').matches,
                 )
                 setFocusComposer((value) => value + 1)
               }}
-              onApprove={() =>
-                void act(
-                  task.status === 'backlog'
-                    ? 'start'
-                    : task.status === 'final_approval'
-                      ? 'final_approve'
-                      : 'approve',
-                )
-              }
             />
           </details>
         )}

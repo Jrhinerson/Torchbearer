@@ -164,15 +164,39 @@ def fingerprint(task):
 def changes(task):
     path = checked_workspace(task)
     limit = 64000
-    diff = git(path, "diff", "--no-ext-diff", "--no-textconv", task.base_commit, "--")
+    options = ("diff", "--no-ext-diff", "--no-textconv", "--no-renames")
+    diff = git(path, *options, task.base_commit, "--")
+    stats = git_bytes(path, *options, "--numstat", "-z", task.base_commit, "--")
+    files = []
+    for row in stats.split(b"\0"):
+        if row:
+            added, removed, name = row.split(b"\t", 2)
+            files.append(
+                {
+                    "name": name.decode("utf-8", errors="replace"),
+                    "added": int(added) if added.isdigit() else None,
+                    "removed": int(removed) if removed.isdigit() else None,
+                }
+            )
+    truncated = False
     for name in git_bytes(path, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
         if not name:
             continue
         file = path / os.fsdecode(name)
-        diff += f"\nNew file: {os.fsdecode(name)}\n"
+        label = name.decode("utf-8", errors="replace")
+        files.append({"name": label, "untracked": True})
+        if len(diff) >= limit:
+            truncated = True
+            continue
+        diff += f"\nNew file: {label}\n"
         if file.is_file() and not file.is_symlink():
             with file.open("rb") as stream:
-                diff += stream.read(limit).decode("utf-8", errors="replace")
-        if len(diff) > limit:
-            break
-    return {"diff": diff[:limit], "truncated": len(diff) > limit, "fingerprint": fingerprint(task)}
+                data = stream.read(limit + 1)
+                truncated |= len(data) > limit
+                diff += data[:limit].decode("utf-8", errors="replace")
+    return {
+        "diff": diff[:limit],
+        "files": files,
+        "truncated": truncated or len(diff) > limit,
+        "fingerprint": fingerprint(task),
+    }
