@@ -640,21 +640,6 @@
     padding-inline: 7px;
     font-size: var(--text-meta);
   }
-  .redesigned-workspace .workspace-heading:has(.stage-strip) {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .redesigned-workspace .workspace-browser-toggle {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-  }
-  .redesigned-workspace .workspace-title {
-    grid-column: 1/-1;
-    grid-row: 2;
-  }
-  .redesigned-workspace .stage-strip {
-    grid-row: 3;
-  }
   .rail-actions .button,
   .task-decision-rail .button {
     min-height: 44px;
@@ -844,16 +829,6 @@
     .planning-thread {
     min-height: 0;
     max-height: none;
-  }
-}
-.workspace-queue .mobile-decision-jump {
-  display: none;
-}
-@media (max-width: 850px) {
-  .workspace-queue .mobile-decision-jump {
-    display: inline-flex;
-    order: 1;
-    margin-inline-start: auto;
   }
 }
 @media (max-width: 850px) {

@@ -1,3 +1,6 @@
+import './workspaceLayout.css'
+import { useWorkspaceLayout } from './useWorkspaceLayout'
+import ProjectIcon from '../projects/ProjectIcon'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { ApiError, ApiTimeoutError } from '../../lib/api'
@@ -108,22 +111,23 @@ export function TaskWorkspacePage({
   )
   const [browserOpen, setBrowserOpen] = useState(false)
   const browserToggle = useRef<HTMLButtonElement>(null)
-  const decisionRail = useRef<HTMLElement>(null)
+  const sheetDialog = useRef<HTMLDialogElement>(null)
+  const waitingIndex = reviewQueue.findIndex((item) => item.id === taskId)
+  const pageWaiting = (index: number) => {
+    const item = reviewQueue[index]
+    if (item) navigateTo(workspaceUrl(item.id, scope, null, true))
+  }
+  const layout = useWorkspaceLayout((delta) => {
+    if (!busy && waitingIndex >= 0) pageWaiting(waitingIndex + delta)
+  })
+  const { mobile, flowOpen, focus, collapsed } = layout
+  const [selectedStep, setSelectedStep] = useState<string>()
   const [browserSplit, setBrowserSplit] = useState(45)
   const [browserPopup, setBrowserPopup] = useState<Window | null>(null)
   const browserDocked = browserOpen && !browserPopup
   const changeBrowserPopup = useCallback((popup: Window | null) => {
     setBrowserPopup(popup)
     if (!popup) setBrowserOpen(true)
-  }, [])
-  const [flowOpen, setFlowOpen] = useState(false)
-  useEffect(() => {
-    const narrow = window.matchMedia('(max-width: 850px)')
-    const closeFlow = () => {
-      if (narrow.matches) setFlowOpen(false)
-    }
-    narrow.addEventListener('change', closeFlow)
-    return () => narrow.removeEventListener('change', closeFlow)
   }, [])
   const [focusComposer, setFocusComposer] = useState(0)
   const [browserAnnotations, setBrowserAnnotations] = useState<
@@ -138,6 +142,17 @@ export function TaskWorkspacePage({
       ? { ...taskUpdate, operations: history?.operations }
       : history?.task
   const active = Boolean(task && isActive(task))
+  useEffect(() => {
+    const dialog = sheetDialog.current
+    if (!dialog) return
+    if (
+      layout.sheet &&
+      !browserDocked &&
+      task?.latest_run?.state === 'succeeded'
+    ) {
+      if (!dialog.open) dialog.showModal()
+    } else if (dialog.open) dialog.close()
+  }, [layout.sheet, browserDocked, task?.latest_run?.state])
   const workspacePath = task?.workspace_path
   const revision = task?.revision
   const requestId = task?.operations?.request_id
@@ -256,11 +271,12 @@ export function TaskWorkspacePage({
   const backButton = (
     <button
       type="button"
-      className="button button-secondary workspace-back"
+      className="button button-quiet workspace-back"
+      aria-label="Back to Board"
       disabled={busy}
       onClick={() => navigateTo(boardUrl)}
     >
-      <span aria-hidden="true">←</span> Back to Board
+      <span aria-hidden="true">←</span> Board
     </button>
   )
   const loadFeedback = loadError && (
@@ -325,6 +341,7 @@ export function TaskWorkspacePage({
         action === 'cancel'
           ? await cancelRun(task)
           : await performAction(task, action, run, message, attachments)
+      layout.setSheet(false)
       onTask(updated)
       return true
     } catch (cause) {
@@ -337,11 +354,6 @@ export function TaskWorkspacePage({
     }
   }
 
-  const waitingIndex = reviewQueue.findIndex((item) => item.id === task.id)
-  const pageWaiting = (index: number) => {
-    const item = reviewQueue[index]
-    if (item) navigateTo(workspaceUrl(item.id, scope, null, true))
-  }
   const currentActions =
     !history.read_only &&
     !loadError &&
@@ -403,28 +415,114 @@ export function TaskWorkspacePage({
   const approve = () =>
     void act(task.status === 'final_approval' ? 'final_approve' : 'approve')
   const conversation = () => {
+    layout.setSheet(false)
     selectTab('Conversation')
     setFocusComposer((value) => value + 1)
   }
   const openRequest = (prefix = '') => {
     setError('')
+    layout.setSheet(false)
     setChangeRequest(prefix)
   }
+  const actionable = Boolean(
+    active || review || failed || question || task.completed_at,
+  )
+  const showSheet = mobile && review && !question && !browserDocked
+  const railHidden =
+    browserDocked || !actionable || focus || (!mobile && collapsed)
   const running = task.latest_run?.state === 'running' && !question
 
+  const decision = (
+    <>
+      {currentQuestion ? (
+        <QuestionDecision
+          task={task}
+          run={currentQuestion.run}
+          request={currentQuestion.request}
+          routing={routing}
+          disabled={!currentActions || busy}
+          onQuestion={() => selectTab('Question')}
+          onStop={
+            active && !task.latest_run?.cancel_requested
+              ? () => void act('cancel')
+              : undefined
+          }
+          onSnooze={() => navigateTo(boardUrl)}
+        />
+      ) : active && !question ? (
+        <LiveDecision
+          task={task}
+          run={run}
+          overview={summary}
+          routing={routing}
+          disabled={!currentActions || busy}
+          onMessage={conversation}
+          onStop={() => void act('cancel')}
+        />
+      ) : review && run ? (
+        <ReviewDecision
+          task={task}
+          run={run}
+          routing={routing}
+          busy={busy}
+          canApprove={canApprove && !missingAgent && !historical}
+          hint={
+            historical
+              ? 'Choose the latest attempt in History to approve.'
+              : approvalHint
+          }
+          onApprove={approve}
+          onRequest={
+            currentActions && !historical ? () => openRequest() : undefined
+          }
+          onConversation={conversation}
+        />
+      ) : failed && run ? (
+        <RecoveryDecision
+          key={run.id}
+          task={task}
+          run={run}
+          routing={routing}
+          busy={busy}
+          disabled={!currentActions}
+          act={act}
+        />
+      ) : (
+        <>
+          <h2>
+            {task.completed_at
+              ? 'Accepted'
+              : task.operations?.reason || taskStageLabel(task, task.status)}
+          </h2>
+          {run?.result.summary && <p>{run.result.summary}</p>}
+          {task.completed_at && !active && (
+            <button
+              className="button button-secondary"
+              disabled={busy || !currentActions}
+              onClick={() => {
+                if (tab !== 'Conversation') selectTab('Conversation')
+                void act('retro')
+              }}
+            >
+              Run retrospective
+            </button>
+          )}
+          <button className="button button-link" onClick={conversation}>
+            View conversation
+          </button>
+        </>
+      )}
+    </>
+  )
   return (
     <section
       className="task-workspace redesigned-workspace"
+      data-focus={focus}
       aria-labelledby="workflow-heading"
     >
       <header className="workspace-heading">
         {backButton}
         <div className="workspace-title">
-          <p className="planning-context">
-            <span>{task.project?.name || 'Task'}</span>
-            <span aria-hidden="true">/</span>
-            <span>{taskStageLabel(task, task.status)}</span>
-          </p>
           <h1 id="workflow-heading">
             {task.title}
             {task.github_issue_number && (
@@ -448,6 +546,18 @@ export function TaskWorkspacePage({
             )}
           </h1>
           <div className="workspace-metadata">
+            {task.project && (
+              <span className="workspace-project">
+                <ProjectIcon project={task.project} />
+                {task.project.name}
+              </span>
+            )}
+            <span
+              className="workflow-header-hint"
+              title={task.workflow_snapshot?.name}
+            >
+              {task.workflow_snapshot?.name ?? 'Legacy engineering workflow'}
+            </span>
             {run && (
               <span>
                 {agentLabel(run.agent, routing)} · Attempt {run.sequence}
@@ -471,123 +581,124 @@ export function TaskWorkspacePage({
             )}
             {copyFeedback && <small role="status">{copyFeedback}</small>}
           </div>
-          <p
-            className="workflow-hint workflow-header-hint"
-            title={
-              task.workflow_snapshot?.name ?? 'Legacy engineering workflow'
-            }
-          >
-            {task.workflow_snapshot?.name ?? 'Legacy engineering workflow'}
-          </p>
         </div>
-        <button
-          type="button"
-          className="stage-strip"
-          aria-label="Workflow stages"
-          aria-controls="stage-graph"
-          aria-expanded={flowOpen}
-          onClick={() => setFlowOpen(!flowOpen)}
-        >
-          {(
-            ['plan', 'integrate', 'code_review', 'final_approval'] as const
-          ).map((stage, i, stages) => {
-            const current = stages.findIndex((s) => s === task.status)
-            const done = !!task.completed_at || i < current
-            return (
-              <span
-                key={stage}
-                data-done={done}
-                aria-current={i === current && !done ? 'step' : undefined}
-                title={taskStageLabel(task, stage)}
-              >
-                {done ? '✓ ' : ''}
-                {stage === 'final_approval'
-                  ? 'Accept'
-                  : taskStageLabel(task, stage)}
+        <div className="workspace-tools">
+          <div className="workspace-queue">
+            {running ? (
+              <span className="running-label">
+                Running ·{' '}
+                {run?.started_at
+                  ? elapsedSince(run.started_at, true)
+                  : 'Starting'}
               </span>
-            )
-          })}
-        </button>
-        <button
-          className="button button-quiet workspace-browser-toggle"
-          type="button"
-          aria-controls="task-browser-panel"
-          ref={browserToggle}
-          aria-pressed={browserDocked || Boolean(browserPopup)}
-          onClick={() => {
-            if (browserPopup && !browserPopup.closed) {
-              browserPopup.focus()
-            } else {
-              setBrowserOpen(!browserDocked)
-            }
-          }}
-        >
-          <svg
-            className="browser-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            aria-hidden="true"
-          >
-            <rect x="3" y="5" width="18" height="14" rx="2" />
-            <path d="M14 5v14" />
-          </svg>
-          Browser
-        </button>
-      </header>
-      <div className="workspace-queue">
-        {(review || failed || question) && !browserDocked && (
+            ) : waitingIndex >= 0 ? (
+              <>
+                <button
+                  className="button button-quiet"
+                  disabled={busy || waitingIndex === 0}
+                  aria-label="Previous waiting task"
+                  onClick={() => pageWaiting(waitingIndex - 1)}
+                >
+                  ↑
+                </button>
+                <span>
+                  {waitingIndex + 1} of {reviewQueue.length} waiting
+                </span>
+                <button
+                  className="button button-quiet"
+                  disabled={busy || waitingIndex === reviewQueue.length - 1}
+                  aria-label="Next waiting task"
+                  onClick={() => pageWaiting(waitingIndex + 1)}
+                >
+                  ↓
+                </button>
+              </>
+            ) : (
+              summary &&
+              reviewQueue[0] && (
+                <button
+                  className="button button-quiet"
+                  onClick={() => pageWaiting(0)}
+                >
+                  Review remaining ({reviewQueue.length}) →
+                </button>
+              )
+            )}
+          </div>
+
           <button
-            className="button button-quiet mobile-decision-jump"
+            type="button"
+            className="button button-secondary workflow-toggle"
+            aria-label="Workflow stages"
+            aria-controls="stage-graph"
+            aria-expanded={flowOpen}
+            onClick={layout.toggleFlow}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              aria-hidden="true"
+            >
+              <path d="M4 3h6v6H4zM14 15h6v6h-6zM7 9v6q0 3 3 3h4M10 6h5q2 0 2 2v2" />
+            </svg>
+            Workflow <span aria-hidden="true">{flowOpen ? '⌃' : '⌄'}</span>
+          </button>
+          <button
+            className="button button-quiet workspace-browser-toggle"
+            type="button"
+            aria-controls="task-browser-panel"
+            ref={browserToggle}
+            aria-pressed={browserDocked || Boolean(browserPopup)}
             onClick={() => {
-              const rail = decisionRail.current
-              rail?.focus({ preventScroll: true })
-              rail?.scrollIntoView({ block: 'start' })
+              if (browserPopup && !browserPopup.closed) {
+                browserPopup.focus()
+              } else {
+                setBrowserOpen(!browserDocked)
+              }
             }}
           >
-            {question ? 'Answer' : failed ? 'Recovery' : 'Decision'} ↓
+            <svg
+              className="browser-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              aria-hidden="true"
+            >
+              <rect x="3" y="5" width="18" height="14" rx="2" />
+              <path d="M14 5v14" />
+            </svg>
+            Browser
           </button>
-        )}
-        {running ? (
-          <span className="running-label">
-            Running ·{' '}
-            {run?.started_at ? elapsedSince(run.started_at, true) : 'Starting'}
-          </span>
-        ) : waitingIndex >= 0 ? (
-          <>
+          {!mobile && (
             <button
-              className="button button-quiet"
-              disabled={busy || waitingIndex === 0}
-              aria-label="Previous waiting task"
-              onClick={() => pageWaiting(waitingIndex - 1)}
+              type="button"
+              className="button button-secondary focus-toggle"
+              title={focus ? 'Exit focus mode (Esc)' : 'Focus mode (F)'}
+              aria-label={focus ? 'Exit focus mode' : 'Focus mode'}
+              aria-pressed={focus}
+              onClick={() => layout.setFocus(!focus)}
             >
-              ↑
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                aria-hidden="true"
+              >
+                <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" />
+              </svg>
+              {focus && 'Exit focus'}
             </button>
-            <span>
-              {waitingIndex + 1} of {reviewQueue.length} waiting
-            </span>
-            <button
-              className="button button-quiet"
-              disabled={busy || waitingIndex === reviewQueue.length - 1}
-              aria-label="Next waiting task"
-              onClick={() => pageWaiting(waitingIndex + 1)}
-            >
-              ↓
-            </button>
-          </>
-        ) : (
-          summary &&
-          reviewQueue[0] && (
-            <button
-              className="button button-quiet"
-              onClick={() => pageWaiting(0)}
-            >
-              Review remaining ({reviewQueue.length}) →
-            </button>
-          )
-        )}
-      </div>
+          )}
+        </div>
+      </header>
       {!history.read_only && (
         <TaskBacklogActions
           task={task}
@@ -626,38 +737,58 @@ export function TaskWorkspacePage({
           act={act}
         />
       )}
+      <details id="stage-graph" className="workspace-flow" open={flowOpen}>
+        <summary hidden>Workflow</summary>
+        {flowOpen && (
+          <TaskFlow
+            flow={history}
+            routing={routing}
+            currentStep={
+              history.revision === task.revision ? history.current_step : null
+            }
+            selectedId={tab === 'History' ? selectedStep : undefined}
+            onInspect={(node) => {
+              setSelectedStep(node.id)
+              setInspectedRunId(node.run_id)
+              setChoice(undefined)
+              if (mobile) layout.toggleFlow()
+              if (browserDocked) setBrowserOpen(false)
+              requestAnimationFrame(() =>
+                document.getElementById('step-evidence')?.focus(),
+              )
+            }}
+          />
+        )}
+      </details>
       <div
+        data-rail-hidden={railHidden || showSheet}
         className={`selected-task-layout${browserDocked ? ' browser-docked' : ''}`}
         data-view={tab}
-        data-actionable={Boolean(
-          active || review || failed || question || task.completed_at,
-        )}
+        data-actionable={actionable}
         style={{ '--browser-split': `${browserSplit}%` } as CSSProperties}
       >
         <div className="selected-task-content" id="task-workspace-panel">
-          {history && (
-            <details
-              id="stage-graph"
-              className="workspace-flow"
-              open={flowOpen}
-              onToggle={(event) => setFlowOpen(event.currentTarget.open)}
-            >
-              <summary>Workflow</summary>
-              <TaskFlow
-                flow={history}
-                currentStep={
-                  history.revision === task.revision
-                    ? history.current_step
-                    : null
-                }
-                routing={routing}
-                onRun={(id) => {
-                  setInspectedRunId(id)
-                  selectTab('History')
-                  if (browserDocked) setBrowserOpen(false)
-                }}
-              />
-            </details>
+          {!mobile && !browserDocked && actionable && collapsed && !focus && (
+            <div className="show-decision">
+              <span>
+                {question
+                  ? 'Waiting for you'
+                  : failed
+                    ? 'Action required'
+                    : review
+                      ? 'Approval needed'
+                      : active
+                        ? 'Running'
+                        : 'Accepted'}
+              </span>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => layout.setCollapsed(false)}
+              >
+                Show decision
+              </button>
+            </div>
           )}
           <div
             role="tablist"
@@ -843,6 +974,12 @@ export function TaskWorkspacePage({
                     />
                   ) : (
                     <TaskHistory
+                      selectedStep={selectedStep}
+                      onReturn={() => {
+                        setSelectedStep(undefined)
+                        setInspectedRunId(null)
+                        setChoice(undefined)
+                      }}
                       task={task}
                       history={history}
                       routing={routing}
@@ -852,6 +989,7 @@ export function TaskWorkspacePage({
                         ) ?? run
                       }
                       onRun={(id) => {
+                        setSelectedStep(undefined)
                         setInspectedRunId(id)
                         selectTab('History')
                       }}
@@ -885,96 +1023,63 @@ export function TaskWorkspacePage({
             conversation()
           }}
         />
-        <aside
-          className="task-decision-rail"
-          ref={decisionRail}
-          tabIndex={-1}
-          aria-label="Task details and actions"
-          hidden={
-            browserDocked ||
-            (!active && !review && !failed && !question && !task.completed_at)
-          }
-        >
-          {currentQuestion ? (
-            <QuestionDecision
-              task={task}
-              run={currentQuestion.run}
-              request={currentQuestion.request}
-              routing={routing}
-              disabled={!currentActions || busy}
-              onQuestion={() => selectTab('Question')}
-              onStop={
-                active && !task.latest_run?.cancel_requested
-                  ? () => void act('cancel')
-                  : undefined
-              }
-              onSnooze={() => navigateTo(boardUrl)}
-            />
-          ) : active && !question ? (
-            <LiveDecision
-              task={task}
-              run={run}
-              overview={summary}
-              routing={routing}
-              disabled={!currentActions || busy}
-              onMessage={conversation}
-              onStop={() => void act('cancel')}
-            />
-          ) : review && run ? (
-            <ReviewDecision
-              task={task}
-              run={run}
-              routing={routing}
-              busy={busy}
-              canApprove={canApprove && !missingAgent && !historical}
-              hint={
-                historical
-                  ? 'Choose the latest attempt in History to approve.'
-                  : approvalHint
-              }
-              onApprove={approve}
-              onRequest={
-                currentActions && !historical ? () => openRequest() : undefined
-              }
-              onConversation={conversation}
-            />
-          ) : failed && run ? (
-            <RecoveryDecision
-              key={run.id}
-              task={task}
-              run={run}
-              routing={routing}
-              busy={busy}
-              disabled={!currentActions}
-              act={act}
-            />
-          ) : (
-            <>
-              <h2>
-                {task.completed_at
-                  ? 'Accepted'
-                  : task.operations?.reason ||
-                    taskStageLabel(task, task.status)}
-              </h2>
-              {run?.result.summary && <p>{run.result.summary}</p>}
-              {task.completed_at && !active && (
-                <button
-                  className="button button-secondary"
-                  disabled={busy || !currentActions}
-                  onClick={() => {
-                    if (tab !== 'Conversation') selectTab('Conversation')
-                    void act('retro')
-                  }}
-                >
-                  Run retrospective
-                </button>
-              )}
-              <button className="button button-link" onClick={conversation}>
-                View conversation
+        {showSheet ? (
+          <>
+            <button
+              type="button"
+              className="button button-primary mobile-review"
+              onClick={() => layout.setSheet(true)}
+            >
+              Review decision <span aria-hidden="true">↑</span>
+            </button>
+            <dialog
+              ref={sheetDialog}
+              className="mobile-sheet surface task-decision-rail"
+              aria-label="Review decision"
+              onClose={() => layout.setSheet(false)}
+            >
+              <button
+                type="button"
+                className="button button-quiet sheet-close"
+                aria-label="Close decision"
+                onClick={() => layout.setSheet(false)}
+              >
+                ×
               </button>
-            </>
-          )}
-        </aside>
+              {decision}
+            </dialog>
+          </>
+        ) : (
+          <aside
+            className="task-decision-rail"
+            aria-label="Task details and actions"
+            hidden={railHidden}
+          >
+            {!mobile && (
+              <button
+                type="button"
+                className="button button-quiet collapse-rail"
+                aria-label="Collapse decision panel"
+                title="Collapse decision panel (D)"
+                onClick={() => layout.setCollapsed(true)}
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  aria-hidden="true"
+                >
+                  <rect x="2" y="3" width="20" height="18" rx="2" />
+                  <path d="M15 3v18" />
+                </svg>
+              </button>
+            )}
+            {decision}
+          </aside>
+        )}
       </div>
     </section>
   )

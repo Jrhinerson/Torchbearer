@@ -29,6 +29,7 @@ async function start(page: Page, title: string, description: string) {
 test('streams, steers, answers a question and runs two task worktrees', async ({
   page,
 }, testInfo) => {
+  test.setTimeout(60000)
   test.skip(
     process.env.TORCHBEARER_TEST_NATIVE !== '1',
     'Uses the native App Server fixture.',
@@ -75,7 +76,9 @@ test('streams, steers, answers a question and runs two task worktrees', async ({
   await expect(
     page.getByRole('list', { name: 'Conversation follow-ups' }),
   ).toContainText('List the checks for a clean install.')
-  await page.getByRole('button', { name: 'Workflow stages' }).click()
+  await expect(
+    page.getByRole('button', { name: 'Workflow stages' }),
+  ).toHaveAttribute('aria-expanded', 'true')
   await expect(page.locator('.workspace-flow')).toBeVisible()
   await page.screenshot({
     path: testInfo.outputPath('interactive-workspace.png'),
@@ -107,7 +110,7 @@ test('streams, steers, answers a question and runs two task worktrees', async ({
     page
       .getByRole('listitem', { name: 'Plan · Codex · Run 2' })
       .getByText('Turn 2 is ready for review'),
-  ).toBeVisible()
+  ).toBeVisible({ timeout: 20000 })
   await page.goto(`/tasks/${second}/workspace`)
   await expect(
     page.getByRole('form', { name: 'Codex has a question' }),

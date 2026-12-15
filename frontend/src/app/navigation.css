@@ -66,10 +66,6 @@
     padding-left: 16px;
     flex: none;
   }
-  .app-header .brand .badge {
-    position: absolute;
-    left: calc(var(--sidebar-size) + 23rem);
-  }
   .app-header .header-status {
     margin-left: auto;
     white-space: nowrap;
@@ -165,7 +161,7 @@
   }
 }
 @media (max-width: 950px) {
-  .app-shell .app-header .brand .badge {
+  .app-shell .app-header .header-status .badge {
     display: none;
   }
   .app-header .jump kbd {

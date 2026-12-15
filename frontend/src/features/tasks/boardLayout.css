@@ -269,3 +269,32 @@
     padding-inline: 0;
   }
 }
+
+@media (max-width: 760px) {
+  .operations-redesign .operations-heading {
+    padding-bottom: 4px;
+  }
+  .operations-task-actions .github-label {
+    display: none;
+  }
+  .operations-redesign .operations-heading .operations-task-actions {
+    gap: 6px;
+  }
+  .operations-redesign
+    .operations-heading
+    .operations-task-actions
+    > .button:not(.waiting-entry) {
+    min-width: 44px;
+    padding-inline: 10px;
+  }
+  .operations-redesign .operations-heading h1 {
+    margin-bottom: 2px;
+    overflow-wrap: anywhere;
+  }
+  .operations-redesign .task-title-button {
+    padding-block: 9px;
+  }
+  .operations-redesign .task-list {
+    gap: 7px;
+  }
+}

@@ -120,6 +120,15 @@ test('keeps navigation fixed below the board and keyboard accessible at 320px', 
     expect(bounds.width).toBeGreaterThanOrEqual(44)
     expect(bounds.height).toBeGreaterThanOrEqual(44)
   }
+  const projects = page.getByRole('navigation', { name: 'Projects' })
+  const toggle = projects.getByRole('button', { name: 'Projects', exact: true })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  const allProjects = projects.getByRole('link', { name: 'All projects' })
+  await expect(allProjects).toBeHidden()
+  await toggle.press('Enter')
+  await expect(allProjects).toBeVisible()
+  await toggle.press('Enter')
+  await expect(allProjects).toBeHidden()
   const navBounds = (await navigation.boundingBox())!
   expect(navBounds.y + navBounds.height).toBe(640)
 

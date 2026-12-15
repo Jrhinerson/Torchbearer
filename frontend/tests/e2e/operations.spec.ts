@@ -24,7 +24,9 @@ test('shows live CLI activity and keeps it available after cancellation', async 
   expect(started.ok()).toBe(true)
   await page.getByRole('link', { name: `Open ${title}`, exact: true }).click()
   const workspace = page.getByRole('region', { name: title, exact: true })
-  await workspace.getByRole('button', { name: 'Workflow stages' }).click()
+  await expect(
+    workspace.getByRole('button', { name: 'Workflow stages' }),
+  ).toHaveAttribute('aria-expanded', 'true')
   const active = workspace.getByRole('tabpanel', {
     name: 'Activity',
     exact: true,
@@ -160,6 +162,10 @@ for (const frontier of ['claude', 'codex'] as const) {
     await workspace
       .getByRole('button', { name: 'Approve plan & start Integrate' })
       .click()
+    await expect(
+      workspace.getByRole('tab', { name: 'Changes' }),
+    ).toHaveAttribute('aria-selected', 'true', { timeout: 20000 })
+    await workspace.getByRole('tab', { name: 'Conversation' }).click()
     const integrate = forStage('integrate')
     await expect(integrate).toContainText('90 input tokens', { timeout: 20000 })
     await expect(integrate).toContainText('10 output tokens')
@@ -208,7 +214,9 @@ test('uses a selected discovery workflow through decision acceptance', async ({
   await expect(approve('Approve plan & start investigation')).toBeEnabled({
     timeout: 20000,
   })
-  await workspace.getByRole('button', { name: 'Workflow stages' }).click()
+  await expect(
+    workspace.getByRole('button', { name: 'Workflow stages' }),
+  ).toHaveAttribute('aria-expanded', 'true')
   const plan = workspace.getByRole('button', { name: /^Frame question:/ })
   const investigation = workspace.getByRole('button', {
     name: /^Investigate sources:/,
@@ -217,9 +225,11 @@ test('uses a selected discovery workflow through decision acceptance', async ({
     name: /^Approve investigation plan:/,
   })
   await expect(plan).toHaveAccessibleDescription('Responsible: Codex')
+  await plan.hover()
   await expect(plan.locator('[data-agent="codex"]')).toBeVisible()
   await expect(investigation).toHaveAccessibleDescription('Responsible: Pi')
   const investigationEmblem = investigation.locator('[data-agent="pi"]')
+  await investigation.focus()
   await expect(investigationEmblem).toBeVisible()
   await expect(approval).toHaveAccessibleDescription('Responsible: You')
   await expect(approval).toHaveAttribute('aria-current', 'step')
@@ -282,7 +292,9 @@ test('uses a selected discovery workflow through decision acceptance', async ({
     timeout: 20000,
   })
   await approve('Approve decision review & continue').click()
-  await workspace.getByRole('button', { name: 'Workflow stages' }).click()
+  await expect(
+    workspace.getByRole('button', { name: 'Workflow stages' }),
+  ).toHaveAttribute('aria-expanded', 'true')
   await expect(approve('Accept decision')).toBeEnabled({ timeout: 20000 })
   await expect(
     workspace.getByRole('button', { name: /^Accept decision: waiting/i }),
@@ -640,7 +652,8 @@ for (const height of [850, 1100]) {
       projects.getByRole('link', { name: 'No project', exact: true }),
     ).toHaveCount(0)
     const board = page.getByRole('region', { name: 'Operations columns' })
-    const boardBounds = (await board.boundingBox())!
+    await expect(board).toBeVisible()
+    const mainBounds = (await main!.boundingBox())!
     const footer = (await page.locator('.app-footer').boundingBox())!
     for (const column of await page
       .locator('.operations-board .workflow-column')
@@ -663,7 +676,7 @@ for (const height of [850, 1100]) {
       page.getByRole('region', { name: 'Agent task activity' }),
     ).toHaveCount(0)
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect(workspace.getByRole('tab')).toHaveCount(3)
+    await expect(workspace.getByRole('tab')).toHaveCount(5)
     await expect(
       workspace.getByRole('button', { name: 'Browser', exact: true }),
     ).toBeVisible()
@@ -674,7 +687,6 @@ for (const height of [850, 1100]) {
         main,
       ),
     ).toBe(true)
-    await workspace.getByRole('button', { name: 'Workflow stages' }).click()
     const graph = workspace.locator('.workspace-flow')
     await expect(graph.locator('[data-flow-id]').first()).toBeVisible()
     await expect(
@@ -686,8 +698,8 @@ for (const height of [850, 1100]) {
       ),
     ).toBeLessThanOrEqual(1)
     const workspaceBounds = (await workspace.boundingBox())!
-    expect(workspaceBounds.x).toBe(boardBounds.x)
-    expect(workspaceBounds.width).toBe(boardBounds.width)
+    expect(workspaceBounds.x).toBe(mainBounds.x)
+    expect(workspaceBounds.width).toBe(mainBounds.width)
     await workspace
       .getByRole('tab', { name: 'Conversation', exact: true })
       .click()
@@ -729,7 +741,7 @@ for (const height of [850, 1100]) {
       page.getByRole('region', { name: 'Operations activity' }),
     ).toHaveCount(0)
     await trigger.click()
-    await expect(page).toHaveURL(`${workspaceUrl}?project=${project}`)
+    await expect(page).toHaveURL(`${workspaceUrl}?project=${project}&review=1`)
     await expect(workspace).toBeVisible()
     const flow = await page.request.get(`/api/v1/tasks/${task.id}/flow/`)
     const { latest_run_id: runId } = await flow.json()
@@ -740,7 +752,7 @@ for (const height of [850, 1100]) {
       projects.getByRole('link', { name: 'Browser fixture repository' }),
     ).toHaveAttribute('aria-current', 'page')
     await page.goBack()
-    await expect(page).toHaveURL(`${workspaceUrl}?project=${project}`)
+    await expect(page).toHaveURL(`${workspaceUrl}?project=${project}&review=1`)
     await page.goForward()
     await workspace.getByRole('button', { name: 'Back to Board' }).click()
     await expect(page).toHaveURL(`/?project=${project}`)

@@ -242,14 +242,6 @@ function AppShell() {
               </svg>
             </span>
             <span className="brand-name">Torchbearer</span>
-            {document.documentElement.dataset.demo && (
-              <small
-                className="badge"
-                title="Temporary data, simulated agents and GitHub"
-              >
-                Demo
-              </small>
-            )}
           </a>
           <button
             type="button"
@@ -281,6 +273,14 @@ function AppShell() {
             onCreate={createTask}
           />
           <div className="header-status">
+            {document.documentElement.dataset.demo && !summary?.read_only && (
+              <small
+                className="badge"
+                title="Temporary data, simulated agents and GitHub"
+              >
+                Demo
+              </small>
+            )}
             {summary && (
               <span data-online={summary.worker.available}>
                 ●{' '}

@@ -129,20 +129,26 @@ export function ReviewChanges({
   useEffect(() => {
     if (!path) return
     const controller = new AbortController()
-    requestJson<Snapshot>('tasks/' + id + '/workspace/', {
-      signal: controller.signal,
-      cache: 'no-store',
-    }).then(
-      (data) => {
-        if (!controller.signal.aborted) setSnapshot(data)
-      },
-      (cause: unknown) => {
-        if (!controller.signal.aborted)
-          setError(
-            cause instanceof Error ? cause.message : 'Could not load changes.',
-          )
-      },
-    )
+    // Avoid fetching a full diff if the view is immediately unmounted.
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return
+      requestJson<Snapshot>('tasks/' + id + '/workspace/', {
+        signal: controller.signal,
+        cache: 'no-store',
+      }).then(
+        (data) => {
+          if (!controller.signal.aborted) setSnapshot(data)
+        },
+        (cause: unknown) => {
+          if (!controller.signal.aborted)
+            setError(
+              cause instanceof Error
+                ? cause.message
+                : 'Could not load changes.',
+            )
+        },
+      )
+    })
     return () => controller.abort()
   }, [id, path, attempt])
   if (!path) return <p>No workspace has been created yet.</p>
@@ -190,7 +196,7 @@ export function ReviewChanges({
           )}
           {onComment && (
             <p className="workflow-hint">
-              Hover or focus a line’s + button to leave feedback.
+              Select + beside a line to leave feedback.
             </p>
           )}
           {snapshot.truncated && (

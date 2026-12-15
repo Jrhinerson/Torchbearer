@@ -650,6 +650,7 @@ test('revises working stages in the conversation and requests changes from final
   await page.reload()
   await card.getByRole('link', { name: `Open ${title}`, exact: true }).click()
   await expect(review.locator('.workflow-run')).toHaveCount(6)
+  await review.getByRole('tab', { name: 'Conversation', exact: true }).click()
   await expect(
     review.getByRole('list', { name: 'Task conversation' }),
   ).toContainText('Refine the integrate result using the agreed criteria.')
@@ -703,6 +704,12 @@ for (const width of [1280, 390]) {
     const thread = () =>
       review.getByRole('list', { name: 'Planning conversation' })
     const message = () => review.getByLabel('Message your planning agent')
+    await expect(review.getByRole('tab', { name: 'Question' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+      { timeout: 20000 },
+    )
+    await review.getByRole('tab', { name: 'Conversation', exact: true }).click()
     await expect(thread()).toContainText(
       'What should happen when no matching files are found?',
       { timeout: 20000 },
@@ -717,7 +724,6 @@ for (const width of [1280, 390]) {
       review.getByRole('button', { name: 'Send message' }),
     ).toBeDisabled()
 
-    await review.getByRole('tab', { name: 'Conversation', exact: true }).click()
     // Failed writes preserve the draft and never add phantom conversation turns.
     await page.route('**/api/v1/tasks/*/actions/', (route) =>
       route.fulfill({
@@ -742,9 +748,18 @@ for (const width of [1280, 390]) {
     await page.unroute('**/api/v1/tasks/*/actions/')
     await message().press('Enter')
     await expect(message()).toHaveValue('')
-    await expect(
-      review.getByRole('button', { name: 'Approve plan & start Integrate' }),
-    ).toBeEnabled({ timeout: 20000 })
+    const openDecision = async () => {
+      if (width === 390)
+        await review
+          .getByRole('button', { name: /^Review decision/ })
+          .click({ timeout: 20000 })
+      await expect(
+        page.getByRole('button', { name: 'Approve plan & start Integrate' }),
+      ).toBeEnabled({ timeout: 20000 })
+    }
+    await openDecision()
+    if (width === 390)
+      await page.getByRole('button', { name: 'Close decision' }).click()
     await expect(thread().locator('.planning-message-user')).toHaveCount(2)
     await expect(
       thread().locator('.planning-message-agent').last(),
@@ -765,6 +780,12 @@ for (const width of [1280, 390]) {
       review.getByRole('button', { name: 'Send message' }),
     ).toBeEnabled()
     await message().press('Enter')
+    await expect(review.locator('.workflow-run')).toHaveCount(3, {
+      timeout: 20000,
+    })
+    await openDecision()
+    if (width === 390)
+      await page.getByRole('button', { name: 'Close decision' }).click()
     await expect(thread().locator('.planning-message-user')).toHaveCount(3)
     await expect(thread().locator('.planning-message-agent')).toHaveCount(3)
     await expect(
@@ -774,7 +795,16 @@ for (const width of [1280, 390]) {
       (element) => element.scrollWidth > element.clientWidth,
     )
     expect(overflow).toBe(false)
-    await advance(review, 'Approve plan & start Integrate')
+    await openDecision()
+    await page
+      .getByRole('button', { name: 'Approve plan & start Integrate' })
+      .click()
+    await expect(review.getByRole('tab', { name: 'Changes' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+      { timeout: 20000 },
+    )
+    await review.getByRole('tab', { name: 'Conversation', exact: true }).click()
     await expect(
       review
         .locator('.planning-conversation')

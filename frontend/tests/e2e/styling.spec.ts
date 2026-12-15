@@ -334,7 +334,7 @@ for (const { theme, palette } of themeVariants) {
     const trigger = page.getByRole('button', { name: 'New Task', exact: true })
     const columns = page.getByRole('region', { name: 'Operations columns' })
     await page.bringToFront()
-    await page.getByRole('button', { name: 'List', exact: true }).press('Tab')
+    await trigger.press('Tab')
     await expect(columns).toBeFocused()
     await expect(columns).toHaveCSS('outline-style', 'solid')
 

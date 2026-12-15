@@ -126,8 +126,10 @@ export function DecisionFindings({ run }: { run?: Run }) {
     <section className="task-evidence" aria-label="Decision findings">
       <h2>Decision findings</h2>
       <p>{decision.question}</p>
-      <h3>Recommendation</h3>
-      <p>{decision.recommendation}</p>
+      <div className="recommendation">
+        <h3>Recommendation</h3>
+        <p>{decision.recommendation}</p>
+      </div>
       <h3>Findings</h3>
       <ul>
         {decision.findings.map((item, index) => (
@@ -150,6 +152,8 @@ export function DecisionFindings({ run }: { run?: Run }) {
 }
 
 export function TaskHistory({
+  selectedStep,
+  onReturn,
   task,
   history,
   routing,
@@ -161,9 +165,44 @@ export function TaskHistory({
   routing: Routing | null
   run?: Run
   onRun: (id: string | null) => void
+  selectedStep?: string
+  onReturn: () => void
 }) {
+  const step = history.nodes.find((node) => node.id === selectedStep)
+  const report = run?.result.workflow_steps?.find(
+    (item) => item.step_id === selectedStep,
+  )
   return (
     <section className="task-evidence">
+      {step && (
+        <section className="step-evidence" id="step-evidence" tabIndex={-1}>
+          <div className="evidence-heading">
+            <h2>{step.label}</h2>
+            <button className="button button-link" onClick={onReturn}>
+              Return to current step →
+            </button>
+          </div>
+          {report && (
+            <>
+              <p>{report.summary}</p>
+              {report.test_indexes?.map((i) => {
+                const test = run?.result.tests?.[i]
+                return test ? (
+                  <p key={i}>
+                    <code>{test.command}</code> · {test.outcome}
+                  </p>
+                ) : null
+              })}
+            </>
+          )}
+          {!report && (
+            <p>
+              {step.kind === 'gate' ? 'Approval' : 'Run'} ·{' '}
+              {step.state.replaceAll('_', ' ')}
+            </p>
+          )}
+        </section>
+      )}
       <h2>Attempts</h2>
       {!history.runs.length && <p>No attempts yet.</p>}
       {history.runs.map((attempt) => (

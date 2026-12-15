@@ -269,9 +269,9 @@ for (const theme of ['dark', 'light'] as const) {
       )
       const running = task('Running task')
       await seedBoard(page, [running, long])
-      await expect(cardFor(page, long.title).locator('.tile-meta')).toHaveText(
-        `${long.github_repository}#42`,
-      )
+      await expect(
+        cardFor(page, long.title).locator('.tile-project'),
+      ).toHaveText(`${long.github_repository}#42`)
       await page.evaluate((value) => {
         document.documentElement.dataset.theme = value
       }, theme)
