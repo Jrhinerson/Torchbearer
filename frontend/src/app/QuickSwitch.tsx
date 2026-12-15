@@ -1,3 +1,4 @@
+import { waitingTasks } from '../features/tasks/waiting'
 import { useState, useEffect, useRef } from 'react'
 import { useProjects } from '../features/projects/projectState'
 import { isActiveProject } from '../features/projects/api'
@@ -41,8 +42,24 @@ export default function QuickSwitch({
     window.addEventListener('keydown', handle)
     return () => window.removeEventListener('keydown', handle)
   }, [])
+  const waiting = open
+    ? waitingTasks(summary?.tasks ?? []).filter(
+        (task) => !project || task.project?.id === project,
+      )
+    : []
   const entries = open
     ? [
+        ...(waiting.length
+          ? [
+              {
+                title: 'Review ' + waiting.length + ' waiting',
+                detail: 'Start with the first waiting task',
+                group: 'Quick actions',
+                run: () =>
+                  navigateTo(workspaceUrl(waiting[0].id, project, null, true)),
+              },
+            ]
+          : []),
         ...(summary?.tasks ?? []).map((task) => ({
           title: task.title,
           detail: [
@@ -79,6 +96,7 @@ export default function QuickSwitch({
             ]
           : []),
         ...[
+          ['Keyboard shortcuts', '/settings?section=shortcuts'],
           ['All projects', '/'],
           ['Workflows', '/workflows'],
           ['Settings', '/settings'],

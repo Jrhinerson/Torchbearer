@@ -755,9 +755,7 @@
     width: 100%;
     max-width: none;
   }
-  .app-shell .app-sidebar .agent-activity {
-    display: none;
-  }
+
   .app-shell .app-layout .app-sidebar > nav.app-nav {
     position: fixed;
     inset: auto 0 0;

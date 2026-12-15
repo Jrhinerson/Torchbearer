@@ -33,6 +33,8 @@ async function seedBoard(page: Page) {
     route.fulfill({ json: operationsFixture([sampleTask]) }),
   )
   await page.goto('/')
+  if ((page.viewportSize()?.width ?? 0) <= 760)
+    await page.getByRole('button', { name: /^Backlog/ }).click()
   await expect(
     page.getByRole('article', { name: sampleTask.title }),
   ).toBeVisible()

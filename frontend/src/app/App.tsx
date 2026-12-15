@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import QuickSwitch from './QuickSwitch'
 import '../features/tasks/taskRedesign.css'
 import { waitingTasks } from '../features/tasks/waiting'
@@ -14,7 +14,12 @@ import { TaskWorkspacePage } from '../features/tasks/TaskWorkflow'
 import { workspacePath, workspaceUrl } from '../features/tasks/workspaceUrl'
 import WorkflowsPage from '../features/workflows/WorkflowsPage'
 import SettingsPage from '../features/settings/SettingsPage'
-import { AgentActivity } from '../features/tasks/OperationsContext'
+import {
+  usePreferences,
+  updatePreferences,
+  canUseShortcut,
+} from './preferences'
+import './navigation.css'
 import { OperationsSummaryContext } from '../features/tasks/operationsSummary'
 import { getOperations, type OperationsOverview } from '../features/tasks/api'
 
@@ -61,6 +66,7 @@ export default function App() {
 }
 
 function AppShell() {
+  const prefs = usePreferences()
   const [createRequested, requestCreate] = useState(false)
   const [summary, setSummary] = useState<OperationsOverview | null>(null)
   const [notice, setNotice] = useState<{ id: string; text: string } | null>(
@@ -169,6 +175,32 @@ function AppShell() {
     }
   }, [Page, project])
 
+  const createTask = useCallback(() => {
+    if (summary?.read_only) return
+    navigateTo(projectUrl(inOperations ? project : ''))
+    requestCreate(true)
+  }, [summary?.read_only, inOperations, project])
+  useEffect(() => {
+    let prefix = 0
+    function handle(event: KeyboardEvent) {
+      const key = event.key.toLowerCase()
+      const go = prefix
+      prefix = 0
+      if (!canUseShortcut(event) || event.altKey || event.repeat) return
+      if (key === 'g') {
+        prefix = Date.now()
+        return
+      }
+      if (key === 'o' && Date.now() - go < 1000) navigateTo('/')
+      else if (key === '?') navigateTo('/settings?section=shortcuts')
+      else if (key === 'n' && !event.shiftKey) createTask()
+      else return
+      event.preventDefault()
+    }
+    window.addEventListener('keydown', handle)
+    return () => window.removeEventListener('keydown', handle)
+  }, [createTask])
+
   function navigate(event: MouseEvent<HTMLAnchorElement>) {
     if (
       event.defaultPrevented ||
@@ -188,7 +220,14 @@ function AppShell() {
 
   return (
     <OperationsSummaryContext.Provider value={project ? null : setSummary}>
-      <div className="app-shell" data-page={pageKind}>
+      <div
+        className="app-shell"
+        data-page={pageKind}
+        data-compact={prefs.sidebarCollapsed}
+        data-contrast={prefs.contrast}
+        data-reduce-motion={prefs.reduceMotion}
+        data-focus-outlines={prefs.focusOutlines}
+      >
         <header className="app-header">
           <a
             href="/"
@@ -202,7 +241,7 @@ function AppShell() {
                 <path d="M6.5 15h11l-2.7 4.1h-1.3v3.4h-3v-3.4H9.2L6.5 15Z" />
               </svg>
             </span>
-            Torchbearer
+            <span className="brand-name">Torchbearer</span>
             {document.documentElement.dataset.demo && (
               <small
                 className="badge"
@@ -212,13 +251,34 @@ function AppShell() {
               </small>
             )}
           </a>
+          <button
+            type="button"
+            className="button button-quiet sidebar-switch"
+            aria-expanded={!prefs.sidebarCollapsed}
+            aria-label={
+              prefs.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'
+            }
+            onClick={() =>
+              updatePreferences({ sidebarCollapsed: !prefs.sidebarCollapsed })
+            }
+          >
+            <svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              aria-hidden="true"
+            >
+              <rect x="2" y="3" width="20" height="18" rx="2" />
+              <path d="M9 3v18" />
+            </svg>
+          </button>
           <QuickSwitch
             project={project}
             summary={summary}
-            onCreate={() => {
-              navigateTo(projectUrl(inOperations ? project : ''))
-              requestCreate(true)
-            }}
+            onCreate={createTask}
           />
           <div className="header-status">
             {summary && (
@@ -266,6 +326,7 @@ function AppShell() {
                   key={item.href}
                   href={item.href}
                   className="nav-link"
+                  title={item.label}
                   aria-label={item.label}
                   aria-description={
                     item.Component === Board && waiting.length
@@ -311,10 +372,12 @@ function AppShell() {
               ))}
             </nav>
             <ProjectSidebar
-              scope={inOperations ? project : 'settings'}
+              scope={
+                inOperations || Page === SettingsPage ? project : 'settings'
+              }
+              settings={Page === SettingsPage}
               summary={summary}
             />
-            <AgentActivity summary={summary} />
           </aside>
           <div className="app-content">
             <main ref={main} tabIndex={-1} aria-label={pageLabel}>

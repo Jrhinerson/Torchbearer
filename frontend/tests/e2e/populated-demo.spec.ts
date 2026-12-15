@@ -90,7 +90,7 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
   ).toBeVisible()
   await expect(
     page.getByRole('region', { name: 'Agent task activity' }),
-  ).toBeVisible()
+  ).toHaveCount(0)
   await page
     .getByRole('region', { name: 'Backlog', exact: true })
     .getByRole('link', { name: /^Open / })

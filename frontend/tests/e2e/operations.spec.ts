@@ -449,7 +449,7 @@ test('shows the Operations board with a compact header and task actions', async 
   ])
   await expect(
     page.getByRole('region', { name: 'Agent task activity' }),
-  ).toBeVisible()
+  ).toHaveCount(0)
   await expect(page.getByText('Filter', { exact: true })).toHaveCount(0)
   await expect(page.getByLabel('Filter by project')).toHaveCount(0)
   await expect(
@@ -661,7 +661,7 @@ for (const height of [850, 1100]) {
     await expect(allProjects).toBeVisible()
     await expect(
       page.getByRole('region', { name: 'Agent task activity' }),
-    ).toBeVisible()
+    ).toHaveCount(0)
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(workspace.getByRole('tab')).toHaveCount(3)
     await expect(
@@ -711,7 +711,7 @@ for (const height of [850, 1100]) {
     await expect(operationsLink).toHaveAttribute('aria-current', 'location')
     await expect(
       page.getByRole('region', { name: 'Agent task activity' }),
-    ).toBeVisible()
+    ).toHaveCount(0)
     await page.goBack()
     await expect(page).toHaveURL('/')
     await page.goForward()

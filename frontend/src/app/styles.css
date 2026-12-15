@@ -1879,19 +1879,6 @@ main {
   padding-inline: 5px;
   min-height: 34px;
 }
-.agent-activity-row {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  overflow-wrap: anywhere;
-  margin-bottom: 8px;
-}
-.agent-activity-row > span:last-child {
-  display: grid;
-  gap: 2px;
-}
-.agent-activity-row .task-agent-logo {
-  width: 1rem;
-  height: 1rem;
-}
 @media (min-width: 761px) {
   .app-sidebar {
     flex-basis: clamp(12rem, 17vw, 15rem);
@@ -1900,9 +1887,6 @@ main {
   }
   .project-sidebar {
     margin-bottom: 20px;
-  }
-  .agent-activity {
-    margin-top: auto;
   }
 }
 @media (max-width: 760px) {
@@ -1914,10 +1898,7 @@ main {
   .jump kbd {
     display: none;
   }
-  .agent-activity-row {
-    display: flex;
-    flex-wrap: wrap;
-  }
+
   .project-sidebar-row {
     flex-wrap: wrap;
   }

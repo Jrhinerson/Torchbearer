@@ -1,3 +1,4 @@
+import { WorkspaceSettings, KeyboardSettings } from './WorkspaceSettings'
 import { useEffect, useState } from 'react'
 import {
   autoConnectGitHub,
@@ -34,6 +35,7 @@ export default function SettingsPage({
     ['projects', 'Projects & defaults'],
     ['agents', 'Agents & CLIs'],
     ['github', 'GitHub connection'],
+    ['shortcuts', 'Keyboard shortcuts'],
   ]
   const current = projectId
     ? 'projects'
@@ -145,7 +147,13 @@ export default function SettingsPage({
       </div>
       <div className="settings-body">
         {projectId && <ProjectSettings projectId={projectId} />}
-        {overview && <ThemeSettings />}
+        {overview && (
+          <>
+            <ThemeSettings />
+            <WorkspaceSettings />
+          </>
+        )}
+        {current === 'shortcuts' && <KeyboardSettings />}
         {overview && <h2>Connections</h2>}
         <div className="settings-overview" data-overview={overview}>
           {overview && (

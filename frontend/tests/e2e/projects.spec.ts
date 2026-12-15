@@ -673,9 +673,10 @@ test('adds from the sidebar and scopes the board with saved defaults', async ({
       .filter({ hasText: 'Scoped project' })
       .locator('.project-emblem'),
   ).toHaveText('SP')
-  await projects.getByLabel('Actions for Scoped project').click()
+  await expect(projects.getByLabel('Actions for Scoped project')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
   await projects
-    .getByRole('button', { name: 'Project settings', exact: true })
+    .getByRole('link', { name: 'Scoped project', exact: true })
     .click()
   await expect(page).toHaveURL(/settings\?project=/)
   const form = page.getByRole('form', { name: 'Project defaults' })
