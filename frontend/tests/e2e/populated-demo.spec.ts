@@ -100,23 +100,25 @@ test('renders 40 mixed tasks and discovery evidence without allowing execution',
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
-test('filters the board and jumps across tasks with the keyboard', async ({
+test('shows workflow progress in both views and jumps across tasks with the keyboard', async ({
   page,
 }) => {
   await page.goto('/')
   await expect(page.getByRole('article')).toHaveCount(40)
-  await page.locator('.board-filter-menu summary').click()
-  await page
-    .getByRole('searchbox', { name: 'Search tasks' })
-    .fill('duplicate webhook')
-  await expect(page.getByRole('article')).toHaveCount(1)
-  await page
-    .getByRole('combobox', { name: 'Attention' })
-    .selectOption('blocked')
-  await expect(page.getByRole('article')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Clear filters' }).click()
-  await page.locator('.board-filter-menu summary').click()
-  await expect(page.getByRole('article')).toHaveCount(40)
+  await expect(page.getByText('Filter', { exact: true })).toHaveCount(0)
+  const card = page.getByRole('article', {
+    name: 'Choose queue backend',
+    exact: true,
+  })
+  const progress = card.getByRole('list', { name: 'Workflow progress' })
+  await expect(card.getByText('Discovery and design review')).toBeVisible()
+  await expect(progress.locator('[aria-current="step"]')).toHaveText(
+    'Investigate current',
+  )
+  await expect(progress.locator('[data-complete="true"]')).toHaveCount(1)
+  await page.getByRole('button', { name: 'List', exact: true }).click()
+  await expect(card.getByText('Discovery and design review')).toBeVisible()
+  await expect(progress).toBeVisible()
   await page.keyboard.press('Control+k')
   await page
     .getByRole('combobox', { name: /Find tasks/ })

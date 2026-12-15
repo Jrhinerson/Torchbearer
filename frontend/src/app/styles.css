@@ -1865,8 +1865,7 @@ main {
   color: var(--color-text-muted);
 }
 .switcher button:hover,
-.switcher button[aria-selected='true'],
-.board-filters .button[aria-pressed='true'] {
+.switcher button[aria-selected='true'] {
   background: var(--color-surface-active);
   border-color: var(--color-primary);
 }
@@ -1889,8 +1888,7 @@ main {
   display: grid;
   gap: 2px;
 }
-.agent-activity-row .task-agent-logo,
-.board-filters .task-agent-logo {
+.agent-activity-row .task-agent-logo {
   width: 1rem;
   height: 1rem;
 }
@@ -1924,35 +1922,12 @@ main {
     flex-wrap: wrap;
   }
 }
-.board-filters {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px;
-  margin: 0 4px 8px;
-  flex: none;
-}
-.board-filters .field,
-.board-filters .button,
 .card-quick .button {
   min-height: 32px;
   padding: 5px 9px;
   font-size: var(--text-meta);
   gap: 5px;
   border-color: var(--color-border);
-}
-.board-filters input {
-  flex: 1 1 13rem;
-}
-.board-filters select {
-  width: auto;
-  max-width: 100%;
-  margin-left: auto;
-}
-.board-filters .button {
-  border-radius: var(--radius-pill);
-  background: var(--color-surface-raised);
 }
 [data-attention='blocked'] {
   --accent: var(--color-error);
@@ -2044,7 +2019,6 @@ main {
 
 @media (max-width: 760px) {
   .route-pills .button,
-  .board-filters .button,
   .card-quick .button {
     min-height: var(--control-size);
   }

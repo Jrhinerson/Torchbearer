@@ -10,12 +10,21 @@ const stages = [
 export default function TaskRoute({ task }: { task: Task }) {
   const current = stages.findIndex(([id]) => id === task.status)
   return (
-    <ol className="task-mini-route" aria-label="Expected task route">
+    <ol
+      className="task-mini-route"
+      aria-label="Workflow progress"
+      data-running={
+        task.operations?.running && task.operations.group === 'active'
+      }
+    >
       {stages.map(([id, label], i) => (
         <li
           key={id}
           data-current={i === current && !task.completed_at}
           data-complete={!!task.completed_at || i < current}
+          aria-current={
+            i === current && !task.completed_at ? 'step' : undefined
+          }
           title={task.workflow_snapshot?.stage_labels?.[id] ?? label}
         >
           <span className="sr-only">

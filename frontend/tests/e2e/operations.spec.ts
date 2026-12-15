@@ -450,11 +450,7 @@ test('shows the Operations board with a compact header and task actions', async 
   await expect(
     page.getByRole('region', { name: 'Agent task activity' }),
   ).toBeVisible()
-  await page.locator('.board-filter-menu summary').click()
-  await expect(
-    page.getByRole('searchbox', { name: 'Search tasks' }),
-  ).toBeVisible()
-  await page.locator('.board-filter-menu summary').click()
+  await expect(page.getByText('Filter', { exact: true })).toHaveCount(0)
   await expect(page.getByLabel('Filter by project')).toHaveCount(0)
   await expect(
     page.getByText('Agent work, handoffs, and decisions.', { exact: true }),

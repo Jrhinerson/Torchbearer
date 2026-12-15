@@ -2,8 +2,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { getOperations, getRouting, listRepositories } from './api'
 import type { OperationsOverview, Repository, Routing, Task } from './api'
 import { OperationsSummaryContext } from './operationsSummary'
-import { BoardFilters } from './BoardFilters'
-import { matchesTask, initialFilters } from './filters'
+import TaskRoute from './TaskRoute'
 import ProjectIcon from '../projects/ProjectIcon'
 import { elapsedSince, isSnoozed, waitingTasks } from './waiting'
 import { taskStageLabel } from './workflowLabels'
@@ -116,14 +115,12 @@ export default function Board({
       !projectsError,
     )
   const { draft, prefill } = useTaskDraft()
-  const [filters, setFilters] = useState(initialFilters)
   const publishSummary = useContext(OperationsSummaryContext)
   const [overview, setOverview] = useState<OperationsOverview | null>(null)
   const [tasks, setTasks] = useState<Task[]>([])
   const [view, setView] = useState<'board' | 'list'>('board')
   const [mobileColumn, setMobileColumn] =
     useState<(typeof columns)[number]['id']>('needs_you')
-  const visibleTasks = tasks.filter((task) => matchesTask(task, filters))
   const waiting = waitingTasks(tasks)
   const running =
     overview?.agents.reduce((total, agent) => total + agent.running, 0) ?? 0
@@ -428,11 +425,6 @@ export default function Board({
                 ),
               )}
             </div>
-            <BoardFilters
-              agents={overview?.agents ?? []}
-              filters={filters}
-              onChange={setFilters}
-            />
             <div className="board-view" aria-label="Board view">
               <button
                 className="button"
@@ -465,7 +457,7 @@ export default function Board({
           >
             <div className="kanban-board operations-board">
               {columns.map((column) => {
-                const group = visibleTasks.filter(
+                const group = tasks.filter(
                   (task) => (task.operations?.group ?? 'backlog') === column.id,
                 )
                 const columnTasks =
@@ -522,11 +514,7 @@ export default function Board({
                         </button>
                       </div>
                     ) : columnTasks.length === 0 ? (
-                      <p className="column-empty-state">
-                        {visibleTasks.length === tasks.length
-                          ? 'No tasks yet.'
-                          : 'No matches.'}
-                      </p>
+                      <p className="column-empty-state">No tasks yet.</p>
                     ) : (
                       <ul className="task-list">
                         {columnTasks.map((task) => (
@@ -580,14 +568,15 @@ export default function Board({
                                   )}
                                   <TaskAgent task={task} routing={routing} />
                                 </div>
-                                <h3>{task.title}</h3>
-                                {task.operations?.running &&
-                                  column.id === 'active' && (
-                                    <div
-                                      className="tile-progress"
-                                      aria-hidden="true"
-                                    />
-                                  )}
+                                <div className="tile-workflow">
+                                  <h3>{task.title}</h3>
+                                  <p className="tile-workflow-name">
+                                    {task.workflow_snapshot?.name ??
+                                      task.operations?.workflow_name ??
+                                      'Engineering workflow'}
+                                  </p>
+                                  <TaskRoute task={task} />
+                                </div>
                                 <div className="tile-state">
                                   <span>{nextAction(task)}</span>
                                   <time
