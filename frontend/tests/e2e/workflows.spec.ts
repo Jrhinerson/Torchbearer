@@ -139,10 +139,12 @@ test('lists work types alphabetically and searches assignments', async ({
     name: 'Bug / regression',
     exact: true,
   })
+  await expect(bug.getByRole('combobox')).toHaveValue('diagnose-regression')
+  await expect(bug.getByText('9 steps · 4 approvals')).toBeVisible()
   await expect(
-    bug.getByText('Assigned: Diagnosis and regression testing', {
-      exact: true,
-    }),
+    page
+      .getByRole('article', { name: 'Documentation', exact: true })
+      .getByText('8 steps · 4 approvals'),
   ).toBeVisible()
   const search = page.getByRole('searchbox')
   await search.fill('regression')
@@ -395,6 +397,17 @@ test('supports keyboard reassignment and captures the management layout', async 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.evaluate(() => window.scrollTo(0, 0))
   await page.screenshot({ path: testInfo.outputPath('workflows-mobile.png') })
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true)
+  const first = page.getByRole('article').first()
+  await first.getByRole('button', { name: /^Edit workflow/ }).click()
+  await expect(page.getByRole('tab', { name: 'Workflow map' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
 })
 
 test('saves pending changes across filters', async ({ page }) => {

@@ -1,3 +1,4 @@
+import { executionRoute } from '../tasks/workflowLabels'
 import type { WorkflowDefinition, WorkType } from './api'
 
 export function WorkTypeCard({
@@ -27,6 +28,10 @@ export function WorkTypeCard({
   onReload: () => void
   onMap: () => void
 }) {
+  const profile = workflows.find(
+    (item) => item.key === selected,
+  )?.execution_profile
+  const route = profile ? executionRoute(profile) : null
   const changed = selected !== workType.assigned_workflow
   const custom = workType.assigned_workflow !== workType.recommended_workflow
   const label = (key: string) =>
@@ -38,21 +43,35 @@ export function WorkTypeCard({
       data-edited={changed}
     >
       <header className="work-type-heading">
+        <svg
+          className="assignment-icon"
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          width="26"
+          height="26"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+        >
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          <path d="M6.5 10v5a2.5 2.5 0 0 0 2.5 2.5h5M10 6.5h6a2 2 0 0 1 2 2v2" />
+        </svg>
         <h2 id={'work-type-' + workType.key}>{workType.name}</h2>
-        <span className="badge" data-custom={custom}>
-          {changed
-            ? 'Unsaved change'
-            : custom
-              ? 'Custom assignment'
-              : 'Recommended'}
-        </span>
+        {(changed || custom) && (
+          <span className="badge" data-custom={custom}>
+            {changed ? 'Unsaved change' : 'Custom assignment'}
+          </span>
+        )}
       </header>
-      <p className="work-type-description">{workType.description}</p>
       <label className="work-type-assignment">
-        <small className="work-type-current">
-          Assigned: {label(workType.assigned_workflow)}
-        </small>
+        {changed && (
+          <small className="work-type-current">
+            Assigned: {label(workType.assigned_workflow)}
+          </small>
+        )}
         <select
+          title={label(selected)}
           className="field"
           aria-label={'Workflow for ' + workType.name}
           value={selected}
@@ -66,7 +85,14 @@ export function WorkTypeCard({
           ))}
         </select>
       </label>
+      <p className="work-type-description">{workType.description}</p>
       <div className="work-type-actions">
+        {route && (
+          <small>
+            {route.length} steps · {route.filter((step) => step.gate).length}{' '}
+            approvals
+          </small>
+        )}
         {changed ? (
           <>
             <button
@@ -86,7 +112,7 @@ export function WorkTypeCard({
           </>
         ) : (
           <button className="button button-quiet" onClick={onMap}>
-            View map →
+            Edit workflow →
           </button>
         )}
         {selected !== workType.recommended_workflow && (

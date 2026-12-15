@@ -1,4 +1,4 @@
-import type { Run, Task } from './api'
+import type { Run, Task, WorkflowSnapshot } from './api'
 
 export const stageLabels: Record<Task['status'] | Run['stage'], string> = {
   backlog: 'Backlog',
@@ -40,4 +40,40 @@ export function taskApprovalLabel(task: Task) {
     }[task.status]
   }
   return approvalLabels[task.status]
+}
+
+const stages = ['plan', 'integrate', 'code_review'] as const
+const approvals = {
+  plan: ['Approve plan', 'Approve investigation plan'],
+  integrate: ['Approve validation', 'Approve findings'],
+  code_review: ['Approve review', 'Approve decision review'],
+}
+
+export type ExecutionProfile = Pick<
+  WorkflowSnapshot,
+  'execution_mode' | 'steps' | 'stage_labels'
+>
+
+export function executionRoute(snapshot?: ExecutionProfile) {
+  const decision = snapshot?.execution_mode === 'decision'
+  const steps = stages.flatMap((stage) => {
+    const labels = snapshot?.steps
+      ?.filter((step) => step.stage === stage)
+      .map((step) => step.label)
+    return [
+      ...(labels?.length
+        ? labels
+        : [snapshot?.stage_labels?.[stage] ?? stageLabels[stage]]
+      ).map((label) => ({ stage, label, gate: false })),
+      { stage, label: approvals[stage][decision ? 1 : 0], gate: true },
+    ]
+  })
+  return [
+    ...steps,
+    {
+      stage: 'final_approval',
+      label: snapshot?.stage_labels?.final_approval ?? 'Final approval',
+      gate: true,
+    },
+  ]
 }

@@ -1,3 +1,4 @@
+import type { ExecutionProfile } from '../tasks/workflowLabels'
 import { requestJson } from '../../lib/api'
 
 export interface WorkflowDefinition {
@@ -9,6 +10,7 @@ export interface WorkflowDefinition {
   validation: string[]
   approval_points: string[]
   has_graph: boolean
+  execution_profile?: ExecutionProfile
 }
 
 export interface WorkflowSkill {

@@ -77,6 +77,24 @@
   width: auto;
   max-width: 100%;
 }
+.workflows-page:has(.workflow-assignments:not([hidden])) .workflows-eyebrow {
+  display: none;
+}
+.workflows-page:has(.workflow-assignments:not([hidden])) .workflows-header h1 {
+  font-size: 1.625rem;
+}
+@container (min-width: 48rem) {
+  .workflow-assignments .workflows-toolbar p {
+    order: -1;
+    margin-right: auto;
+    font-size: var(--text-body);
+    font-weight: var(--weight-medium);
+    color: var(--color-text);
+  }
+  .workflow-assignments .workflows-search {
+    max-width: 21rem;
+  }
+}
 .work-types-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
@@ -88,9 +106,9 @@
 .work-type-card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: 8px;
   height: 100%;
-  padding: var(--space-4);
+  padding: 14px 16px;
   border-radius: var(--radius-card);
 }
 .work-type-card > * {
@@ -98,18 +116,54 @@
 }
 .work-type-heading {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: 6px;
 }
 .work-type-heading h2 {
   flex: 1 1 10rem;
+  font-size: var(--text-compact);
   margin: 0;
 }
 .work-type-assignment {
   display: grid;
   gap: 5px;
+}
+.work-type-actions {
   margin-top: auto;
+}
+.work-type-actions small {
+  margin-right: auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-meta);
+}
+.assignment-icon {
+  color: var(--color-info);
+  background: var(--color-info-surface);
+  padding: 4px;
+  border-radius: 6px;
+  flex: none;
+}
+.work-type-card .work-type-assignment select {
+  min-width: 0;
+  width: 100%;
+  font-size: 1rem;
+  font-weight: 600;
+  border-color: transparent;
+  background-color: transparent;
+  cursor: pointer;
+  padding-left: 0;
+}
+.work-type-card .work-type-assignment select:hover {
+  border-color: var(--color-border);
+  background-color: var(--color-input);
+}
+.work-type-card .work-type-assignment option {
+  background-color: var(--color-input);
+  color: var(--color-text);
+}
+.work-type-actions .button.button-quiet {
+  color: var(--color-primary);
 }
 .work-type-card .button,
 .work-type-card select {
@@ -131,7 +185,7 @@
   background: var(--color-warning-surface);
   color: var(--color-warning);
 }
-.work-type-card[data-edited='true'] select {
+.work-type-card[data-edited='true'] .work-type-assignment select {
   border-color: var(--color-warning);
 }
 .work-type-actions,
