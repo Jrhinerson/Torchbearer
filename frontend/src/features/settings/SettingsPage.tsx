@@ -328,6 +328,18 @@ export default function SettingsPage({
         {(overview || current === 'agents') && (
           <section className="surface settings-summary">
             <h3>Agents &amp; CLIs</h3>
+            {summary?.worker.capacity != null && (
+              <div className="workflow-hint">
+                <p>
+                  Worker capacity · {summary.worker.capacity}{' '}
+                  {summary.worker.capacity === 1 ? 'slot' : 'slots'}
+                </p>
+                <p>
+                  Set <code>TORCHBEARER_CONCURRENT_TASKS</code> before starting
+                  the worker to change capacity.
+                </p>
+              </div>
+            )}
             <div className="agent-health">
               {summary?.agents.map((agent) => (
                 <div key={agent.id} data-ready={agent.available}>

@@ -213,6 +213,12 @@ function AppShell() {
                   key={item.href}
                   href={item.href}
                   className="nav-link"
+                  aria-label={item.label}
+                  aria-description={
+                    item.Component === Board && waiting.length
+                      ? `${waiting.length} tasks need you`
+                      : undefined
+                  }
                   aria-current={
                     page === item
                       ? 'page'
@@ -234,7 +240,12 @@ function AppShell() {
                   >
                     {item.icon}
                   </svg>
-                  <span>{item.label}</span>
+                  <span className="desktop-nav-label">{item.label}</span>
+                  {item.Component === Board && (
+                    <span className="mobile-nav-label" aria-hidden="true">
+                      Board
+                    </span>
+                  )}
                   {item.Component === Board && waiting.length > 0 && (
                     <span
                       className="waiting-count"

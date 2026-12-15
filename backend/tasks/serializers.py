@@ -43,6 +43,7 @@ class ActionSerializer(serializers.Serializer):
             "plan_message",
             "approve",
             "retry",
+            "retry_checks",
             "revise",
             "send_back",
             "final_approve",

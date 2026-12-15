@@ -51,10 +51,18 @@ function nextAction(task: Task) {
     return 'Answer question · ' + stage
   if (state?.state === 'failed') return 'Check failed · ' + stage
   if (state?.group === 'active') {
-    if (state.state === 'queued')
-      return state.queue_position
-        ? 'Queued · #' + state.queue_position
-        : 'Queued'
+    if (state.state === 'queued') {
+      const position = state.queue_position
+      if (!position) return 'Queued'
+      const lastTwo = position % 100
+      const suffix =
+        lastTwo >= 11 && lastTwo <= 13
+          ? 'th'
+          : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[
+              position % 10
+            ] || 'th'
+      return `Queued · ${position}${suffix}`
+    }
     return state.running
       ? (state.live_status || state.reason) + ' · ' + stage
       : state.reason
@@ -268,8 +276,10 @@ export default function Board({
       setAnnouncement(`Saved changes to ${task.title}.`)
     } else {
       mutation.current++
-      if (!scope || (task.project?.id ?? 'none') === scope)
+      if (!scope || (task.project?.id ?? 'none') === scope) {
         setTasks((current) => [task, ...current])
+        setMobileColumn('backlog')
+      }
       setReload((value) => value + 1)
       setAnnouncement(`Added ${task.title} to the backlog.`)
     }

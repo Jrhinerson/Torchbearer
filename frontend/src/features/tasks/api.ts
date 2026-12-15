@@ -83,6 +83,7 @@ export interface RunActivityItem {
   target: string
   status: 'running' | 'complete' | 'failed'
   duration_ms: number | null
+  started_at?: string | null
 }
 type TokenMetric =
   'input_tokens' | 'output_tokens' | 'cache_read_tokens' | 'cache_write_tokens'
@@ -333,7 +334,12 @@ export interface ConversationRequest {
     id: string
     label: string
     free_text?: boolean
-    options?: { id: string; label: string }[]
+    options?: {
+      id: string
+      label: string
+      description?: string
+      recommended?: boolean
+    }[]
   }[]
   expired: boolean
   answered: boolean
@@ -346,9 +352,11 @@ export const answerConversationRequest = (
   taskId: string,
   id: string,
   answers: Record<string, string>,
+  instructions = '',
 ) =>
   writeJson<ConversationRequest>(`tasks/${taskId}/requests/${id}/`, 'POST', {
     answers,
+    instructions,
   })
 
 export const getConversationInputs = (taskId: string, signal?: AbortSignal) =>
@@ -474,6 +482,7 @@ export type TaskAction =
   | 'plan_message'
   | 'approve'
   | 'retry'
+  | 'retry_checks'
   | 'revise'
   | 'send_back'
   | 'final_approve'

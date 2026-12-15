@@ -52,7 +52,7 @@ function readLines(patch: string) {
 
 function diffFiles(snapshot: Snapshot) {
   const tracked = snapshot.files?.filter((file) => !file.untracked) ?? []
-  const sections = (snapshot.tracked_diff ?? snapshot.diff)
+  const sections = (snapshot.tracked_diff ?? snapshot.diff ?? '')
     .split(/^diff --git /m)
     .slice(1)
   return [

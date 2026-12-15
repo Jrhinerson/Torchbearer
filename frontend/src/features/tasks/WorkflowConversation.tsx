@@ -66,6 +66,7 @@ export function WorkflowConversation({
   onRetrospective,
   onSettings,
   showApproval = true,
+  externalRequestId,
   focusRequest = 0,
   browserAnnotations,
   onRemoveBrowserAnnotation,
@@ -73,6 +74,7 @@ export function WorkflowConversation({
 }: {
   task: Task
   showApproval?: boolean
+  externalRequestId?: string | null
   focusRequest?: number
   browserAnnotations: BrowserAnnotation[]
   onRemoveBrowserAnnotation: (id: string) => void
@@ -479,7 +481,11 @@ export function WorkflowConversation({
                 }
               />
               {requests
-                .filter((request) => request.run === attempt.id)
+                .filter(
+                  (request) =>
+                    request.run === attempt.id &&
+                    request.id !== externalRequestId,
+                )
                 .map((request) => (
                   <li
                     key={request.id}

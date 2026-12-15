@@ -169,7 +169,10 @@ def routes(sample_port):
 
 
 def prepare():
+    from datetime import timedelta
+
     from django.test import override_settings
+    from django.utils import timezone
     from tasks.demo import seed_demo
     from tasks.git import git
     from tasks.models import Repository, Task
@@ -194,6 +197,7 @@ def prepare():
             "Initial sample",
         )
         git(folder, "branch", "release")
+    now = timezone.now()
     for i, task in enumerate(Task.objects.select_related("repository")):
         if i % 3 == 1:
             task.frontier_agent = "claude"
@@ -207,6 +211,8 @@ def prepare():
             task.description = (
                 "Compare SQLite and Redis for background jobs that must survive restarts."
             )
+        if task.title == "Clarify large-export timeout policy":
+            task.description = "Decide when a slow CSV export should continue in the background."
         if task.title == ISSUES[2][1]:
             task.github_repository = "demo/torchbearer"
             task.github_issue_number = 135
@@ -222,14 +228,17 @@ def prepare():
                 "github_issue_number",
             ]
         )
+        stamp = now - timedelta(minutes=2 + i)
+        Task.objects.filter(pk=task.pk).update(created_at=stamp, updated_at=stamp)
+        task.runs.update(created_at=stamp)
+        task.runs.exclude(started_at=None).update(started_at=stamp)
+        task.runs.exclude(finished_at=None).update(finished_at=stamp)
+        if task.completed_at:
+            Task.objects.filter(pk=task.pk).update(completed_at=stamp)
         if task.status == "backlog":
             continue
         folder = ensure_workspace(task)
         if task.status != "plan" and task.workflow_snapshot["execution_mode"] != "decision":
-            (folder / "README.md").write_text(
-                f"# {task.repository.name}\n\n## {task.title}\n\nSample change for review.\n",
-                encoding="utf-8",
-            )
             if task.github_issue_number == 135:
                 (folder / "webhooks.py").write_text(
                     "def receive(event, inbox):\n"
@@ -237,8 +246,82 @@ def prepare():
                     "    return inbox.insert_if_absent(event.id, event.payload)\n",
                     encoding="utf-8",
                 )
+                (folder / "test_webhooks.py").write_text(
+                    "def test_duplicate_event_is_ignored(inbox, event):\n"
+                    "    assert inbox.insert_if_absent(event.id, event.payload)\n"
+                    "    assert not inbox.insert_if_absent(event.id, event.payload)\n",
+                    encoding="utf-8",
+                )
             else:
+                (folder / "README.md").write_text(
+                    f"# {task.repository.name}\n\n## {task.title}\n\nSample change for review.\n",
+                    encoding="utf-8",
+                )
                 (folder / "example.txt").write_text(task.title + "\n", encoding="utf-8")
+        latest = task.runs.first()
+        if task.title == "Harden Redis reconnects":
+            latest.activity = [
+                {
+                    "id": "read",
+                    "label": "Read Redis configuration",
+                    "target": "src/config.py",
+                    "status": "complete",
+                    "started_at": stamp.isoformat(),
+                    "duration_ms": 210,
+                },
+                {
+                    "id": "edit",
+                    "label": "Updated reconnect backoff",
+                    "target": "src/cache/client.py",
+                    "status": "complete",
+                    "started_at": (stamp + timedelta(seconds=15)).isoformat(),
+                    "duration_ms": 760,
+                },
+                {
+                    "id": "test",
+                    "label": "Running integration tests",
+                    "target": "pytest tests/cache -q",
+                    "status": "running",
+                    "started_at": (now - timedelta(seconds=25)).isoformat(),
+                    "duration_ms": None,
+                },
+            ]
+            latest.save(update_fields=["activity"])
+        if task.title == "Clarify large-export timeout policy":
+            latest.result.update(
+                summary="What should happen after 60 seconds?",
+                details=(
+                    "Large CSV exports can take up to three minutes.\n\n"
+                    "- **Recommended:** Continue in the background and notify the user.\n"
+                    "- Extend the timeout to four minutes.\n"
+                    "- Cancel the export and suggest a shorter date range."
+                ),
+            )
+            latest.save(update_fields=["result"])
+        if task.title == "Resolve concurrent invoice updates":
+            latest.result["tests"] = [
+                {
+                    "command": "pytest tests/test_invoices.py::test_rejects_stale_update",
+                    "outcome": "fail",
+                    "details": (
+                        "tests/test_invoices.py:84\n"
+                        "Two requests wrote to the same invoice.\n"
+                        "Expected: 409 Conflict\nReceived: 200 OK"
+                    ),
+                },
+                {
+                    "command": "pytest tests/test_invoices.py -k totals",
+                    "outcome": "pass",
+                    "details": "11 passed (simulated)",
+                },
+            ]
+            latest.error = "The second request overwrote a newer invoice version."
+            latest.sequence += 1
+            latest.save(update_fields=["result", "error", "sequence"])
+            latest.pk = None
+            latest.sequence -= 1
+            latest.save(force_insert=True)
+            task.runs.filter(pk=latest.pk).update(finished_at=stamp - timedelta(minutes=31))
         snapshot = fingerprint(task)
         task.runs.filter(state="succeeded").update(review_fingerprint=snapshot)
         task.decisions.update(review_fingerprint=snapshot)
@@ -246,6 +329,19 @@ def prepare():
             if task.github_issue_number == 135:
                 run.result.update(
                     summary="Duplicate deliveries now leave the original event unchanged.",
+                    tests=[
+                        *run.result["tests"],
+                        {
+                            "command": "ruff check webhooks.py",
+                            "outcome": "pass",
+                            "details": "No issues (simulated)",
+                        },
+                        {
+                            "command": "pytest tests/test_delivery.py -q",
+                            "outcome": "pass",
+                            "details": "4 passed (simulated)",
+                        },
+                    ],
                     details=(
                         "The inbox records each event ID once, even when two deliveries "
                         "arrive together. The regression checks cover retries, concurrent "
@@ -370,6 +466,7 @@ def main():
             TORCHBEARER_DATA_DIR=directory,
             TORCHBEARER_DEMO="0",
             TORCHBEARER_GITHUB_CLI_ENABLED="0",
+            TORCHBEARER_CONCURRENT_TASKS="1",
             TORCHBEARER_FRONTEND_PORT=str(port),
             TORCHBEARER_BACKEND_PORT=str(port),
             CODEX_HOME=directory,

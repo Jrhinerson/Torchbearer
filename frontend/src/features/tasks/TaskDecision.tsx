@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   agentLabel,
+  type OperationsOverview,
   type Routing,
   type Run,
   type Task,
@@ -278,7 +279,11 @@ export function RecoveryDecision({
           )
         : ''
     void act(
-      intent === 'revise' ? reviseAction : intent,
+      intent === 'revise'
+        ? reviseAction
+        : intent === 'retry'
+          ? 'retry_checks'
+          : intent,
       (message + context).slice(0, 4000),
     )
   }
@@ -373,6 +378,93 @@ export function RecoveryDecision({
           )}
         </div>
       </form>
+    </>
+  )
+}
+export function LiveDecision({
+  task,
+  run,
+  overview,
+  routing,
+  disabled,
+  onMessage,
+  onStop,
+}: {
+  task: Task
+  run?: Run
+  overview: OperationsOverview | null
+  routing: Routing | null
+  disabled: boolean
+  onMessage: () => void
+  onStop: () => void
+}) {
+  const queue = (overview?.tasks ?? [])
+    .filter((item) => item.latest_run?.state === 'queued')
+    .sort(
+      (a, b) =>
+        (a.operations?.queue_position ?? Infinity) -
+        (b.operations?.queue_position ?? Infinity),
+    )
+  const running = overview?.agents.reduce(
+    (count, agent) => count + agent.running,
+    0,
+  )
+  const worker = overview?.worker ?? routing?.worker
+  const agent = run && agentLabel(run.agent, routing)
+  const queued = task.latest_run?.state === 'queued'
+  const stopping = task.latest_run?.cancel_requested
+  return (
+    <>
+      <span className="status-pill" data-tone="live">
+        {worker?.available ? 'Updating live' : 'Worker offline'}
+      </span>
+      <h2>
+        {stopping
+          ? 'Stopping'
+          : queued
+            ? 'Waiting for a worker'
+            : 'Agent is working'}
+      </h2>
+      <p>
+        {queued
+          ? 'This attempt will start when a worker slot is available.'
+          : `The board will show when ${agent ?? 'the agent'} asks a question or finishes.`}
+      </p>
+      <section className="rail-section">
+        <h3>Worker and queue</h3>
+        {worker?.capacity != null && running != null && (
+          <p>
+            {running} of {worker.capacity}{' '}
+            {worker.capacity === 1 ? 'slot' : 'slots'} in use
+          </p>
+        )}
+        {overview && (
+          <p>
+            {queue.length} queued
+            {queue.length > 0 ? ` · Next: ${queue[0].title}` : ''}
+          </p>
+        )}
+      </section>
+      <p className="workflow-hint">
+        {task.workspace_mode === 'worktree'
+          ? 'Isolated worktree. Changes are made on the task branch.'
+          : 'Local checkout. Changes are made on the selected branch.'}
+      </p>
+      <div className="rail-actions">
+        <button className="button button-secondary" onClick={onMessage}>
+          {run?.session &&
+          routing?.agents.find((item) => item.id === run.agent)?.steering
+            ? 'Steer agent'
+            : 'Message agent'}
+        </button>
+        <button
+          className="button button-secondary"
+          disabled={disabled || stopping}
+          onClick={onStop}
+        >
+          Stop run
+        </button>
+      </div>
     </>
   )
 }

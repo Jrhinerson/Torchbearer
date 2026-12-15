@@ -123,7 +123,7 @@ export function DecisionFindings({ run }: { run?: Run }) {
     run?.input_context?.artifacts?.implementation?.result.artifacts?.decision
   if (!decision) return null
   return (
-    <section className="task-evidence">
+    <section className="task-evidence" aria-label="Decision findings">
       <h2>Decision findings</h2>
       <p>{decision.question}</p>
       <h3>Recommendation</h3>
@@ -223,7 +223,13 @@ export function TaskActivity({ run }: { run?: Run }) {
               <li key={event.id}>
                 <div>
                   <strong>{event.label}</strong>
-                  <small>{event.status}</small>
+                  {event.started_at ? (
+                    <time dateTime={event.started_at}>
+                      {new Date(event.started_at).toLocaleTimeString()}
+                    </time>
+                  ) : (
+                    <small>{event.status}</small>
+                  )}
                 </div>
                 {event.target && <code>{event.target}</code>}
               </li>

@@ -24,7 +24,12 @@ def answer_codex_request(channel, live, message):
                     :500
                 ],
                 "options": [
-                    {"id": option["label"], "label": option["label"]}
+                    {
+                        "id": option["label"],
+                        "label": option["label"],
+                        "description": str(option.get("description") or "")[:500],
+                        "recommended": option.get("recommended") is True,
+                    }
                     for option in (question.get("options") or [])[:12]
                     if isinstance(option.get("label"), str)
                 ],

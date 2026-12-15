@@ -694,3 +694,183 @@
   min-height: 32px;
   padding: 3px 0;
 }
+.status-pill[data-tone='live'] {
+  color: var(--color-info);
+  background: var(--color-info-surface);
+}
+.question-form {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--radius-card);
+}
+.question-form h2,
+.question-form p {
+  margin: 0;
+}
+.question-form fieldset {
+  display: grid;
+  gap: 9px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.question-form legend {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.question-option {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border);
+}
+.question-option:has(:checked) {
+  background: var(--color-warning-surface);
+  border-color: var(--color-warning);
+}
+.question-option span small:not(.status-pill) {
+  display: block;
+  color: var(--color-text-muted);
+}
+.question-option .status-pill {
+  margin-left: 6px;
+}
+.question-text {
+  display: grid;
+  gap: 5px;
+}
+.snooze-options summary {
+  list-style: none;
+  cursor: pointer;
+}
+.snooze-options > div {
+  display: grid;
+  gap: 5px;
+  padding: 5px 0;
+}
+@media (max-width: 850px) {
+  .question-option {
+    min-height: 44px;
+  }
+}
+.mobile-nav-label {
+  display: none;
+}
+@media (max-width: 760px) {
+  .app-shell .app-layout {
+    flex-direction: column;
+  }
+  .app-shell .app-layout .app-sidebar {
+    flex: none;
+    width: 100%;
+    max-width: none;
+  }
+  .app-shell .app-sidebar .agent-activity {
+    display: none;
+  }
+  .app-shell .app-layout .app-sidebar > nav.app-nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 12;
+    min-height: 56px;
+    max-height: 56px;
+    margin: 0;
+    padding: 3px 6px;
+    border-bottom: none;
+  }
+  .app-shell .app-nav .nav-link {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 4px;
+    min-height: 44px;
+    font-size: var(--text-meta);
+  }
+  .app-nav .nav-link .waiting-count {
+    position: absolute;
+    top: 1px;
+    right: 8px;
+    padding: 0 5px;
+  }
+  .app-nav .nav-link .mobile-nav-label {
+    display: inline;
+  }
+  .app-nav .nav-link:has(.mobile-nav-label) .desktop-nav-label {
+    display: none;
+  }
+  .operations-redesign .board-toolbar {
+    gap: 6px;
+  }
+  .board-mobile-tabs {
+    order: 2;
+    width: 100%;
+    flex: 1 0 100%;
+    gap: 1px;
+  }
+  .board-mobile-tabs .button {
+    flex: 1;
+    white-space: nowrap;
+    padding-inline: 4px;
+    font-size: var(--text-meta);
+  }
+  .board-filter-menu {
+    margin-left: auto;
+  }
+}
+.task-tile h3 {
+  overflow-wrap: anywhere;
+}
+.tile-meta > span:not(.task-agent):not(.project-icon) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tile-meta .task-agent {
+  flex-shrink: 0;
+}
+.tile-state > span {
+  overflow-wrap: anywhere;
+}
+.redesigned-workspace
+  .selected-task-layout[data-actionable='false']:not(.browser-docked) {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 850px) {
+  .redesigned-workspace
+    .selected-task-layout[data-view='Conversation'][data-actionable='false']:not(
+      .browser-docked
+    ) {
+    overflow: hidden;
+  }
+  .redesigned-workspace
+    .selected-task-layout[data-view='Conversation'][data-actionable='false']
+    .selected-task-content {
+    flex: 1 1 auto;
+  }
+  .redesigned-workspace
+    .selected-task-layout[data-view='Conversation'][data-actionable='false']
+    .workspace-conversation-panel,
+  .redesigned-workspace
+    .selected-task-layout[data-view='Conversation'][data-actionable='false']
+    .planning-thread {
+    min-height: 0;
+    max-height: none;
+  }
+}
+.workspace-queue .mobile-decision-jump {
+  display: none;
+}
+@media (max-width: 850px) {
+  .workspace-queue .mobile-decision-jump {
+    display: inline-flex;
+    order: 1;
+    margin-inline-start: auto;
+  }
+}

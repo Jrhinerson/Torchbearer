@@ -1,5 +1,7 @@
 """Persist provider questions and approval requests while a turn is alive."""
 
+from uuid import uuid4
+
 from django.db import transaction
 from rest_framework.exceptions import ValidationError
 
@@ -45,7 +47,7 @@ def ask(run, kind, title, detail, fields):
 
 
 @transaction.atomic
-def answer_request(task, identifier, answers):
+def answer_request(task, identifier, answers, instructions=""):
     from .workflow import Conflict
 
     item = (
@@ -74,6 +76,12 @@ def answer_request(task, identifier, answers):
             and value not in {option["id"] for option in choices}
         ):
             raise ValidationError("Choose one of the available answers.")
+    if instructions:
+        if item.kind != "question":
+            raise ValidationError("Instructions can only accompany a question.")
+        from .conversation_inputs import submit_input
+
+        submit_input(task, id=uuid4(), run=item.run_id, kind="queue", text=instructions)
     item.answer = answers
     item.save(update_fields=["answer"])
     publish(item.run, "interaction")

@@ -1,7 +1,14 @@
 import type { Task } from './api'
 
+export function questionKey(task: Task) {
+  return (
+    task.operations?.request_id ||
+    (task.latest_run?.state === 'blocked' ? task.latest_run.id : undefined)
+  )
+}
+
 export function isSnoozed(task: Task) {
-  const request = task.operations?.request_id
+  const request = questionKey(task)
   if (!request) return false
   try {
     return (

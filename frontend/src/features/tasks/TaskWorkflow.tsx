@@ -6,6 +6,8 @@ import {
   agentLabel,
   cancelRun,
   getRouting,
+  githubIssueUrl,
+  getConversationRequests,
   getTask,
   getTaskFlowUpdate,
   getWorkspaceFingerprint,
@@ -14,6 +16,7 @@ import {
 } from './api'
 import type {
   OperationsOverview,
+  ConversationRequest,
   Routing,
   TaskFlowData,
   Task,
@@ -22,13 +25,19 @@ import type {
 import { TaskBacklogActions } from './TaskBacklogActions'
 import { workspaceUrl } from './workspaceUrl'
 import { elapsedSince } from './waiting'
+import { QuestionDecision, TaskQuestion } from './TaskQuestion'
 import { TaskRoutingEditor } from './TaskRouting'
 import { WorkflowConversation } from './WorkflowConversation'
 import { useConversationEvents } from './useConversationEvents'
 import { taskStageLabel } from './workflowLabels'
 import { TaskFlow } from './TaskFlow'
 import { ReviewChanges } from './ReviewChanges'
-import { ChangeRequest, RecoveryDecision, ReviewDecision } from './TaskDecision'
+import {
+  ChangeRequest,
+  LiveDecision,
+  RecoveryDecision,
+  ReviewDecision,
+} from './TaskDecision'
 import {
   DecisionFindings,
   TaskChecks,
@@ -86,6 +95,7 @@ export function TaskWorkspacePage({
   const [copyFeedback, setCopyFeedback] = useState('')
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
+  const [requests, setRequests] = useState<ConversationRequest[]>([])
   const refreshConversation = useCallback(
     () => setReload((value) => value + 1),
     [],
@@ -98,6 +108,7 @@ export function TaskWorkspacePage({
   )
   const [browserOpen, setBrowserOpen] = useState(false)
   const browserToggle = useRef<HTMLButtonElement>(null)
+  const decisionRail = useRef<HTMLElement>(null)
   const [browserSplit, setBrowserSplit] = useState(45)
   const [browserPopup, setBrowserPopup] = useState<Window | null>(null)
   const browserDocked = browserOpen && !browserPopup
@@ -121,6 +132,18 @@ export function TaskWorkspacePage({
   const active = Boolean(task && isActive(task))
   const workspacePath = task?.workspace_path
   const revision = task?.revision
+  const requestId = task?.operations?.request_id
+  useEffect(() => {
+    if (!requestId) return
+    const controller = new AbortController()
+    void getConversationRequests(taskId, controller.signal).then(
+      (data) => {
+        if (!controller.signal.aborted) setRequests(data)
+      },
+      () => {},
+    )
+    return () => controller.abort()
+  }, [taskId, requestId, reload])
   const currentWorkspace =
     !active && workspacePath && workspaceResult?.revision === revision
       ? workspaceResult
@@ -331,20 +354,32 @@ export function TaskWorkspacePage({
     task.status !== 'backlog',
   )
   const isDecision = task.workflow_snapshot?.execution_mode === 'decision'
+  const request = requests.find(
+    (item) => item.id === requestId && !item.answered && !item.expired,
+  )
+  const question =
+    !task.completed_at &&
+    Boolean(request || requestId || run?.state === 'blocked')
+  const currentQuestion =
+    question && run && (!requestId || request) ? { run, request } : null
   const mode = inspectedRunId
     ? 'History'
-    : failed
-      ? 'Checks'
-      : review && task.status !== 'plan' && !isDecision
-        ? 'Changes'
-        : active
-          ? 'Activity'
-          : task.completed_at
-            ? 'History'
-            : 'Conversation'
+    : question
+      ? 'Question'
+      : failed
+        ? 'Checks'
+        : review && task.status !== 'plan' && !isDecision
+          ? 'Changes'
+          : active
+            ? 'Activity'
+            : task.completed_at
+              ? 'History'
+              : 'Conversation'
   const tab = choice?.for === mode ? choice.tab : mode
   const selectTab = (name: string) => setChoice({ for: mode, tab: name })
-  const tabs = ['Conversation', 'Changes', 'Checks', 'Activity', 'History']
+  const tabs = question
+    ? ['Question', 'Conversation', 'Changes', 'Checks', 'Activity', 'History']
+    : ['Conversation', 'Changes', 'Checks', 'Activity', 'History']
   const approvalHint =
     workspaceError ||
     (!reviewCurrent
@@ -366,8 +401,7 @@ export function TaskWorkspacePage({
     setError('')
     setChangeRequest(prefix)
   }
-  const running =
-    task.latest_run?.state === 'running' && !task.operations?.request_id
+  const running = task.latest_run?.state === 'running' && !question
 
   return (
     <section
@@ -385,7 +419,23 @@ export function TaskWorkspacePage({
           <h1 id="workflow-heading">
             {task.title}
             {task.github_issue_number && (
-              <small> #{task.github_issue_number}</small>
+              <small>
+                {' '}
+                {task.github_repository ? (
+                  <a
+                    href={githubIssueUrl(
+                      task.github_repository,
+                      task.github_issue_number,
+                    )}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    #{task.github_issue_number}
+                  </a>
+                ) : (
+                  `#${task.github_issue_number}`
+                )}
+              </small>
             )}
           </h1>
           <div className="workspace-metadata">
@@ -394,7 +444,7 @@ export function TaskWorkspacePage({
                 {agentLabel(run.agent, routing)} · Attempt {run.sequence}
               </span>
             )}
-            {task.branch && (
+            {task.branch && (!question || task.status !== 'plan') && (
               <button
                 className="button button-quiet copy-branch"
                 title={task.branch}
@@ -478,6 +528,18 @@ export function TaskWorkspacePage({
         </button>
       </header>
       <div className="workspace-queue">
+        {(review || failed || question) && !browserDocked && (
+          <button
+            className="button button-quiet mobile-decision-jump"
+            onClick={() => {
+              const rail = decisionRail.current
+              rail?.focus({ preventScroll: true })
+              rail?.scrollIntoView({ block: 'start' })
+            }}
+          >
+            {question ? 'Answer' : failed ? 'Recovery' : 'Decision'} ↓
+          </button>
+        )}
         {running ? (
           <span className="running-label">
             Running ·{' '}
@@ -517,7 +579,7 @@ export function TaskWorkspacePage({
           )
         )}
       </div>
-      {task.status === 'backlog' && !active && !history.read_only && (
+      {task.status === 'backlog' && !task.latest_run && !history.read_only && (
         <TaskBacklogActions
           task={task}
           routing={routing}
@@ -557,6 +619,10 @@ export function TaskWorkspacePage({
       )}
       <div
         className={`selected-task-layout${browserDocked ? ' browser-docked' : ''}`}
+        data-view={tab}
+        data-actionable={Boolean(
+          active || review || failed || question || task.completed_at,
+        )}
         style={{ '--browser-split': `${browserSplit}%` } as CSSProperties}
       >
         <div className="selected-task-content" id="task-workspace-panel">
@@ -622,6 +688,39 @@ export function TaskWorkspacePage({
               </button>
             ))}
           </div>
+          {question && (
+            <div
+              className="workspace-evidence-panel"
+              id="workspace-panel-Question"
+              role="tabpanel"
+              aria-labelledby="workspace-tab-Question"
+              hidden={tab !== 'Question'}
+            >
+              {tab === 'Question' &&
+                (currentQuestion ? (
+                  <TaskQuestion
+                    key={requestId ?? currentQuestion.run.id}
+                    task={task}
+                    run={currentQuestion.run}
+                    request={currentQuestion.request}
+                    routing={routing}
+                    disabled={!currentActions || busy}
+                    act={act}
+                    onAnswered={(resolved) => {
+                      if (resolved)
+                        setRequests((current) =>
+                          current.map((item) =>
+                            item.id === resolved.id ? resolved : item,
+                          ),
+                        )
+                      refreshConversation()
+                    }}
+                  />
+                ) : (
+                  <p role="status">Loading the agent’s question…</p>
+                ))}
+            </div>
+          )}
           <div
             className="workspace-conversation-panel"
             id="workspace-panel-Conversation"
@@ -639,6 +738,7 @@ export function TaskWorkspacePage({
                 (task.latest_run?.stage === 'retro' ? 'retro' : 'workflow')
               }
               showApproval={task.status === 'backlog'}
+              externalRequestId={requestId}
               focusRequest={focusComposer}
               browserAnnotations={browserAnnotations}
               onRemoveBrowserAnnotation={(id) =>
@@ -701,7 +801,7 @@ export function TaskWorkspacePage({
             />
           </div>
           {tabs
-            .filter((name) => name !== 'Conversation')
+            .filter((name) => name !== 'Conversation' && name !== 'Question')
             .map((name) => (
               <div
                 key={name}
@@ -778,10 +878,40 @@ export function TaskWorkspacePage({
         />
         <aside
           className="task-decision-rail"
+          ref={decisionRail}
+          tabIndex={-1}
           aria-label="Task details and actions"
-          hidden={browserDocked}
+          hidden={
+            browserDocked ||
+            (!active && !review && !failed && !question && !task.completed_at)
+          }
         >
-          {review && run ? (
+          {currentQuestion ? (
+            <QuestionDecision
+              task={task}
+              run={currentQuestion.run}
+              request={currentQuestion.request}
+              routing={routing}
+              disabled={!currentActions || busy}
+              onQuestion={() => selectTab('Question')}
+              onStop={
+                active && !task.latest_run?.cancel_requested
+                  ? () => void act('cancel')
+                  : undefined
+              }
+              onSnooze={() => navigateTo(boardUrl)}
+            />
+          ) : active && !question ? (
+            <LiveDecision
+              task={task}
+              run={run}
+              overview={summary}
+              routing={routing}
+              disabled={!currentActions || busy}
+              onMessage={conversation}
+              onStop={() => void act('cancel')}
+            />
+          ) : review && run ? (
             <ReviewDecision
               task={task}
               run={run}
@@ -812,17 +942,6 @@ export function TaskWorkspacePage({
                     taskStageLabel(task, task.status)}
               </h2>
               {run?.result.summary && <p>{run.result.summary}</p>}
-              {active && (
-                <button
-                  className="button button-secondary"
-                  disabled={
-                    busy || !currentActions || task.latest_run?.cancel_requested
-                  }
-                  onClick={() => void act('cancel')}
-                >
-                  Stop run
-                </button>
-              )}
               {task.completed_at && !active && (
                 <button
                   className="button button-secondary"

@@ -272,10 +272,10 @@ def act(
         if not feedback:
             raise Conflict("Write a message for your planning agent.")
         target = "plan"
-    elif action in {"retry", "revise"}:
+    elif action in {"retry", "retry_checks", "revise"}:
         if previous not in NEXT_STAGE or run.stage != previous:
             raise Conflict("This step cannot be rerun here.")
-        if action == "retry" and run.state == AgentRun.State.SUCCEEDED:
+        if action in {"retry", "retry_checks"} and run.state == AgentRun.State.SUCCEEDED:
             raise Conflict("Use Request Revision to replace a successful result.")
         if action == "revise" and not feedback.strip():
             raise Conflict("Describe the requested revision.")
@@ -324,6 +324,8 @@ def act(
         except (OSError, ValueError) as error:
             raise Conflict(str(error)) from error
         execution_settings = settings_snapshot(task, execution_stage, agent)
+        if action == "retry_checks":
+            execution_settings["effective_sandbox"] = "read-only"
 
     with transaction.atomic():
         if queued_input:
@@ -376,7 +378,7 @@ def act(
                 ConversationAttachment.objects.filter(
                     task_id=task_id, queued_input_id=queued_input
                 ).update(queued_input=None, run=created)
-            if action == "retry" and run:
+            if action in {"retry", "retry_checks"} and run:
                 ConversationAttachment.objects.bulk_create(
                     [
                         ConversationAttachment(
