@@ -174,6 +174,14 @@ function AppShell() {
               </svg>
             </span>
             Torchbearer
+            {document.documentElement.dataset.demo && (
+              <small
+                className="badge"
+                title="Temporary data, simulated agents and GitHub"
+              >
+                Demo
+              </small>
+            )}
           </a>
           <QuickSwitch
             project={project}

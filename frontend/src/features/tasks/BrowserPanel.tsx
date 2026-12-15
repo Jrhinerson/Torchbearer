@@ -118,7 +118,9 @@ export function BrowserPanel({
   canAnnotate: boolean
   onAttach: (annotation: BrowserAnnotation) => void
 }) {
-  const [address, setAddress] = useState<string | null>(null)
+  const [address, setAddress] = useState<string | null>(
+    () => document.documentElement.dataset.demoSample ?? null,
+  )
   const [frame, setFrame] = useState<BrowserFrame | null>(null)
   const [session, setSession] = useState<string | null>(null)
   const [opening, setOpening] = useState(false)

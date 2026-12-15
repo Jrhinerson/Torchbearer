@@ -74,10 +74,8 @@ test('streams, steers, answers a question and runs two task worktrees', async ({
   await expect(
     page.getByRole('list', { name: 'Conversation follow-ups' }),
   ).toContainText('List the checks for a clean install.')
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Workflow$/ })
-    .click()
+  await page.getByRole('button', { name: 'Workflow stages' }).click()
+  await expect(page.locator('.workspace-flow')).toBeVisible()
   await page.screenshot({
     path: testInfo.outputPath('interactive-workspace.png'),
   })

@@ -62,7 +62,7 @@ def demo_id(key):
 
 
 @transaction.atomic
-def seed_demo():
+def seed_demo(*, indexes=None):
     if not settings.DEMO_MODE or settings.DATA_DIR == (settings.PROJECT_DIR / ".local").resolve():
         raise CommandError("Demo seeding requires demo mode and an isolated data directory.")
     if Task.objects.exists() or Project.objects.exists() or Repository.objects.exists():
@@ -81,6 +81,8 @@ def seed_demo():
     types = list(WorkType.objects.order_by("key"))
     clock = datetime(2026, 11, 27, 10, 42, tzinfo=UTC)
     for index, title in enumerate(TITLES):
+        if indexes is not None and index not in indexes:
+            continue
         project, repository = projects[index % 4]
         work_type = (
             WorkType.objects.get(pk="bug" if index == 19 else "research")
