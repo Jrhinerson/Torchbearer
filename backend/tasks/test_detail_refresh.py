@@ -91,6 +91,40 @@ def test_recent_flow_keeps_graph_usage_and_access_to_all_attempts():
 
 
 @pytest.mark.django_db(transaction=True)
+def test_flow_reloads_if_a_run_finishes_while_reading_the_snapshot(monkeypatch):
+    from . import operations
+    from .worker import Worker
+
+    task = Task.objects.create(title="Review ended during refresh", status="code_review")
+    worker = Worker()
+    run = AgentRun.objects.create(
+        task=task,
+        sequence=1,
+        stage="code_review",
+        agent="codex",
+        state="running",
+        worker_id=worker.id,
+    )
+    original = operations.flow_etag
+
+    def finish_after_etag(current):
+        etag = original(current)
+        worker.finish(run, "failed", {"outcome": "failed"}, "Review failed", "", None)
+        return etag
+
+    monkeypatch.setattr(operations, "flow_etag", finish_after_etag)
+    client = APIClient()
+    path = f"/api/v1/tasks/{task.id}/flow/"
+    recent = {"HTTP_X_TORCHBEARER_HISTORY": "recent"}
+    response = client.get(path, **recent)
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["revision"] == payload["task"]["revision"] == task.revision + 1
+    assert payload["task"]["latest_run"]["state"] == payload["runs"][0]["state"] == "failed"
+    assert client.get(path, HTTP_IF_NONE_MATCH=response["ETag"], **recent).status_code == 304
+
+
+@pytest.mark.django_db(transaction=True)
 def test_live_flow_reuses_settled_history_and_refreshes_totals_when_a_turn_finishes(monkeypatch):
     from . import operations
     from .models import Decision

@@ -84,27 +84,29 @@ class TaskFlowView(LocalView):
     def get(self, request, pk):
         from .operations import flow, flow_etag
 
-        task = get_object_or_404(Task.objects.select_related("project"), pk=pk)
         recent = request.headers.get("X-Torchbearer-History") == "recent"
-        etag = flow_etag(task)
-        if recent:
-            etag = '"recent-' + etag[1:]
+        known_history = request.headers.get("X-Torchbearer-History-Token")
         candidates = parse_etags(request.headers.get("If-None-Match", ""))
-        unchanged = any(value == "*" or value.removeprefix("W/") == etag for value in candidates)
-        return Response(
-            None
-            if unchanged
-            else flow(
-                task,
-                recent=recent,
-                known_history=request.headers.get("X-Torchbearer-History-Token"),
-            ),
-            status=304 if unchanged else 200,
-            headers={
+        for _ in range(3):
+            task = get_object_or_404(Task.objects.select_related("project"), pk=pk)
+            etag = flow_etag(task)
+            if recent:
+                etag = '"recent-' + etag[1:]
+            headers = {
                 "ETag": etag,
                 "Cache-Control": "no-store",
                 "Vary": "X-Torchbearer-History, X-Torchbearer-History-Token",
-            },
+            }
+            if any(value == "*" or value.removeprefix("W/") == etag for value in candidates):
+                return Response(status=304, headers=headers)
+            data = flow(task, recent=recent, known_history=known_history)
+            # Keep reads off SQLite's writer lock while checking for a concurrent transition.
+            if Task.objects.filter(pk=pk, revision=task.revision).exists():
+                return Response(data, headers=headers)
+        return Response(
+            {"detail": "The task is updating. Refresh the workspace in a moment."},
+            status=503,
+            headers={"Cache-Control": "no-store", "Retry-After": "1"},
         )
 
 
