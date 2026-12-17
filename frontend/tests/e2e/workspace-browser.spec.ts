@@ -101,7 +101,10 @@ test('browses and annotates a dev server from the workspace page', async ({
     await expect(viewport).toBeVisible()
     await expect(viewport).not.toHaveAttribute('width', '1100')
     await expect(
-      workspace.getByRole('button', { name: /Approve plan/ }),
+      workspace.getByRole('button', {
+        name: 'Approve plan & start Integrate',
+        exact: true,
+      }),
     ).toBeVisible()
     const initialWidth = Number(await viewport.getAttribute('width'))
     const divider = workspace.getByRole('separator', {

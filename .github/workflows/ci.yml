@@ -18,7 +18,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,6 +48,21 @@ jobs:
       - name: Install Chromium
         working-directory: frontend
         run: npx playwright install --with-deps chromium
+      - name: Verify sandboxed Chromium on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          CHROME_DEVEL_SANDBOX: /opt/google/chrome/chrome-sandbox
+        run: |
+          test -u "$CHROME_DEVEL_SANDBOX"
+          .venv/bin/python - <<'PY'
+          from playwright.sync_api import sync_playwright
+
+          with sync_playwright() as playwright:
+              browser = playwright.chromium.launch(chromium_sandbox=True)
+              browser.close()
+          PY
+          printf 'CHROME_DEVEL_SANDBOX=%s\n' "$CHROME_DEVEL_SANDBOX" >> "$GITHUB_ENV"
       - name: Run browser integration checks
         run: npm run test:e2e --prefix frontend
       - name: Verify populated read-only demo
