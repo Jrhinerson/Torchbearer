@@ -11,8 +11,10 @@ type Page = { items: Board[] | GitHubIssue[]; next: string | null }
 
 export default function GitHubProjectIssuePicker({
   renderIssue,
+  initialProject,
 }: {
   renderIssue: (issue: GitHubIssue) => ReactNode
+  initialProject?: string
 }) {
   const [owners, setOwners] = useState<string[]>([])
   const [ownerInput, setOwnerInput] = useState('')
@@ -20,7 +22,11 @@ export default function GitHubProjectIssuePicker({
   const [owner, setOwner] = useState('')
   const [ownerError, setOwnerError] = useState<ApiError | null>(null)
   const [ownerRetry, setOwnerRetry] = useState(0)
-  const [board, setBoard] = useState<Board | null>(null)
+  const [board, setBoard] = useState<Board | null>(
+    initialProject
+      ? { id: initialProject, title: 'Project default board', number: 0 }
+      : null,
+  )
   const [repositoryInput, setRepositoryInput] = useState('')
   const [repository, setRepository] = useState('')
   const [state, setState] = useState<IssueState>('open')
@@ -50,7 +56,7 @@ export default function GitHubProjectIssuePicker({
   }, [ownerRetry])
 
   useEffect(() => {
-    if (!owner) return
+    if (!owner && !board) return
     const controller = new AbortController()
     const path = board ? 'project-issues/' : 'projects/'
     const filters = board ? { project: board.id, repository, state } : { owner }

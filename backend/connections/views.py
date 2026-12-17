@@ -74,6 +74,9 @@ class GitHubBrowseSerializer(serializers.Serializer):
     page = serializers.IntegerField(default=1, min_value=1, max_value=2**31 - 1)
     repository = serializers.RegexField(issues.REPOSITORY_PATTERN, required=False, max_length=140)
     state = serializers.ChoiceField(choices=["open", "closed"], default="open")
+    query = serializers.CharField(max_length=160, allow_blank=True, default="")
+    label = serializers.CharField(max_length=100, allow_blank=True, default="")
+    assigned = serializers.BooleanField(default=False)
 
 
 class GitHubBrowseView(GitHubView):
@@ -85,9 +88,16 @@ class GitHubBrowseView(GitHubView):
         data = serializer.validated_data
         page = data["page"]
         if repository := data.get("repository"):
-            result = github.read(
-                lambda client, token: issues.repository_issues(
-                    client, token, repository, data["state"], page
+            result = github.repository_query(
+                lambda client, token, connection: issues.repository_issues(
+                    client,
+                    token,
+                    repository,
+                    data["state"],
+                    page,
+                    query=data["query"],
+                    label=data["label"],
+                    assignee=connection.login if data["assigned"] else "",
                 )
             )
         else:
@@ -96,6 +106,19 @@ class GitHubBrowseView(GitHubView):
             )
             result = {"items": [{"name": item["name"]} for item in items], "has_next": has_next}
         return Response(result)
+
+
+class GitHubIssueLookupView(GitHubView):
+    http_method_names = ["post", "options"]
+
+    def post(self, request):
+        url = serializers.CharField(max_length=2048).run_validation(request.data.get("url"))
+        source = issues.parse_issue_url(url)
+        if source is None:
+            raise serializers.ValidationError({"url": "Paste a github.com issue URL."})
+        return Response(
+            github.read(lambda client, token: issues.read_issue(client, token, *source))
+        )
 
 
 class GitHubProjectOwnersView(GitHubView):

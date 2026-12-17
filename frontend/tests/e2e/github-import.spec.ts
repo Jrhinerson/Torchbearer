@@ -339,6 +339,23 @@ test('adds selected issues once and marks duplicates when reopened', async ({
     title: 'Batch issue ' + number,
     body: 'Issue body',
   }))
+  await page.route('**/api/v1/tasks/github-import/', async (route) => {
+    const data = route.request().postDataJSON()
+    const item = items.find((issue) => issue.number === data.number)!
+    const csrf = route.request().headers()['x-csrftoken']
+    const saved = await page.request.post('/api/v1/tasks/', {
+      headers: { 'X-CSRFToken': csrf },
+      data: {
+        title: item.title,
+        github_repository: item.repository,
+        github_issue_number: item.number,
+      },
+    })
+    expect(saved.ok()).toBeTruthy()
+    await route.fulfill({
+      json: { task: await saved.json(), created: true, start_error: '' },
+    })
+  })
   await page.route('**/api/v1/connections/github/browse/', (route) =>
     route.fulfill({
       json: {
@@ -357,6 +374,7 @@ test('adds selected issues once and marks duplicates when reopened', async ({
   await browse()
   for (const item of items)
     await page.getByLabel('Select octo/batch#' + item.number).check()
+  await page.getByRole('button', { name: 'Review 2 issues' }).click()
   await page.getByRole('button', { name: 'Add 2 to backlog' }).click()
   await expect(page.getByRole('article', { name: /Batch issue/ })).toHaveCount(
     2,

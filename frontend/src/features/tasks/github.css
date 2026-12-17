@@ -1,0 +1,113 @@
+.task-dialog.github-import {
+  width: min(69rem, calc(100vw - 2rem));
+}
+
+.github-import .github-linked-account {
+  color: var(--color-success);
+  margin-inline-start: auto;
+}
+
+.github-search {
+  display: flex;
+  gap: var(--space-2);
+  margin-block-start: var(--space-3);
+}
+
+.github-search .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.github-import .issue-split > aside {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  background: var(--color-surface);
+}
+
+.github-import .planning-markdown {
+  max-height: 13rem;
+  overflow: auto;
+}
+
+.github-import .issue-option {
+  align-items: center;
+}
+
+.github-import .issue-option .github-existing-link {
+  grid-column: 2;
+  justify-self: start;
+}
+
+.github-destination,
+.github-batch {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.github-preview-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.github-preview-meta a {
+  margin-inline-start: auto;
+}
+
+.github-batch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-4);
+  padding-block: var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.github-batch-row .field {
+  width: 100%;
+}
+
+.github-import .github-preview-back {
+  display: none;
+}
+
+.github-import-actions {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 1;
+  padding-block: var(--space-2);
+  background: var(--color-surface-overlay);
+}
+
+@media (max-width: 680px) {
+  .task-dialog.github-import {
+    inset: 0;
+    margin: 0;
+    inline-size: 100%;
+    max-inline-size: 100%;
+    block-size: 100%;
+    max-block-size: 100%;
+    border-radius: 0;
+  }
+
+  .github-import .issue-split[data-show-preview='false'] > aside,
+  .github-import .issue-split[data-show-preview='true'] > div {
+    display: none;
+  }
+
+  .github-import .github-preview-back {
+    display: inline-flex;
+    justify-self: start;
+  }
+
+  .github-batch-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .github-batch-row .github-destination {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}

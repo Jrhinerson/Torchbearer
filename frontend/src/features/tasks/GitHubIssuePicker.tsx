@@ -8,15 +8,33 @@ import {
 } from '../settings/api'
 import { useProjects } from '../projects/projectState'
 import { isActiveProject } from '../projects/api'
-import { createTask, listTasks, type Task, writeJson } from './api'
+import {
+  listWorkTypes,
+  listWorkflows,
+  type WorkType,
+  type WorkflowDefinition,
+} from '../workflows/api'
+import {
+  githubIssueUrl,
+  listTasks,
+  performAction,
+  type Task,
+  writeJson,
+} from './api'
 import GitHubProjectIssuePicker from './GitHubProjectIssuePicker'
 import GitHubIssueRow from './GitHubIssueRow'
+import { PlanningMessage } from './PlanningMessage'
+import { workspaceUrl } from './workspaceUrl'
+import './github.css'
 
 export interface GitHubIssue {
   repository: string
   number: number
   title: string
   body: string
+  state?: 'open' | 'closed'
+  labels?: string[]
+  milestone?: string
   assignees?: { login: string; name: string; avatar_url: string }[]
 }
 
@@ -54,12 +72,14 @@ async function ensureGitHubConnection(signal: AbortSignal) {
       409,
     )
   }
+  return connection.account
 }
 
 async function browse(
   step: Step,
   page: number,
   signal: AbortSignal,
+  filters: { query: string; label: string; assigned: boolean },
 ): Promise<Page<Row>> {
   const read = <T,>(filters: object = {}) =>
     writeJson<Page<T>>(
@@ -84,6 +104,7 @@ async function browse(
       const result = await read<GitHubIssue>({
         repository: step.repository,
         state: step.state,
+        ...filters,
       })
       return {
         ...result,
@@ -106,37 +127,119 @@ export default function GitHubIssuePicker({
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [connectionReady, setConnectionReady] = useState(false)
+  const [account, setAccount] = useState<{ id: number; login: string }>()
   const [mode, setMode] = useState<'repositories' | 'projects'>('repositories')
-  const [step, setStep] = useState<Step>({ kind: 'repositories' })
+  const { projects } = useProjects()
+  const mapped = projects.find((project) => project.id === scope)
+  const [step, setStep] = useState<Step>(
+    mapped?.github_repository && mapped.github_default_source
+      ? { kind: 'issues', repository: mapped.github_repository, state: 'open' }
+      : { kind: 'repositories' },
+  )
   const [page, setPage] = useState(1)
   const [retry, setRetry] = useState(0)
   const [result, setResult] = useState<Page<Row> | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
-  const { projects } = useProjects()
   const [target, setTarget] = useState(scope === 'none' ? '' : scope)
   const [selected, setSelected] = useState<GitHubIssue[]>([])
   const [preview, setPreview] = useState<GitHubIssue>()
   const [query, setQuery] = useState('')
-  const [existing, setExisting] = useState<Set<string>>()
+  const [search, setSearch] = useState('')
+  const [label, setLabel] = useState('')
+  const [assigned, setAssigned] = useState(false)
+  const [existing, setExisting] = useState<Map<string, Task>>()
+  const [reviewing, setReviewing] = useState(false)
+  const [savedTask, setSavedTask] = useState<Task>()
+  const [workTypes, setWorkTypes] = useState<WorkType[]>([])
+  const [workflows, setWorkflows] = useState<WorkflowDefinition[]>([])
+  const [overrides, setOverrides] = useState<
+    Record<string, { project?: string; workType?: string }>
+  >({})
+  const [mobilePreview, setMobilePreview] = useState(false)
   const [saving, setSaving] = useState(false)
   const [importError, setImportError] = useState('')
   const keyOf = (issue: GitHubIssue) =>
     issue.repository.toLowerCase() + '#' + issue.number
+  const recoveredAccount = useRef<number | null>(null)
+  const draftKey = account && `torchbearer.github-import.${account.id}`
+  const selectedProject = (issue: GitHubIssue) => {
+    const explicitlySelected = overrides[keyOf(issue)]?.project
+    if (explicitlySelected !== undefined) return explicitlySelected
+    if (target) return target
+    const matches = projects.filter(
+      (project) =>
+        isActiveProject(project) &&
+        project.github_repository?.toLowerCase() ===
+          issue.repository.toLowerCase(),
+    )
+    return matches.length === 1 ? matches[0].id : undefined
+  }
+
+  useEffect(() => {
+    if (!draftKey || !connectionReady) return
+    const selectedRefs = selected.map(({ repository, number, title }) => ({
+      repository,
+      number,
+      title,
+      body: '',
+    }))
+    try {
+      sessionStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          selected: selectedRefs,
+          target,
+          overrides,
+          step,
+          label,
+          assigned,
+        }),
+      )
+    } catch {
+      // Storage may be disabled. The current modal can still complete the import.
+    }
+  }, [
+    draftKey,
+    connectionReady,
+    selected,
+    target,
+    overrides,
+    step,
+    label,
+    assigned,
+  ])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    Promise.all([
+      listWorkTypes(controller.signal),
+      listWorkflows(controller.signal),
+    ])
+      .then(([types, definitions]) => {
+        if (!controller.signal.aborted) {
+          setWorkTypes(types)
+          setWorkflows(definitions)
+        }
+      })
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [])
+
   useEffect(() => {
     const controller = new AbortController()
     listTasks(controller.signal)
       .then((tasks) => {
         if (!controller.signal.aborted)
           setExisting(
-            new Set(
+            new Map(
               tasks
                 .filter((t) => t.github_issue_number)
-                .map(
-                  (t) =>
-                    t.github_repository.toLowerCase() +
+                .map((t) => [
+                  t.github_repository.toLowerCase() +
                     '#' +
                     t.github_issue_number,
-                ),
+                  t,
+                ]),
             ),
           )
       })
@@ -147,46 +250,81 @@ export default function GitHubIssuePicker({
     return () => controller.abort()
   }, [])
 
-  async function addSelected() {
-    if (!existing || saving) return
+  async function addSelected(start = false, issues = selected) {
+    if (!existing || saving || !account) return
     setSaving(true)
     setImportError('')
-    try {
-      const current = await listTasks()
-      const known = new Set(
-        current.map(
-          (t) =>
-            t.github_repository.toLowerCase() + '#' + t.github_issue_number,
-        ),
-      )
-      for (const issue of selected) {
-        const key = keyOf(issue)
-        if (!known.has(key)) {
-          const task = await createTask({
-            title: issue.title,
-            description: issue.body,
-            projectId: target || null,
-            githubIssue: issue,
-          })
-          onAdded(task)
-          known.add(key)
-        }
-        setExisting(new Set(known))
+    const errors: string[] = []
+    for (const issue of issues) {
+      const key = keyOf(issue)
+      try {
+        const project = selectedProject(issue)
+        const result = await writeJson<{
+          task: Task
+          created: boolean
+          start_error: string
+        }>('tasks/github-import/', 'POST', {
+          repository: issue.repository,
+          number: issue.number,
+          account_id: account.id,
+          project_id: project === undefined ? undefined : project || null,
+          work_type: overrides[key]?.workType || undefined,
+          start,
+        })
+        setExisting((previous) => new Map(previous).set(key, result.task))
         setSelected((items) => items.filter((item) => keyOf(item) !== key))
+        if (result.created || start) onAdded(result.task)
+        if (result.start_error) {
+          errors.push(result.start_error)
+          setSavedTask(result.task)
+        } else if (start) {
+          navigateTo(workspaceUrl(result.task.id, scope))
+        }
+      } catch (cause) {
+        errors.push(`${key}: ${(cause as Error).message}`)
+        if (cause instanceof ApiError && cause.status === 409) {
+          setError(cause)
+          break
+        }
       }
+    }
+    setSaving(false)
+    if (!errors.length) {
+      if (draftKey) sessionStorage.removeItem(draftKey)
       onDismiss()
-    } catch (e) {
-      setImportError(
-        e instanceof Error ? e.message : 'Could not add remaining issues.',
+    } else {
+      setImportError(errors.join(' '))
+    }
+  }
+
+  async function findIssue(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!query.startsWith('https://')) {
+      setSearch(query.trim())
+      if (step.kind === 'issues') {
+        changePage(1)
+        setRetry((value) => value + 1)
+      }
+      return
+    }
+    setImportError('')
+    try {
+      const issue = await writeJson<GitHubIssue>(
+        'connections/github/issue/',
+        'POST',
+        { url: query.trim() },
       )
-    } finally {
-      setSaving(false)
+      setPreview(issue)
+      setMobilePreview(true)
+    } catch (cause) {
+      setImportError((cause as Error).message)
     }
   }
 
   function renderIssue(issue: GitHubIssue) {
     const key = keyOf(issue)
     if (
+      (mode === 'projects' || step.kind === 'repositories') &&
       ![
         key,
         issue.title,
@@ -197,13 +335,13 @@ export default function GitHubIssuePicker({
         .includes(query.trim().toLowerCase())
     )
       return null
-    const duplicate = existing?.has(key)
+    const duplicate = existing?.get(key)
     return (
       <li key={key} className="issue-option">
         <input
           type="checkbox"
           aria-label={'Select ' + key}
-          disabled={!existing || duplicate}
+          disabled={!existing || Boolean(duplicate)}
           checked={selected.some((i) => keyOf(i) === key)}
           onChange={(e) => {
             setPreview(issue)
@@ -218,11 +356,22 @@ export default function GitHubIssuePicker({
           type="button"
           className="button button-secondary github-issue-row"
           aria-pressed={!!preview && keyOf(preview) === key}
-          onClick={() => setPreview(issue)}
+          onClick={() => {
+            setPreview(issue)
+            setMobilePreview(true)
+          }}
         >
           <GitHubIssueRow issue={issue} />
           {duplicate && <small className="badge">Already on board</small>}
         </button>
+        {duplicate && (
+          <button
+            className="button button-link github-existing-link"
+            onClick={() => navigateTo(workspaceUrl(duplicate.id, scope))}
+          >
+            Open task
+          </button>
+        )}
       </li>
     )
   }
@@ -237,11 +386,37 @@ export default function GitHubIssuePicker({
     const controller = new AbortController()
     async function load() {
       if (!connectionReady) {
-        await ensureGitHubConnection(controller.signal)
-        if (!controller.signal.aborted) setConnectionReady(true)
+        const linked = await ensureGitHubConnection(controller.signal)
+        if (controller.signal.aborted) return
+        if (recoveredAccount.current !== linked.id) {
+          recoveredAccount.current = linked.id
+          try {
+            const raw = sessionStorage.getItem(
+              `torchbearer.github-import.${linked.id}`,
+            )
+            const draft = raw ? JSON.parse(raw) : null
+            setSelected(draft?.selected ?? [])
+            setOverrides(draft?.overrides ?? {})
+            if (!scope && draft) {
+              setTarget(draft.target)
+              setStep(draft.step)
+              setLabel(draft.label ?? '')
+              setAssigned(draft.assigned ?? false)
+            }
+          } catch {
+            setSelected([])
+            setOverrides({})
+          }
+        }
+        setAccount(linked)
+        setConnectionReady(true)
         return
       }
-      const data = await browse(step, page, controller.signal)
+      const data = await browse(step, page, controller.signal, {
+        query: search,
+        label,
+        assigned,
+      })
       if (!controller.signal.aborted) setResult(data)
     }
     load().catch((cause: unknown) => {
@@ -253,7 +428,7 @@ export default function GitHubIssuePicker({
         )
     })
     return () => controller.abort()
-  }, [connectionReady, mode, step, page, retry])
+  }, [connectionReady, mode, step, page, retry, search, label, assigned, scope])
 
   function changePage(nextPage: number, nextStep = step) {
     setResult(null)
@@ -264,7 +439,91 @@ export default function GitHubIssuePicker({
 
   function selectIssue(issue: GitHubIssue) {
     dialog.current?.close()
-    onSelect(issue, target)
+    onSelect(issue, selectedProject(issue) ?? '')
+  }
+
+  function destination(issue: GitHubIssue) {
+    const key = keyOf(issue)
+    const projectId = selectedProject(issue)
+    const project = projects.find((item) => item.id === projectId)
+    const choice = overrides[key]?.workType
+    const workType = workTypes.find(
+      (item) =>
+        item.key === (choice || project?.default_work_type || 'maintenance'),
+    )
+    const workflow = workflows.find(
+      (item) =>
+        item.key === (project?.github_workflow || workType?.assigned_workflow),
+    )
+    return (
+      <div className="github-destination">
+        <label className="field-label">
+          Local project
+          <select
+            className="field"
+            value={projectId ?? 'automatic'}
+            onChange={(event) => {
+              const value = event.target.value
+              setOverrides((previous) => ({
+                ...previous,
+                [key]: {
+                  ...previous[key],
+                  project: value === 'automatic' ? undefined : value,
+                },
+              }))
+            }}
+          >
+            <option value="automatic">Match repository automatically</option>
+            <option value="">No project</option>
+            {projects.filter(isActiveProject).map((item) => (
+              <option value={item.id} key={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field-label">
+          Work type
+          <select
+            className="field"
+            value={choice ?? ''}
+            onChange={(event) => {
+              const value = event.target.value
+              setOverrides((previous) => ({
+                ...previous,
+                [key]: { ...previous[key], workType: value },
+              }))
+            }}
+          >
+            <option value="">{workType?.name ?? 'Project default'}</option>
+            {workTypes.map((item) => (
+              <option value={item.key} key={item.key}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <small>Workflow · {workflow?.name ?? 'Work type assignment'}</small>
+        <small>
+          Base branch · {project?.github_base_branch || 'Checkout default'}
+        </small>
+      </div>
+    )
+  }
+
+  async function retryPlanning() {
+    if (!savedTask) return
+    setSaving(true)
+    try {
+      const task = await performAction(savedTask, 'start')
+      onAdded(task)
+      onDismiss()
+      navigateTo(workspaceUrl(task.id, scope))
+    } catch (cause) {
+      setImportError((cause as Error).message)
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -274,12 +533,23 @@ export default function GitHubIssuePicker({
       aria-labelledby="github-picker-heading"
       onCancel={(event) => {
         event.preventDefault()
-        if (!saving) onDismiss()
+        if (saving) return
+        if (reviewing) setReviewing(false)
+        else if (
+          mobilePreview &&
+          window.matchMedia('(max-width: 680px)').matches
+        )
+          setMobilePreview(false)
+        else onDismiss()
       }}
     >
       <fieldset disabled={saving} className="demo-action-group">
         <div className="dialog-heading">
-          <h2 id="github-picker-heading">Pull from GitHub</h2>
+          <h2 id="github-picker-heading">
+            {reviewing
+              ? `Review ${selected.length} issues`
+              : 'Pull from GitHub'}
+          </h2>
           <button
             type="button"
             className="button button-quiet button-icon close-dialog-button"
@@ -289,215 +559,351 @@ export default function GitHubIssuePicker({
             ×
           </button>
         </div>
-        <div
-          className="github-picker-controls github-browse-modes"
-          role="group"
-          aria-label="Browse by"
-        >
-          {(['repositories', 'projects'] as const).map((source) => (
-            <button
-              key={source}
-              type="button"
-              className="button button-secondary github-browse-mode"
-              aria-pressed={mode === source}
-              disabled={!connectionReady}
-              onClick={() => {
-                if (source === mode) return
-                setMode(source)
-                setResult(null)
-                setError(null)
-              }}
-            >
-              {source === 'repositories' ? 'Repositories' : 'GitHub Projects'}
-            </button>
-          ))}
-        </div>
-        <input
-          className="field"
-          type="search"
-          aria-label="Filter issues on this page"
-          placeholder="Filter this page by title, #number or @assignee…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <div className="issue-split">
-          <div>
-            {mode === 'projects' ? (
-              <GitHubProjectIssuePicker renderIssue={renderIssue} />
-            ) : (
-              <>
-                <div className="github-picker-controls">
-                  {step.kind === 'issues' && (
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      onClick={() => changePage(1, { kind: 'repositories' })}
-                    >
-                      Back to repositories
-                    </button>
-                  )}
-                  {step.kind === 'issues' && (
-                    <label className="field-label">
-                      Issue state
-                      <select
-                        className="field"
-                        value={step.state}
-                        onChange={(event) =>
-                          changePage(1, {
-                            ...step,
-                            state:
-                              event.target.value === 'closed'
-                                ? 'closed'
-                                : 'open',
-                          })
-                        }
-                      >
-                        <option value="open">Open</option>
-                        <option value="closed">Closed</option>
-                      </select>
-                    </label>
-                  )}
+        {reviewing ? (
+          <div className="github-batch">
+            {selected.map((issue) => (
+              <article className="github-batch-row" key={keyOf(issue)}>
+                <div>
+                  <h3>{issue.title}</h3>
+                  <small>
+                    {issue.repository} #{issue.number}
+                  </small>
                 </div>
-                <p className="composer-description">
-                  {step.kind === 'repositories'
-                    ? 'Choose a repository.'
-                    : `Choose an issue from ${step.repository}.`}
-                </p>
-                {loading && <p role="status">Loading from GitHub…</p>}
-                {error && (
+                {destination(issue)}
+                <button
+                  type="button"
+                  className="button button-quiet"
+                  aria-label={`Remove issue #${issue.number}`}
+                  onClick={() =>
+                    setSelected((items) =>
+                      items.filter((item) => keyOf(item) !== keyOf(issue)),
+                    )
+                  }
+                >
+                  ×
+                </button>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <>
+            <div
+              className="github-picker-controls github-browse-modes"
+              role="group"
+              aria-label="Browse by"
+            >
+              {(['repositories', 'projects'] as const).map((source) => (
+                <button
+                  key={source}
+                  type="button"
+                  className="button button-secondary github-browse-mode"
+                  aria-pressed={mode === source}
+                  disabled={!connectionReady}
+                  onClick={() => {
+                    if (source === mode) return
+                    setMode(source)
+                    setResult(null)
+                    setError(null)
+                  }}
+                >
+                  {source === 'repositories'
+                    ? 'Repositories'
+                    : 'GitHub Projects'}
+                </button>
+              ))}
+              {account && (
+                <small className="github-linked-account">
+                  Connected as @{account.login}
+                </small>
+              )}
+            </div>
+            <form
+              className="github-search"
+              onSubmit={(event) => void findIssue(event)}
+            >
+              <input
+                className="field"
+                type="search"
+                aria-label="Search GitHub issues or paste a URL"
+                placeholder="Search all issues or paste a GitHub issue URL"
+                maxLength={2048}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <button
+                className="button button-secondary"
+                disabled={!connectionReady}
+              >
+                Search
+              </button>
+            </form>
+            <div
+              className="issue-split"
+              data-show-preview={mobilePreview && Boolean(preview)}
+            >
+              <div>
+                {mode === 'projects' ? (
+                  <GitHubProjectIssuePicker
+                    initialProject={mapped?.github_project_node}
+                    renderIssue={renderIssue}
+                  />
+                ) : (
                   <>
-                    <p className="feedback feedback-error" role="alert">
-                      {error.message}
-                    </p>
-                    {error.status === 409 ? (
-                      <div className="dialog-actions">
+                    <div className="github-picker-controls">
+                      {step.kind === 'issues' && (
                         <button
                           type="button"
                           className="button button-secondary"
-                          onClick={() => navigateTo('/settings?section=github')}
+                          onClick={() =>
+                            changePage(1, { kind: 'repositories' })
+                          }
                         >
-                          Open Settings
+                          Back to repositories
+                        </button>
+                      )}
+                      {step.kind === 'issues' && (
+                        <>
+                          <button
+                            className="button button-secondary"
+                            type="button"
+                            aria-pressed={assigned}
+                            onClick={() => {
+                              setAssigned(!assigned)
+                              changePage(1)
+                            }}
+                          >
+                            Assigned to me
+                          </button>
+                          <label className="field-label">
+                            Label
+                            <input
+                              className="field"
+                              value={label}
+                              maxLength={100}
+                              onChange={(event) => {
+                                setLabel(event.target.value)
+                                changePage(1)
+                              }}
+                            />
+                          </label>
+                        </>
+                      )}
+                      {step.kind === 'issues' && (
+                        <label className="field-label">
+                          Issue state
+                          <select
+                            className="field"
+                            value={step.state}
+                            onChange={(event) =>
+                              changePage(1, {
+                                ...step,
+                                state:
+                                  event.target.value === 'closed'
+                                    ? 'closed'
+                                    : 'open',
+                              })
+                            }
+                          >
+                            <option value="open">Open</option>
+                            <option value="closed">Closed</option>
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                    <p className="composer-description">
+                      {step.kind === 'repositories'
+                        ? 'Choose a repository.'
+                        : `Choose an issue from ${step.repository}.`}
+                    </p>
+                    {loading && <p role="status">Loading from GitHub…</p>}
+                    {error && (
+                      <>
+                        <p className="feedback feedback-error" role="alert">
+                          {error.message}
+                        </p>
+                        {error.status === 409 ? (
+                          <div className="dialog-actions">
+                            <button
+                              type="button"
+                              className="button button-secondary"
+                              onClick={() =>
+                                navigateTo('/settings?section=github')
+                              }
+                            >
+                              Open Settings
+                            </button>
+                            <button
+                              type="button"
+                              className="button button-primary"
+                              onClick={() => {
+                                setConnectionReady(false)
+                                setError(null)
+                                setRetry((value) => value + 1)
+                              }}
+                            >
+                              Reconnect GitHub
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="button button-secondary"
+                            onClick={() => {
+                              setError(null)
+                              setRetry((value) => value + 1)
+                            }}
+                          >
+                            Try again
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {result &&
+                      (result.items.length ? (
+                        <ul className="github-picker-list">
+                          {result.items.map((row) =>
+                            row.kind === 'issue' ? (
+                              renderIssue(row.issue)
+                            ) : (
+                              <li key={row.repository.name}>
+                                <button
+                                  className="button button-secondary"
+                                  type="button"
+                                  onClick={() =>
+                                    changePage(1, {
+                                      kind: 'issues',
+                                      repository: row.repository.name,
+                                      state: 'open',
+                                    })
+                                  }
+                                >
+                                  {row.repository.name}
+                                </button>
+                              </li>
+                            ),
+                          )}
+                        </ul>
+                      ) : (
+                        <p role="status">
+                          {step.kind === 'issues'
+                            ? 'No issues on this page.'
+                            : 'No repositories on this page.'}
+                        </p>
+                      ))}
+                    {result && (page > 1 || result.has_next) && (
+                      <div className="dialog-actions">
+                        <button
+                          className="button button-secondary"
+                          type="button"
+                          disabled={page === 1}
+                          onClick={() => changePage(page - 1)}
+                        >
+                          Previous page
                         </button>
                         <button
+                          className="button button-secondary"
                           type="button"
-                          className="button button-primary"
-                          onClick={() => {
-                            setConnectionReady(false)
-                            setError(null)
-                            setRetry((value) => value + 1)
-                          }}
+                          disabled={!result.has_next}
+                          onClick={() => changePage(page + 1)}
                         >
-                          Reconnect GitHub
+                          Next page
                         </button>
                       </div>
-                    ) : (
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        onClick={() => {
-                          setError(null)
-                          setRetry((value) => value + 1)
-                        }}
-                      >
-                        Try again
-                      </button>
                     )}
                   </>
                 )}
-                {result &&
-                  (result.items.length ? (
-                    <ul className="github-picker-list">
-                      {result.items.map((row) =>
-                        row.kind === 'issue' ? (
-                          renderIssue(row.issue)
-                        ) : (
-                          <li key={row.repository.name}>
-                            <button
-                              className="button button-secondary"
-                              type="button"
-                              onClick={() =>
-                                changePage(1, {
-                                  kind: 'issues',
-                                  repository: row.repository.name,
-                                  state: 'open',
-                                })
-                              }
-                            >
-                              {row.repository.name}
-                            </button>
-                          </li>
-                        ),
+              </div>
+              <aside aria-label="Issue preview">
+                <button
+                  type="button"
+                  className="button button-quiet github-preview-back"
+                  onClick={() => setMobilePreview(false)}
+                >
+                  ← Issues
+                </button>
+                {preview ? (
+                  <>
+                    <div className="github-preview-meta">
+                      <span className="badge">
+                        {preview.state ??
+                          (step.kind === 'issues' ? step.state : 'Issue')}
+                      </span>
+                      <small>
+                        #{preview.number} · {preview.repository}
+                      </small>
+                      <a
+                        href={githubIssueUrl(
+                          preview.repository,
+                          preview.number,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        GitHub ↗
+                      </a>
+                    </div>
+                    <h3>{preview.title}</h3>
+                    <PlanningMessage>
+                      {preview.body || 'No description.'}
+                    </PlanningMessage>
+                    <div className="github-preview-meta">
+                      {preview.labels?.map((item) => (
+                        <span className="badge" key={item}>
+                          {item}
+                        </span>
+                      ))}
+                      {preview.milestone && (
+                        <small>Milestone · {preview.milestone}</small>
                       )}
-                    </ul>
-                  ) : (
-                    <p role="status">
-                      {step.kind === 'issues'
-                        ? 'No issues on this page.'
-                        : 'No repositories on this page.'}
-                    </p>
-                  ))}
-                {result && (page > 1 || result.has_next) && (
-                  <div className="dialog-actions">
-                    <button
-                      className="button button-secondary"
-                      type="button"
-                      disabled={page === 1}
-                      onClick={() => changePage(page - 1)}
-                    >
-                      Previous page
-                    </button>
-                    <button
-                      className="button button-secondary"
-                      type="button"
-                      disabled={!result.has_next}
-                      onClick={() => changePage(page + 1)}
-                    >
-                      Next page
-                    </button>
-                  </div>
+                      {preview.assignees?.map((item) => (
+                        <small key={item.login}>@{item.login}</small>
+                      ))}
+                    </div>
+                    {destination(preview)}
+                    {!existing?.has(keyOf(preview)) && (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() =>
+                          setSelected((items) =>
+                            items.some((item) => keyOf(item) === keyOf(preview))
+                              ? items.filter(
+                                  (item) => keyOf(item) !== keyOf(preview),
+                                )
+                              : [...items, preview],
+                          )
+                        }
+                      >
+                        {selected.some((item) => keyOf(item) === keyOf(preview))
+                          ? 'Remove from selection'
+                          : 'Select issue'}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <p>
+                    Choose an issue to preview it. Select multiple issues to add
+                    them together.
+                  </p>
                 )}
-              </>
-            )}
-          </div>
-          <aside aria-label="Issue preview">
-            <strong>Issue preview</strong>
-            {preview ? (
-              <>
-                <h3>
-                  #{preview.number} {preview.title}
-                </h3>
-                <small>{preview.repository}</small>
-                <p>{preview.body || 'No description.'}</p>
-              </>
-            ) : (
-              <p>
-                Choose an issue to preview it. Select multiple issues to add
-                them together.
-              </p>
-            )}
-            <label>
-              Target project
-              <select
-                className="field"
-                value={target}
-                onChange={(e) => setTarget(e.target.value)}
-              >
-                <option value="">No project</option>
-                {projects.filter(isActiveProject).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </aside>
-        </div>
+              </aside>
+            </div>
+          </>
+        )}
         {importError && (
           <p className="feedback feedback-error" role="alert">
             {importError}
           </p>
         )}
-        <div className="dialog-actions">
+        <div className="dialog-actions github-import-actions">
+          {reviewing && (
+            <button
+              className="button button-quiet"
+              onClick={() => setReviewing(false)}
+            >
+              ← Back
+            </button>
+          )}
           <span>{selected.length} selected</span>
           {selected.length > 0 && (
             <button
@@ -507,19 +913,58 @@ export default function GitHubIssuePicker({
               Clear
             </button>
           )}
-          <button
-            className="button button-secondary"
-            disabled={!preview || !existing || existing.has(keyOf(preview))}
-            onClick={() => preview && selectIssue(preview)}
-          >
-            Draft in composer
-          </button>
+          {savedTask && (
+            <button
+              className="button button-secondary"
+              onClick={() => void retryPlanning()}
+            >
+              Retry planning
+            </button>
+          )}
+          {savedTask && (
+            <button
+              className="button button-link"
+              onClick={() => navigateTo(workspaceUrl(savedTask.id, scope))}
+            >
+              Open saved task
+            </button>
+          )}
+          {!reviewing && (
+            <button
+              className="button button-secondary"
+              disabled={!preview || !existing || existing.has(keyOf(preview))}
+              onClick={() => preview && selectIssue(preview)}
+            >
+              Draft in composer
+            </button>
+          )}
+          {!reviewing &&
+            preview &&
+            !existing?.has(keyOf(preview)) &&
+            selected.length < 2 && (
+              <button
+                className="button button-secondary"
+                onClick={() => void addSelected(true, [preview])}
+              >
+                Import &amp; start planning
+              </button>
+            )}
           <button
             className="button button-primary"
-            disabled={!selected.length || !existing}
-            onClick={() => void addSelected()}
+            disabled={!selected.length || !existing || !connectionReady}
+            onClick={() =>
+              selected.length > 1 && !reviewing
+                ? setReviewing(true)
+                : void addSelected()
+            }
           >
-            {saving ? 'Adding…' : 'Add ' + selected.length + ' to backlog'}
+            {saving
+              ? 'Adding…'
+              : selected.length > 1 && !reviewing
+                ? `Review ${selected.length} issues`
+                : selected.length > 1
+                  ? `Add ${selected.length} to backlog`
+                  : 'Add to backlog'}
           </button>
         </div>
       </fieldset>

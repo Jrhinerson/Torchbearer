@@ -143,6 +143,7 @@ class TaskSerializer(serializers.ModelSerializer):
             "description",
             "github_repository",
             "github_issue_number",
+            "github_issue_snapshot",
             "work_type",
             "workflow_snapshot",
             "chat_settings",
@@ -167,6 +168,7 @@ class TaskSerializer(serializers.ModelSerializer):
             "base_commit",
         ]
         read_only_fields = [
+            "github_issue_snapshot",
             "chat_settings",
             "workflow_snapshot",
             "id",
@@ -190,6 +192,12 @@ class TaskSerializer(serializers.ModelSerializer):
         from copy import deepcopy
 
         project = validated_data.get("project")
+        if number := validated_data.get("github_issue_number"):
+            key = f"{validated_data['github_repository'].casefold()}#{number}"
+            found = Task.objects.filter(github_issue_key=key).first()
+            if found:
+                return found
+            validated_data["github_issue_key"] = key
         if project:
             project = Project.objects.active().filter(pk=project.pk).first()
             if not project:
@@ -225,7 +233,9 @@ class TaskSerializer(serializers.ModelSerializer):
         task = super().create(validated_data)
         if work_type:
             task.workflow_snapshot = snapshot_for(
-                work_type, workflow=github_defaults.github_workflow if github_defaults else None
+                work_type,
+                workflow=self.context.get("github_workflow")
+                or (github_defaults.github_workflow if github_defaults else None),
             )
             task.save(update_fields=["workflow_snapshot"])
         return task

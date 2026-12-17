@@ -31,6 +31,9 @@ class Task(models.Model):
     description = models.TextField(blank=True, max_length=10000)
     github_repository = models.CharField(max_length=140, blank=True)
     github_issue_number = models.PositiveBigIntegerField(null=True, blank=True)
+    github_issue_key = models.CharField(max_length=158, null=True, editable=False, unique=True)
+    github_issue_id = models.PositiveBigIntegerField(null=True, editable=False, unique=True)
+    github_issue_snapshot = models.JSONField(default=dict, blank=True)
     work_type = models.ForeignKey(
         "workflows.WorkType", null=True, blank=True, on_delete=models.PROTECT
     )

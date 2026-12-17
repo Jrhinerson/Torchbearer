@@ -5,6 +5,20 @@ from .api import LOGIN_PATTERN, GitHubRequestError
 
 REPOSITORY_PATTERN = re.compile(r"\A[A-Za-z0-9-]{1,39}/(?!\.{1,2}\Z)[A-Za-z0-9_.-]{1,100}\Z")
 MAX_ISSUE_NUMBER = 2**53 - 1
+ISSUE_URL_PATTERN = re.compile(
+    r"\Ahttps://github\.com/(?P<repository>[A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100})"
+    r"/issues/(?P<number>[1-9][0-9]{0,15})/?(?:[?#][^\s]*)?\Z",
+    re.I,
+)
+
+
+def parse_issue_url(url):
+    match = ISSUE_URL_PATTERN.fullmatch(url)
+    if match and REPOSITORY_PATTERN.fullmatch(match["repository"]):
+        number = int(match["number"])
+        if number <= MAX_ISSUE_NUMBER:
+            return match["repository"], number
+    return None
 
 
 def assignee_summary(entry):
@@ -43,21 +57,76 @@ def issue_summary(repository, entry):
         and isinstance(title, str)
         and title.strip()
     ):
-        return {
+        summary = {
             "repository": repository,
             "number": number,
             "title": title.strip()[:200],
             "body": body[:10000] if isinstance(body, str) else "",
             "assignees": [
-                item for user in entry.get("assignees", []) if (item := assignee_summary(user))
+                item for user in entry.get("assignees") or [] if (item := assignee_summary(user))
             ],
         }
+        if type(entry.get("id")) is int and 0 < entry["id"] < 2**63:
+            summary["id"] = str(entry["id"])
+        if isinstance(entry.get("state"), str) and entry["state"].lower() in {"open", "closed"}:
+            summary["state"] = entry["state"].lower()
+        if isinstance(labels := entry.get("labels"), list):
+            summary["labels"] = [
+                label["name"][:100]
+                for label in labels
+                if isinstance(label, dict) and isinstance(label.get("name"), str)
+            ][:30]
+        if isinstance(milestone := entry.get("milestone"), dict) and isinstance(
+            milestone.get("title"), str
+        ):
+            summary["milestone"] = milestone["title"][:200]
+        return summary
     return None
 
 
-def repository_issues(client, token, repository, state, page):
+def read_issue(client, token, repository, number):
+    entry = client.repository_json(f"/repos/{repository}/issues/{number}", token)
+    summary = issue_summary(repository, entry)
+    if not summary or summary["number"] != number or not summary.get("id"):
+        raise GitHubRequestError("Choose an accessible GitHub issue.")
+    return summary
+
+
+def repository_issues(client, token, repository, state, page, *, query="", label="", assignee=""):
+    if query:
+        phrase = query.replace('"', " ").replace("\\", " ").strip()
+        terms = [f"repo:{repository}", "is:issue", f"is:{state}", f'"{phrase}"']
+        if label:
+            terms.append('label:"' + label.replace('"', "").replace("\\", "") + '"')
+        if assignee:
+            terms.append(f"assignee:{assignee}")
+        data, has_next = client.api_page(
+            "search/issues", token, page=page, per_page=20, q=" ".join(terms), sort="updated"
+        )
+        if not isinstance(data, dict):
+            raise GitHubRequestError("GitHub returned invalid search results.")
+        items = [
+            item
+            for entry in _entries(data.get("items"))
+            if isinstance(entry.get("repository_url"), str)
+            and entry["repository_url"].casefold()
+            == f"https://api.github.com/repos/{repository}".casefold()
+            and (item := issue_summary(repository, entry))
+        ]
+        return {"items": items, "has_next": has_next}
+    filters = {}
+    if label:
+        filters["labels"] = label
+    if assignee:
+        filters["assignee"] = assignee
     data, has_next = client.api_page(
-        f"repos/{repository}/issues", token, page=page, per_page=20, state=state, sort="updated"
+        f"repos/{repository}/issues",
+        token,
+        page=page,
+        per_page=20,
+        state=state,
+        sort="updated",
+        **filters,
     )
     profiles = {}
     items = []
