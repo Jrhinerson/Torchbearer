@@ -1,5 +1,6 @@
 from connections.issues import MAX_ISSUE_NUMBER, REPOSITORY_PATTERN
 from django.db import transaction
+from projects.github import branch_name
 from projects.identity import path_key
 from projects.models import Project
 from projects.serializers import ProjectSerializer
@@ -193,18 +194,39 @@ class TaskSerializer(serializers.ModelSerializer):
             project = Project.objects.active().filter(pk=project.pk).first()
             if not project:
                 raise serializers.ValidationError({"project_id": ["Choose an active project."]})
+        github_defaults = (
+            project
+            if project
+            and project.github_repository
+            and project.github_repository.casefold()
+            == validated_data.get("github_repository", "").casefold()
+            else None
+        )
         if (
-            validated_data.pop("inherit_project_work_type", False)
-            and "work_type" not in validated_data
-        ):
+            validated_data.pop("inherit_project_work_type", False) or github_defaults
+        ) and "work_type" not in validated_data:
             validated_data["work_type"] = (
                 project.default_work_type if project else None
             ) or WorkType.objects.get(pk="maintenance")
         work_type = validated_data.get("work_type")
+        if github_defaults and validated_data.get("workspace_mode") != Task.WorkspaceMode.LOCAL:
+            if "base_branch" not in validated_data and github_defaults.github_base_branch:
+                validate_base_branch(
+                    validated_data.get("repository"), None, github_defaults.github_base_branch
+                )
+                validated_data["base_branch"] = github_defaults.github_base_branch
+            if github_defaults.github_branch_pattern:
+                validated_data["branch"] = branch_name(
+                    github_defaults.github_branch_pattern,
+                    validated_data["github_issue_number"],
+                    validated_data["title"],
+                )
         validated_data["workflow_snapshot"] = deepcopy(LEGACY_SNAPSHOT)
         task = super().create(validated_data)
         if work_type:
-            task.workflow_snapshot = snapshot_for(work_type)
+            task.workflow_snapshot = snapshot_for(
+                work_type, workflow=github_defaults.github_workflow if github_defaults else None
+            )
             task.save(update_fields=["workflow_snapshot"])
         return task
 

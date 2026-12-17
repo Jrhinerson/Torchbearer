@@ -7,10 +7,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from tasks.git import current_branch, local_branches
 
+from .github import project_origin, verify_settings
 from .managed import create_managed_project, projects_root
 from .models import Project
 from .readiness import MESSAGES, project_readiness
-from .registry import change_project
+from .registry import ProjectConflict, change_project
 from .serializers import AddProjectSerializer, ProjectSerializer, ProjectUpdateSerializer
 from .services import browse_folders
 
@@ -54,7 +55,13 @@ class ProjectDetailView(generics.RetrieveUpdateDestroyAPIView):
         project = self.get_object()
         serializer = ProjectUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        project = change_project(project.pk, **serializer.validated_data)
+        data = serializer.validated_data
+        if any(key.startswith("github_") for key in data):
+            if data.get("revision", project.revision) != project.revision:
+                raise ProjectConflict()
+            project = change_project(project.pk, **verify_settings(project, data))
+        else:
+            project = change_project(project.pk, **data)
         return Response(ProjectSerializer(project).data)
 
     def destroy(self, request, *args, **kwargs):
@@ -138,6 +145,7 @@ class ProjectBranchesView(generics.GenericAPIView):
         try:
             branch = current_branch(project.path)
             branches = local_branches(project.path)
+            origin = project_origin(project)
         except ValueError as error:
             raise serializers.ValidationError(
                 "Could not read the project's Git branches."
@@ -147,5 +155,6 @@ class ProjectBranchesView(generics.GenericAPIView):
                 "ready": True,
                 "current_branch": branch if branch != "HEAD" else None,
                 "branches": branches,
+                **({"github_origin": origin} if origin else {}),
             }
         )

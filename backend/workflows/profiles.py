@@ -184,9 +184,9 @@ def validate_profile(profile):
     return profile
 
 
-def snapshot_for(work_type):
+def snapshot_for(work_type, *, workflow=None):
     work_type = type(work_type).objects.select_related("assigned_workflow").get(pk=work_type.pk)
-    workflow = work_type.assigned_workflow
+    workflow = workflow or work_type.assigned_workflow
     if workflow.definition_version != 1:
         raise ValidationError("Unsupported workflow definition version.")
     profile = validate_profile(deepcopy(workflow.execution_profile))

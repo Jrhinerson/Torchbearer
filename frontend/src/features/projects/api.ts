@@ -13,6 +13,14 @@ export interface Project {
   default_routing_mode: Approach | null
   default_frontier_agent: FrontierAgent | null
   default_work_type: string | null
+  github_repository?: string
+  github_repository_id?: number | null
+  github_project_node?: string
+  github_base_branch?: string
+  github_workflow?: string | null
+  github_branch_pattern?: string
+  github_refresh_issues?: boolean
+  github_default_source?: boolean
   icon: 'folder' | 'code' | 'book' | 'tool'
   color: 'gold' | 'blue' | 'green' | 'purple'
   emblem: { monogram: string; color: string } | null
@@ -86,6 +94,7 @@ export interface ProjectBranches {
   ready: boolean
   current_branch: string | null
   branches: string[]
+  github_origin?: string
 }
 
 export function getProjectBranches(id: string, signal: AbortSignal) {
@@ -158,6 +167,13 @@ export type ProjectUpdate = Partial<
     | 'default_routing_mode'
     | 'default_frontier_agent'
     | 'default_work_type'
+    | 'github_repository'
+    | 'github_project_node'
+    | 'github_base_branch'
+    | 'github_workflow'
+    | 'github_branch_pattern'
+    | 'github_refresh_issues'
+    | 'github_default_source'
     | 'icon'
     | 'color'
   >

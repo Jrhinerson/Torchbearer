@@ -40,6 +40,16 @@ class Project(models.Model):
     default_work_type = models.ForeignKey(
         "workflows.WorkType", null=True, blank=True, on_delete=models.SET_NULL
     )
+    github_repository = models.CharField(max_length=140, blank=True)
+    github_repository_id = models.PositiveBigIntegerField(null=True, blank=True)
+    github_project_node = models.CharField(max_length=255, blank=True)
+    github_base_branch = models.CharField(max_length=250, blank=True)
+    github_workflow = models.ForeignKey(
+        "workflows.WorkflowDefinition", null=True, blank=True, on_delete=models.SET_NULL
+    )
+    github_branch_pattern = models.CharField(max_length=180, blank=True)
+    github_refresh_issues = models.BooleanField(default=True)
+    github_default_source = models.BooleanField(default=True)
     icon = models.CharField(
         max_length=12,
         choices=[(item, item) for item in PROJECT_ICONS],
@@ -56,6 +66,16 @@ class Project(models.Model):
     class Meta:
         ordering = ["name", "id"]
         constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(github_repository="", github_repository_id__isnull=True)
+                    | (
+                        ~models.Q(github_repository="")
+                        & models.Q(github_repository_id__isnull=False, github_repository_id__gt=0)
+                    )
+                ),
+                name="verified_project_github_repository",
+            ),
             models.CheckConstraint(
                 condition=(
                     models.Q(default_routing_mode__isnull=True)

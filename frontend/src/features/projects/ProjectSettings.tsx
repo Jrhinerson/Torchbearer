@@ -19,6 +19,7 @@ import ProjectIcon from './ProjectIcon'
 import { projectUrl } from './projectUrl'
 import { useProjects } from './projectState'
 import { useProjectReadiness } from './useProjectReadiness'
+import GitHubProjectSettings from './GitHubProjectSettings'
 
 function Defaults({ project }: { project: Project }) {
   const { upsert, refresh } = useProjects()
@@ -325,7 +326,10 @@ export default function ProjectSettings({ projectId }: { projectId: string }) {
         />
         <ManageProjects projectId={project.id} />
         {isActiveProject(project) && (
-          <Defaults key={project.id} project={project} />
+          <>
+            <Defaults key={`defaults-${project.id}`} project={project} />
+            <GitHubProjectSettings key={`github-${project.id}`} project={project} />
+          </>
         )}
       </div>
     </section>
