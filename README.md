@@ -32,21 +32,6 @@ For a release, bump `desktop/package.json` and refresh its lockfile, then manual
 
 Download and extract the `Torchbearer-release-assets` workflow artifact. Attach all its files to a GitHub release tagged `v` followed by the desktop package version. Publish it as a stable release once both Mac architectures and Windows have passed an upgrade from the preceding signed build. The workflow only prepares assets. The public update feed uses `latest.yml` for Windows and a combined `latest-mac.yml` with both architecture-specific ZIPs for macOS.
 
-## Try an interactive demo
-
-After setup, build the UI and launch the demo from the repository root on Windows.
-
-```powershell
-npm.cmd run build --prefix frontend
-.venv\Scripts\python.exe scripts\demo.py
-```
-
-On macOS or Linux use `npm` and `.venv/bin/python`. Open [the demo](http://127.0.0.1:5178/) or select another port with `--port`. Each launch creates a fresh temporary database and four sample Git repositories. Stop the server with Ctrl+C.
-
-Use Ctrl+K to find **Fix duplicate webhook deliveries**, review Changes and Checks, or open Browser and press Go to annotate a sample invoice page. Create a task in Ledger to try planning and approvals. GitHub issues and agent replies are simulated. The initial running and queued examples stay in place until cancelled. Adding external projects is disabled.
-
-To test all eight views against a fresh demo, run `node frontend/tests/interactive-demo.mjs 5178` in another terminal. This creates tasks and changes the sample data.
-
 ## Start locally
 
 Prerequisites: Python 3.14, Node.js 24 or newer, and npm. Local verification used Node.js 26. On macOS/Linux, use `python3.14` in place of `python` if necessary.

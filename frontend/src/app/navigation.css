@@ -161,9 +161,6 @@
   }
 }
 @media (max-width: 950px) {
-  .app-shell .app-header .header-status .badge {
-    display: none;
-  }
   .app-header .jump kbd {
     display: none;
   }
