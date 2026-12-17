@@ -10,12 +10,12 @@ The first implementation is described in [the foundation plan](docs/plans/001-ap
 
 Torchbearer packages as a Windows x64 installer and as separate Apple Silicon and Intel macOS disk images. Launch Torchbearer from the Start menu or Applications. The app starts its own Django service and both workers. The installer includes Python, the compiled UI, and the Chromium used by the task Browser. Install Git, GitHub CLI, and any agent CLI you plan to use separately and authenticate them as usual.
 
-The **Desktop packages** GitHub Actions workflow builds installers for all three targets. It produces test builds with ad-hoc signing on macOS and an unsigned Windows installer. For public distribution, configure Windows code signing. On macOS, supply a Developer ID Application identity via `--config.mac.identity` and configure notarization credentials for electron-builder.
+The **Desktop packages** GitHub Actions workflow builds installers for all three targets. Pull requests produce an unsigned Windows installer and ad-hoc signed macOS disk images. Manual builds also generate the macOS ZIP files used by the updater. For public distribution, configure Windows code signing. On macOS, supply a Developer ID Application identity via `--config.mac.identity` and configure notarization credentials for electron-builder.
 
 To build on the target platform, install Python 3.14 and Node.js 24 or newer, then run:
 
 ```text
-python scripts/setup.py
+npm ci --prefix frontend
 npm ci --prefix desktop
 python scripts/build_desktop.py
 ```

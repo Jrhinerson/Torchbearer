@@ -20,6 +20,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   package:
     name: Build and test ${{ matrix.target }}
@@ -48,6 +52,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
       - uses: actions/setup-node@v7
         with:
           node-version: "26"
@@ -55,13 +61,15 @@ jobs:
           cache-dependency-path: |
             desktop/package-lock.json
             frontend/package-lock.json
-      - run: python scripts/setup.py
-        env:
-          TORCHBEARER_DATA_DIR: ${{ runner.temp }}/torchbearer-setup
+      - run: npm ci --prefix frontend
       - run: npm ci --prefix desktop
       - run: npm test --prefix desktop
-      - if: inputs.signed != true
+      - name: Build unsigned packages
+        if: inputs.signed != true && (github.event_name != 'pull_request' || runner.os != 'macOS')
         run: python scripts/build_desktop.py
+      - name: Build macOS pull request installer
+        if: github.event_name == 'pull_request' && runner.os == 'macOS'
+        run: python scripts/build_desktop.py --mac dmg
       - name: Build signed Windows packages
         if: inputs.signed == true && runner.os == 'Windows'
         shell: bash
@@ -110,7 +118,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "26"
-      - run: npm ci --prefix desktop
+      - run: npm ci --prefix desktop --ignore-scripts
       - uses: actions/download-artifact@v8
         with:
           pattern: Torchbearer-*
