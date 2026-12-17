@@ -249,6 +249,17 @@ class Decision(models.Model):
         ordering = ["id"]
 
 
+class PullRequestDraft(models.Model):
+    task = models.OneToOneField(Task, on_delete=models.CASCADE, related_name="pull_request_draft")
+    approval = models.ForeignKey(Decision, on_delete=models.CASCADE)
+    revision = models.PositiveIntegerField(default=0)
+    commit_message = models.CharField(max_length=200)
+    title = models.CharField(max_length=200)
+    body = models.TextField(max_length=16000, blank=True)
+    base = models.CharField(max_length=250, blank=True)
+    close_issue = models.BooleanField(default=False)
+
+
 class WorkerStatus(models.Model):
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     worker_id = models.UUIDField()

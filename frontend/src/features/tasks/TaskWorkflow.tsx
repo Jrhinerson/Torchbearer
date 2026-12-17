@@ -3,6 +3,7 @@ import { useWorkspaceLayout } from './useWorkspaceLayout'
 import ProjectIcon from '../projects/ProjectIcon'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { TaskGitHubSection } from './GitHubUpdates'
+import GitHubDraft from './GitHubDraft'
 import type { CSSProperties } from 'react'
 import { ApiError, ApiTimeoutError } from '../../lib/api'
 import { navigateTo } from '../../lib/navigation'
@@ -522,6 +523,7 @@ export function TaskWorkspacePage({
           else setReload((value) => value + 1)
         }}
       />
+      <GitHubDraft key={task.id} task={task} readOnly={history.read_only} />
     </>
   )
   return (

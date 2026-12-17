@@ -174,6 +174,52 @@
   border-block-start: 1px solid var(--color-border);
 }
 
+.task-dialog.github-draft-dialog {
+  width: min(58rem, calc(100vw - 2rem));
+}
+
+.github-draft-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-block: var(--space-4);
+  align-items: start;
+}
+
+.github-draft-grid textarea {
+  min-block-size: 12rem;
+}
+
+.github-draft-preview {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.github-draft-files {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+}
+
+@media (max-width: 680px) {
+  .github-draft-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .task-dialog.github-draft-dialog {
+    inset: 0;
+    margin: 0;
+    inline-size: 100%;
+    max-inline-size: 100%;
+    block-size: 100%;
+    max-block-size: 100%;
+    border-radius: 0;
+  }
+}
+
 @media (max-width: 680px) {
   .task-dialog.github-import {
     inset: 0;
