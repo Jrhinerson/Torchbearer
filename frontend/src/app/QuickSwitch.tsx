@@ -8,6 +8,7 @@ import { getOperations } from '../features/tasks/api'
 import type {
   OperationsOverview,
   OperationsSummary,
+  TaskCard,
 } from '../features/tasks/api'
 import { navigateTo } from '../lib/navigation'
 import { getThemePreferences, setThemePreferences } from './theme'
@@ -15,10 +16,12 @@ import { getThemePreferences, setThemePreferences } from './theme'
 export default function QuickSwitch({
   summary,
   project,
+  recentTasks,
   onCreate,
 }: {
   summary: OperationsSummary | null
   project: string
+  recentTasks: TaskCard[]
   onCreate: () => void
 }) {
   const { projects } = useProjects()
@@ -32,6 +35,8 @@ export default function QuickSwitch({
     board: OperationsOverview
   }>()
   const [searchError, setSearchError] = useState('')
+  const [reviewError, setReviewError] = useState('')
+  const reviewRequest = useRef<AbortController | null>(null)
   const search = query.trim()
   useEffect(() => {
     if (!open) return
@@ -88,25 +93,37 @@ export default function QuickSwitch({
     window.addEventListener('keydown', handle)
     return () => window.removeEventListener('keydown', handle)
   }, [])
-  const results = matches?.query === search ? matches.board.tasks : []
-  const count = waitingCount(
-    summary?.counts.needs_you ?? 0,
-    search ? [] : results,
+  const results = matches?.query === search ? matches.board.tasks : recentTasks
+  const scopedTasks = results.filter(
+    (task) => !project || (task.project?.id ?? 'none') === project,
   )
-  const reviewScope = project === 'settings' ? '' : project
-  const [reviewError, setReviewError] = useState('')
+  const count = waitingCount(
+    (project && project !== 'none'
+      ? summary?.project_activity?.[project]?.needs_you
+      : project === 'none'
+        ? scopedTasks.filter((task) => task.operations?.group === 'needs_you')
+            .length
+        : summary?.counts.needs_you) ?? 0,
+    search ? [] : scopedTasks,
+  )
   async function review() {
+    reviewRequest.current?.abort()
+    const controller = new AbortController()
+    reviewRequest.current = controller
+    setReviewError('')
     try {
       const queue = await loadWaitingTasks(
-        AbortSignal.timeout(10000),
-        reviewScope,
+        AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+        project,
       )
+      if (controller.signal.aborted) return
       if (queue[0]) {
         dialog.current?.close()
-        navigateTo(workspaceUrl(queue[0].id, reviewScope, null, true))
+        navigateTo(workspaceUrl(queue[0].id, project, null, true))
       } else setReviewError('There are no waiting tasks in this project.')
     } catch {
-      setReviewError('Could not load waiting tasks.')
+      if (!controller.signal.aborted)
+        setReviewError('Could not load waiting tasks.')
     }
   }
   const entries = open
@@ -117,8 +134,7 @@ export default function QuickSwitch({
                 title: 'Review ' + count + ' waiting',
                 detail: 'Start with the first waiting task',
                 group: 'Quick actions',
-                run: () => void review(),
-                keepOpen: true,
+                review: true,
               },
             ]
           : []),
@@ -206,8 +222,11 @@ export default function QuickSwitch({
   function choose(i: number) {
     const choice = entries[i]
     if (!choice) return
-    if (!('keepOpen' in choice)) dialog.current?.close()
-    choice.run()
+    if ('review' in choice) void review()
+    else {
+      dialog.current?.close()
+      choice.run()
+    }
   }
   return (
     <>
@@ -236,7 +255,10 @@ export default function QuickSwitch({
         ref={dialog}
         className="surface surface-overlay switcher"
         aria-label="Quick navigation"
-        onClose={() => setOpen(false)}
+        onClose={() => {
+          reviewRequest.current?.abort()
+          setOpen(false)
+        }}
       >
         <input
           ref={input}

@@ -23,7 +23,9 @@ import {
 import './navigation.css'
 import { OperationsSummaryContext } from '../features/tasks/operationsSummary'
 import {
+  getOperations,
   getOperationsSummary,
+  reconcileOperations,
   watchOperations,
   type OperationsSummary,
   type OperationsOverview,
@@ -92,30 +94,7 @@ function AppShell() {
   const [notice, setNotice] = useState<{ id: string; text: string } | null>(
     null,
   )
-  const previousTasks = useRef<TaskCard[]>([])
-  useEffect(() => {
-    if (!board) return
-    const previous = previousTasks.current
-    previousTasks.current = board.tasks
-    if (board.read_only) return
-    const active = new Set(
-      previous
-        .filter((task) => task.operations?.group === 'active')
-        .map((task) => task.id),
-    )
-    const update = board.tasks.find(
-      (task) => active.has(task.id) && task.operations?.group === 'needs_you',
-    )
-    if (update) {
-      const reason =
-        update.operations?.request_id || update.latest_run?.state === 'blocked'
-          ? 'Needs an answer'
-          : update.latest_run?.state === 'succeeded'
-            ? 'Ready for review'
-            : 'Needs attention'
-      setNotice({ id: update.id, text: `${reason} · ${update.title}` })
-    }
-  }, [board])
+  const [monitored, setMonitored] = useState<OperationsOverview | null>(null)
   useEffect(() => {
     if (!notice) return
     const timer = window.setTimeout(() => setNotice(null), 8000)
@@ -136,6 +115,31 @@ function AppShell() {
   const inWorkspace = Boolean(workspaceId)
   const inOperations = Page === Board || inWorkspace
   const summary = (Page === Board && !project ? board : overview) ?? board
+  const observed = Page === Board && !project ? board : monitored
+  const previousTasks = useRef<TaskCard[]>([])
+  useEffect(() => {
+    if (!observed) return
+    const previous = previousTasks.current
+    previousTasks.current = observed.tasks
+    if (observed.read_only) return
+    const active = new Set(
+      previous
+        .filter((task) => task.operations?.group === 'active')
+        .map((task) => task.id),
+    )
+    const update = observed.tasks.find(
+      (task) => active.has(task.id) && task.operations?.group === 'needs_you',
+    )
+    if (update) {
+      const reason =
+        update.operations?.request_id || update.latest_run?.state === 'blocked'
+          ? 'Needs an answer'
+          : update.latest_run?.state === 'succeeded'
+            ? 'Ready for review'
+            : 'Needs attention'
+      setNotice({ id: update.id, text: `${reason} · ${update.title}` })
+    }
+  }, [observed])
   const waiting = waitingCount(
     summary?.counts.needs_you ?? 0,
     board?.tasks ?? [],
@@ -186,6 +190,7 @@ function AppShell() {
     let stream: EventSource | undefined
     let refreshing = false
     let pending = false
+    let monitoredBoard: OperationsOverview | undefined
     function onChange() {
       if (controller.signal.aborted) return
       if (refreshing) pending = true
@@ -206,6 +211,28 @@ function AppShell() {
             updated.change_cursor !== undefined
           )
             stream = watchOperations(updated.change_cursor, onChange)
+        }
+        // Other pages only need enough cards to recognize active work asking for attention.
+        if (
+          !updated.read_only &&
+          (updated.counts.active ||
+            monitoredBoard?.counts.active ||
+            previousTasks.current.some(
+              (task) => task.operations?.group === 'active',
+            ))
+        ) {
+          const response = await getOperations(
+            controller.signal,
+            '',
+            { backlog: 1, done: 1 },
+            undefined,
+            undefined,
+            monitoredBoard,
+          )
+          if (!controller.signal.aborted) {
+            monitoredBoard = reconcileOperations(monitoredBoard, response)
+            setMonitored(monitoredBoard)
+          }
         }
       } catch {
         // Keep the sidebar's last known activity during a temporary failure.
@@ -329,8 +356,9 @@ function AppShell() {
             </svg>
           </button>
           <QuickSwitch
-            project={project}
+            project={inOperations ? project : ''}
             summary={summary}
+            recentTasks={board?.tasks ?? []}
             onCreate={createTask}
           />
           <div className="header-status">

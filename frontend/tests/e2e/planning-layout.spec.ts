@@ -252,6 +252,7 @@ test('keeps settled attempts when a refresh only sends the latest reply', async 
     })
   })
   await page.goto(`/tasks/${task.id}/workspace/`)
+  await page.getByRole('tab', { name: 'Conversation', exact: true }).click()
   const thread = page.getByRole('list', { name: 'Planning conversation' })
   await expect(thread.getByText('Earlier reply', { exact: true })).toBeVisible()
   await expect(

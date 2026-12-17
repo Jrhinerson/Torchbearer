@@ -127,7 +127,12 @@ def filtered(queryset, params):
             raise ValidationError({"project": "Choose a valid project."}) from error
         queryset = queryset.filter(project_id=project)
     if query:
-        queryset = queryset.filter(Q(title__icontains=query) | Q(description__icontains=query))
+        match = Q(title__icontains=query) | Q(description__icontains=query)
+        match |= Q(project__name__icontains=query) | Q(github_repository__icontains=query)
+        number = query.removeprefix("#")
+        if number.isascii() and number.isdecimal() and len(number) <= 16:
+            match |= Q(github_issue_number=int(number))
+        queryset = queryset.filter(match)
     return queryset, {"project": project, "q": query}
 
 

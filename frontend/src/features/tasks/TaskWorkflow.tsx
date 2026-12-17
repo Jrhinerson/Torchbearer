@@ -128,7 +128,10 @@ export function TaskWorkspacePage({
   const [choice, setChoice] = useState<{ for: string; tab: string }>()
   const [changeRequest, setChangeRequest] = useState<string | null>(null)
   const [inspectedRun, setInspectedRun] = useState<Run>()
-  const [inspectError, setInspectError] = useState('')
+  const [attemptError, setAttemptError] = useState<{
+    runId: string
+    message: string
+  }>()
   const selectedAttempt = history?.runs.find(
     (attempt) => attempt.id === inspectedRunId,
   )
@@ -173,7 +176,6 @@ export function TaskWorkspacePage({
   useEffect(() => () => archiveRequest.current?.abort(), [taskId])
 
   useEffect(() => {
-    setInspectError('')
     if (!inspectedRunId || selectedAttempt) return
     const controller = new AbortController()
     void getHistoricalRun(taskId, inspectedRunId, controller.signal).then(
@@ -182,11 +184,13 @@ export function TaskWorkspacePage({
       },
       (cause) => {
         if (!controller.signal.aborted)
-          setInspectError(
-            cause instanceof Error
-              ? cause.message
-              : 'Could not load the attempt.',
-          )
+          setAttemptError({
+            runId: inspectedRunId,
+            message:
+              cause instanceof Error
+                ? cause.message
+                : 'Could not load the attempt.',
+          })
       },
     )
     return () => controller.abort()
@@ -1095,7 +1099,13 @@ export function TaskWorkspacePage({
                               : undefined))
                           : run
                       }
-                      inspectError={inspectError}
+                      inspectError={
+                        !selectedAttempt &&
+                        inspectedRun?.id !== inspectedRunId &&
+                        attemptError?.runId === inspectedRunId
+                          ? (attemptError?.message ?? '')
+                          : ''
+                      }
                       loadOlder={loadOlderRuns}
                       loadingOlder={archiveBusy}
                       olderError={archiveError}

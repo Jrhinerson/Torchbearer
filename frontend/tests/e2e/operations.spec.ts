@@ -668,7 +668,11 @@ for (const height of [850, 1100]) {
       name: task.title,
       exact: true,
     })
-    await expect(page).toHaveURL(workspaceUrl)
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === workspaceUrl && ['', '?review=1'].includes(url.search),
+    )
+    const firstWorkspaceUrl = page.url()
     await expect(operationsLink).toHaveAttribute('aria-current', 'location')
     await expect(toggleProjects).toHaveAttribute('aria-expanded', 'true')
     await expect(allProjects).toBeVisible()
@@ -718,7 +722,7 @@ for (const height of [850, 1100]) {
     await expect(workspace).toBeVisible()
     await page.reload()
     await expect(workspace).toBeVisible()
-    await expect(page).toHaveURL(workspaceUrl)
+    await expect(page).toHaveURL(firstWorkspaceUrl)
     await expect(toggleProjects).toHaveAttribute('aria-expanded', 'true')
     await expect(operationsLink).toHaveAttribute('aria-current', 'location')
     await expect(
@@ -740,8 +744,10 @@ for (const height of [850, 1100]) {
     await expect(
       page.getByRole('region', { name: 'Operations activity' }),
     ).toHaveCount(0)
+    const reviewUrl = `${workspaceUrl}?project=${project}&review=1`
+    await expect(trigger).toHaveAttribute('href', reviewUrl, { timeout: 20000 })
     await trigger.click()
-    await expect(page).toHaveURL(`${workspaceUrl}?project=${project}&review=1`)
+    await expect(page).toHaveURL(reviewUrl)
     await expect(workspace).toBeVisible()
     const flow = await page.request.get(`/api/v1/tasks/${task.id}/flow/`)
     const { latest_run_id: runId } = await flow.json()
