@@ -17,6 +17,11 @@ export interface GitHubCLIAccount {
   active: boolean
 }
 
+export type GitHubHealth = Record<
+  'repositories' | 'projects' | 'pull_requests' | 'checks' | 'git',
+  { status: 'available' | 'unavailable' | 'unknown'; detail: string }
+>
+
 export function getGitHubConnection(signal?: AbortSignal) {
   return requestJson<GitHubConnection>('connections/github/', {
     signal,
@@ -53,3 +58,5 @@ export const disconnectGitHub = () =>
   connectionRequest<GitHubConnection>('', { method: 'DELETE' })
 export const verifyGitHubConnection = (signal?: AbortSignal) =>
   connectionRequest<GitHubConnection>('verify/', { signal })
+export const getGitHubHealth = (signal?: AbortSignal) =>
+  connectionRequest<GitHubHealth>('health/', { signal })

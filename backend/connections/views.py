@@ -8,6 +8,7 @@ from rest_framework.views import APIView
 from . import github_projects, issues
 from .api import LOGIN_PATTERN
 from .connection import github
+from .health import connection_health
 from .repositories import repository_page
 
 
@@ -60,6 +61,13 @@ class GitHubVerifyView(GitHubView):
 
     def post(self, request):
         return Response(github.verify())
+
+
+class GitHubHealthView(GitHubView):
+    http_method_names = ["post", "options"]
+
+    def post(self, request):
+        return Response(github.repository_query(connection_health))
 
 
 class GitHubBrowseSerializer(serializers.Serializer):

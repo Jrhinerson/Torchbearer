@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../lib/api'
 import { navigateTo } from '../../lib/navigation'
-import { autoConnectGitHub, getGitHubConnection } from '../settings/api'
+import {
+  autoConnectGitHub,
+  getGitHubConnection,
+  verifyGitHubConnection,
+} from '../settings/api'
 import { useProjects } from '../projects/projectState'
 import { isActiveProject } from '../projects/api'
 import { createTask, listTasks, type Task, writeJson } from './api'
@@ -35,6 +39,11 @@ async function ensureGitHubConnection(signal: AbortSignal) {
   let connection = await getGitHubConnection(signal)
   if (connection.available && !connection.account) {
     connection = await autoConnectGitHub(signal)
+  } else if (
+    connection.available &&
+    connection.account?.reauthorization_required
+  ) {
+    connection = await verifyGitHubConnection(signal)
   }
   if (!connection.available) {
     throw new ApiError(connection.unavailable_reason, 503)
@@ -224,7 +233,7 @@ export default function GitHubIssuePicker({
   }, [])
 
   useEffect(() => {
-    if (mode !== 'repositories') return
+    if (mode !== 'repositories' && connectionReady) return
     const controller = new AbortController()
     async function load() {
       if (!connectionReady) {
@@ -361,13 +370,26 @@ export default function GitHubIssuePicker({
                       {error.message}
                     </p>
                     {error.status === 409 ? (
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        onClick={() => navigateTo('/settings')}
-                      >
-                        Open Settings
-                      </button>
+                      <div className="dialog-actions">
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          onClick={() => navigateTo('/settings?section=github')}
+                        >
+                          Open Settings
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-primary"
+                          onClick={() => {
+                            setConnectionReady(false)
+                            setError(null)
+                            setRetry((value) => value + 1)
+                          }}
+                        >
+                          Reconnect GitHub
+                        </button>
+                      </div>
                     ) : (
                       <button
                         type="button"
