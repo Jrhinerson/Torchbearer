@@ -15,7 +15,6 @@ on:
       - "frontend/**"
       - "scripts/build_desktop.py"
       - "scripts/common.py"
-      - "scripts/setup.py"
 
 permissions:
   contents: read
