@@ -35,7 +35,7 @@ def pending_requests():
 
 
 def task_queryset():
-    return Task.objects.select_related("project").prefetch_related(
+    return Task.objects.filter(archived_at__isnull=True).select_related("project").prefetch_related(
         Prefetch(
             "runs",
             queryset=AgentRun.objects.annotate(

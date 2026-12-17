@@ -89,6 +89,8 @@ def read_issue(client, token, repository, number):
     summary = issue_summary(repository, entry)
     if not summary or summary["number"] != number or not summary.get("id"):
         raise GitHubRequestError("Choose an accessible GitHub issue.")
+    if type(entry.get("comments")) is int and entry["comments"] > 0:
+        summary["comment_count"] = entry["comments"]
     return summary
 
 

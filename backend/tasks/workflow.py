@@ -223,8 +223,11 @@ def act(
     feedback="",
     queued_input=None,
     attachments=(),
+    github_context=None,
 ):
     task = task_at_revision(task_id, revision)
+    if task.archived_at:
+        raise Conflict("This task is archived.")
     project = task.project
     version = project_version(project)
     if task.completed_at and action != "retro":
@@ -367,6 +370,7 @@ def act(
                 input_context={
                     "workflow": workflow_snapshot(task),
                     "result_contract": workflow_snapshot(task).get("result_contract", 1),
+                    **({"github_update_reference": github_context} if github_context else {}),
                 },
                 agent=agent,
                 execution_settings=execution_settings,

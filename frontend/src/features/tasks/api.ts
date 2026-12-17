@@ -171,6 +171,12 @@ export interface WorkflowSnapshot {
 }
 
 export interface Task {
+  github_issue_snapshot?: GitHubIssueSnapshot
+  github_issue_current?: GitHubIssueSnapshot
+  github_issue_version?: string
+  github_issue_reviewed?: string
+  github_refreshed_at?: string | null
+  archived_at?: string | null
   chat_settings?: Partial<Record<Stage | SupportStage, ChatSettings>>
   id: string
   title: string
@@ -210,6 +216,14 @@ export interface Task {
     request_id?: string | null
     live_status?: string
   }
+}
+
+export interface GitHubIssueSnapshot {
+  id?: string
+  title?: string
+  body?: string
+  state?: 'open' | 'closed'
+  comments?: { id: string; author: string; body: string }[]
 }
 
 export interface OperationsOverview {

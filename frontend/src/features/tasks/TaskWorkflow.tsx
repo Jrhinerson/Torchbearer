@@ -2,6 +2,7 @@ import './workspaceLayout.css'
 import { useWorkspaceLayout } from './useWorkspaceLayout'
 import ProjectIcon from '../projects/ProjectIcon'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { TaskGitHubSection } from './GitHubUpdates'
 import type { CSSProperties } from 'react'
 import { ApiError, ApiTimeoutError } from '../../lib/api'
 import { navigateTo } from '../../lib/navigation'
@@ -512,6 +513,15 @@ export function TaskWorkspacePage({
           </button>
         </>
       )}
+      <TaskGitHubSection
+        task={task}
+        readOnly={history.read_only}
+        onUpdated={(updated) => {
+          onTask(updated)
+          if (updated.archived_at) navigateTo(boardUrl)
+          else setReload((value) => value + 1)
+        }}
+      />
     </>
   )
   return (

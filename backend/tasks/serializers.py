@@ -144,6 +144,11 @@ class TaskSerializer(serializers.ModelSerializer):
             "github_repository",
             "github_issue_number",
             "github_issue_snapshot",
+            "github_issue_current",
+            "github_issue_version",
+            "github_issue_reviewed",
+            "github_refreshed_at",
+            "archived_at",
             "work_type",
             "workflow_snapshot",
             "chat_settings",
@@ -169,6 +174,11 @@ class TaskSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             "github_issue_snapshot",
+            "github_issue_current",
+            "github_issue_version",
+            "github_issue_reviewed",
+            "github_refreshed_at",
+            "archived_at",
             "chat_settings",
             "workflow_snapshot",
             "id",

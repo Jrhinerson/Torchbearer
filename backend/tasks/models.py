@@ -34,6 +34,11 @@ class Task(models.Model):
     github_issue_key = models.CharField(max_length=158, null=True, editable=False, unique=True)
     github_issue_id = models.PositiveBigIntegerField(null=True, editable=False, unique=True)
     github_issue_snapshot = models.JSONField(default=dict, blank=True)
+    github_issue_current = models.JSONField(default=dict, blank=True)
+    github_issue_version = models.CharField(max_length=64, blank=True)
+    github_issue_reviewed = models.CharField(max_length=64, blank=True)
+    github_refreshed_at = models.DateTimeField(null=True, blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
     work_type = models.ForeignKey(
         "workflows.WorkType", null=True, blank=True, on_delete=models.PROTECT
     )

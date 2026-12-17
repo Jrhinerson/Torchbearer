@@ -81,6 +81,99 @@
   background: var(--color-surface-overlay);
 }
 
+.github-menu-anchor {
+  position: relative;
+}
+
+.github-menu {
+  position: absolute;
+  z-index: 5;
+  inset-block-start: calc(100% + var(--space-2));
+  inset-inline-end: 0;
+  display: grid;
+  min-width: 14rem;
+  padding: var(--space-2);
+  box-shadow: var(--shadow-dialog);
+}
+
+.github-menu .button {
+  justify-content: start;
+  white-space: nowrap;
+}
+
+.github-card-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-2);
+  font-size: var(--text-meta);
+}
+
+.github-update-badge {
+  color: var(--color-warning);
+  font-size: var(--text-meta);
+}
+
+.task-github-section {
+  padding-block: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.task-github-section summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.task-github-section .github-review {
+  margin-block-start: var(--space-2);
+}
+
+.github-review {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.github-review fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.task-dialog.github-review-dialog {
+  width: min(49rem, calc(100vw - 2rem));
+}
+
+.github-issue-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-3);
+}
+
+.github-issue-comparison section,
+.github-comment {
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+
+.github-issue-comparison h4 {
+  margin-block: 0 var(--space-2);
+}
+
+.github-update-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
 @media (max-width: 680px) {
   .task-dialog.github-import {
     inset: 0;

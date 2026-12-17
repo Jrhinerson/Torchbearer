@@ -57,11 +57,13 @@ test('links the CLI account before the first import and reuses it when reopened'
   const picker = page.getByRole('dialog', { name: 'Pull from GitHub' })
   const repository = picker.getByRole('button', { name: 'octo/project' })
   await pull.click()
+  await page.getByRole('button', { name: 'Import issues', exact: true }).click()
   await expect(repository).toBeVisible()
   await picker
     .getByRole('button', { name: 'Close GitHub issue picker' })
     .click()
   await pull.click()
+  await page.getByRole('button', { name: 'Import issues', exact: true }).click()
   await expect(repository).toBeVisible()
   expect(linkRequests).toBe(1)
 })
@@ -100,6 +102,7 @@ test('imports a GitHub issue into an editable task and keeps its source link', a
   await page.goto('/')
   const pull = page.getByRole('button', { name: 'GitHub', exact: true })
   await pull.click()
+  await page.getByRole('button', { name: 'Import issues', exact: true }).click()
   const picker = page.getByRole('dialog', { name: 'Pull from GitHub' })
   await picker.getByRole('button', { name: 'octo/project' }).click()
   await expect(picker.getByText('No issues on this page.')).toBeVisible()
@@ -153,7 +156,9 @@ test('imports a GitHub issue into an editable task and keeps its source link', a
   await expect(pull).toBeFocused()
 
   const card = page.getByRole('article', { name: title })
-  await expect(card.locator('.tile-meta')).toContainText('#42')
+  await expect(
+    card.getByRole('link', { name: 'octo/project#42' }),
+  ).toHaveAttribute('href', 'https://github.com/octo/project/issues/42')
   await page.reload()
   await expect(
     page.getByRole('button', { name: 'New Task', exact: true }),
@@ -252,6 +257,7 @@ test('filters a GitHub Projects board across repositories and imports the correc
   await page.setViewportSize({ width: 390, height: 800 })
   await page.goto('/')
   await page.getByRole('button', { name: 'GitHub', exact: true }).click()
+  await page.getByRole('button', { name: 'Import issues', exact: true }).click()
   const picker = page.getByRole('dialog', { name: 'Pull from GitHub' })
   await picker.getByRole('button', { name: 'GitHub Projects' }).click()
   await expect(picker.getByLabel('Owner')).toHaveValue('octo')
@@ -319,6 +325,7 @@ test('keeps repository browsing usable if GitHub Projects needs more access', as
   })
   await page.goto('/')
   await page.getByRole('button', { name: 'GitHub', exact: true }).click()
+  await page.getByRole('button', { name: 'Import issues', exact: true }).click()
   const picker = page.getByRole('dialog', { name: 'Pull from GitHub' })
   await picker.getByRole('button', { name: 'GitHub Projects' }).click()
   await expect(picker.getByRole('alert')).toContainText('read:project')
@@ -369,6 +376,9 @@ test('adds selected issues once and marks duplicates when reopened', async ({
   await page.goto('/')
   const browse = async () => {
     await page.getByRole('button', { name: 'GitHub', exact: true }).click()
+    await page
+      .getByRole('button', { name: 'Import issues', exact: true })
+      .click()
     await page.getByRole('button', { name: 'octo/batch' }).click()
   }
   await browse()

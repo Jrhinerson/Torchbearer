@@ -207,7 +207,7 @@ class TaskListCreateView(generics.ListCreateAPIView):
 
     authentication_classes = []
     permission_classes = [AllowAny]
-    queryset = Task.objects.select_related("project")
+    queryset = Task.objects.filter(archived_at__isnull=True).select_related("project")
     serializer_class = TaskSerializer
 
 

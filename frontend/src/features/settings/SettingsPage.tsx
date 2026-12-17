@@ -384,6 +384,14 @@ export default function SettingsPage({
                       )
                     })}
                   </dl>
+                  {connection?.last_successful_refresh && (
+                    <small>
+                      Last successful refresh ·{' '}
+                      {new Date(
+                        connection.last_successful_refresh,
+                      ).toLocaleString()}
+                    </small>
+                  )}
                 </article>
               )}
             </section>

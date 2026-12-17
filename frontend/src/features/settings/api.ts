@@ -1,6 +1,7 @@
 import { requestJson } from '../../lib/api'
 
 export interface GitHubConnection {
+  last_successful_refresh?: string | null
   available: boolean
   unavailable_reason: string
   account: {
