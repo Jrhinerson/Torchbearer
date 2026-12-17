@@ -147,13 +147,20 @@ export default function GitHubIssuePicker({
   const [search, setSearch] = useState('')
   const [label, setLabel] = useState('')
   const [assigned, setAssigned] = useState(false)
+  const [recent, setRecent] = useState<string[]>([])
+  const [preferredState, setPreferredState] = useState<'open' | 'closed'>(
+    'open',
+  )
   const [existing, setExisting] = useState<Map<string, Task>>()
   const [reviewing, setReviewing] = useState(false)
   const [savedTask, setSavedTask] = useState<Task>()
   const [workTypes, setWorkTypes] = useState<WorkType[]>([])
   const [workflows, setWorkflows] = useState<WorkflowDefinition[]>([])
   const [overrides, setOverrides] = useState<
-    Record<string, { project?: string; workType?: string }>
+    Record<
+      string,
+      { project?: string; workType?: string; workflow?: string; base?: string }
+    >
   >({})
   const [mobilePreview, setMobilePreview] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -162,10 +169,14 @@ export default function GitHubIssuePicker({
     issue.repository.toLowerCase() + '#' + issue.number
   const recoveredAccount = useRef<number | null>(null)
   const draftKey = account && `torchbearer.github-import.${account.id}`
+  const preferencesKey = account && `torchbearer.github-sources.${account.id}`
   const selectedProject = (issue: GitHubIssue) => {
     const explicitlySelected = overrides[keyOf(issue)]?.project
+    if (explicitlySelected === 'automatic') return undefined
     if (explicitlySelected !== undefined) return explicitlySelected
-    if (target) return target
+    return target || undefined
+  }
+  const inferProject = (issue: GitHubIssue) => {
     const matches = projects.filter(
       (project) =>
         isActiveProject(project) &&
@@ -174,6 +185,18 @@ export default function GitHubIssuePicker({
     )
     return matches.length === 1 ? matches[0].id : undefined
   }
+
+  useEffect(() => {
+    if (!preferencesKey || !connectionReady) return
+    try {
+      localStorage.setItem(
+        preferencesKey,
+        JSON.stringify({ recent, label, assigned, preferredState }),
+      )
+    } catch {
+      // Browsing stays available when persistent preferences are disabled.
+    }
+  }, [preferencesKey, connectionReady, recent, label, assigned, preferredState])
 
   useEffect(() => {
     if (!draftKey || !connectionReady) return
@@ -227,7 +250,7 @@ export default function GitHubIssuePicker({
 
   useEffect(() => {
     const controller = new AbortController()
-    listTasks(controller.signal)
+    listTasks(controller.signal, { includeArchived: true })
       .then((tasks) => {
         if (!controller.signal.aborted)
           setExisting(
@@ -269,6 +292,8 @@ export default function GitHubIssuePicker({
           account_id: account.id,
           project_id: project === undefined ? undefined : project || null,
           work_type: overrides[key]?.workType || undefined,
+          workflow: overrides[key]?.workflow || undefined,
+          base_branch: overrides[key]?.base?.trim() || undefined,
           start,
         })
         setExisting((previous) => new Map(previous).set(key, result.task))
@@ -299,7 +324,7 @@ export default function GitHubIssuePicker({
 
   async function findIssue(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!query.startsWith('https://')) {
+    if (!/^https:\/\//i.test(query.trim())) {
       setSearch(query.trim())
       if (step.kind === 'issues') {
         changePage(1)
@@ -362,7 +387,11 @@ export default function GitHubIssuePicker({
           }}
         >
           <GitHubIssueRow issue={issue} />
-          {duplicate && <small className="badge">Already on board</small>}
+          {duplicate && (
+            <small className="badge">
+              {duplicate.archived_at ? 'Archived task' : 'Already on board'}
+            </small>
+          )}
         </button>
         {duplicate && (
           <button
@@ -389,8 +418,27 @@ export default function GitHubIssuePicker({
         const linked = await ensureGitHubConnection(controller.signal)
         if (controller.signal.aborted) return
         if (recoveredAccount.current !== linked.id) {
+          setPreview(undefined)
+          setMobilePreview(false)
+          setResult(null)
           recoveredAccount.current = linked.id
           try {
+            const preferences = localStorage.getItem(
+              `torchbearer.github-sources.${linked.id}`,
+            )
+            const saved = preferences ? JSON.parse(preferences) : null
+            setRecent(
+              Array.isArray(saved?.recent)
+                ? saved.recent
+                    .filter((item: unknown) => typeof item === 'string')
+                    .slice(0, 5)
+                : [],
+            )
+            setPreferredState(
+              saved?.preferredState === 'closed' ? 'closed' : 'open',
+            )
+            setLabel(typeof saved?.label === 'string' ? saved.label : '')
+            setAssigned(saved?.assigned === true)
             const raw = sessionStorage.getItem(
               `torchbearer.github-import.${linked.id}`,
             )
@@ -406,6 +454,10 @@ export default function GitHubIssuePicker({
           } catch {
             setSelected([])
             setOverrides({})
+            setRecent([])
+            setPreferredState('open')
+            setLabel('')
+            setAssigned(false)
           }
         }
         setAccount(linked)
@@ -439,13 +491,14 @@ export default function GitHubIssuePicker({
 
   function selectIssue(issue: GitHubIssue) {
     dialog.current?.close()
-    onSelect(issue, selectedProject(issue) ?? '')
+    onSelect(issue, selectedProject(issue) ?? inferProject(issue) ?? '')
   }
 
   function destination(issue: GitHubIssue) {
     const key = keyOf(issue)
     const projectId = selectedProject(issue)
-    const project = projects.find((item) => item.id === projectId)
+    const inferred = projectId === undefined ? inferProject(issue) : undefined
+    const project = projects.find((item) => item.id === (projectId ?? inferred))
     const choice = overrides[key]?.workType
     const workType = workTypes.find(
       (item) =>
@@ -453,8 +506,13 @@ export default function GitHubIssuePicker({
     )
     const workflow = workflows.find(
       (item) =>
-        item.key === (project?.github_workflow || workType?.assigned_workflow),
+        item.key ===
+        (overrides[key]?.workflow ||
+          project?.github_workflow ||
+          workType?.assigned_workflow),
     )
+    const base =
+      overrides[key]?.base || project?.github_base_branch || 'Checkout default'
     return (
       <div className="github-destination">
         <label className="field-label">
@@ -468,12 +526,16 @@ export default function GitHubIssuePicker({
                 ...previous,
                 [key]: {
                   ...previous[key],
-                  project: value === 'automatic' ? undefined : value,
+                  project: value,
                 },
               }))
             }}
           >
-            <option value="automatic">Match repository automatically</option>
+            <option value="automatic">
+              {inferred && project
+                ? `Match repository · ${project.name}`
+                : 'Match repository automatically'}
+            </option>
             <option value="">No project</option>
             {projects.filter(isActiveProject).map((item) => (
               <option value={item.id} key={item.id}>
@@ -504,9 +566,47 @@ export default function GitHubIssuePicker({
           </select>
         </label>
         <small>Workflow · {workflow?.name ?? 'Work type assignment'}</small>
-        <small>
-          Base branch · {project?.github_base_branch || 'Checkout default'}
-        </small>
+        <small>Base branch · {base}</small>
+        <details className="github-destination-overrides">
+          <summary>Override workflow or base branch</summary>
+          <label className="field-label">
+            Workflow override
+            <select
+              className="field"
+              value={overrides[key]?.workflow ?? ''}
+              onChange={(event) => {
+                const value = event.target.value
+                setOverrides((previous) => ({
+                  ...previous,
+                  [key]: { ...previous[key], workflow: value },
+                }))
+              }}
+            >
+              <option value="">Use project or work type default</option>
+              {workflows.map((item) => (
+                <option value={item.key} key={item.key}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field-label">
+            Base branch override
+            <input
+              className="field"
+              maxLength={250}
+              placeholder={project?.github_base_branch || 'Checkout default'}
+              value={overrides[key]?.base ?? ''}
+              onChange={(event) => {
+                const value = event.target.value
+                setOverrides((previous) => ({
+                  ...previous,
+                  [key]: { ...previous[key], base: value },
+                }))
+              }}
+            />
+          </label>
+        </details>
       </div>
     )
   }
@@ -530,6 +630,7 @@ export default function GitHubIssuePicker({
     <dialog
       ref={dialog}
       className="surface surface-overlay task-dialog github-import"
+      data-mobile-preview={mobilePreview && Boolean(preview) && !reviewing}
       aria-labelledby="github-picker-heading"
       onCancel={(event) => {
         event.preventDefault()
@@ -658,7 +759,7 @@ export default function GitHubIssuePicker({
                             changePage(1, { kind: 'repositories' })
                           }
                         >
-                          Back to repositories
+                          {step.repository} ⌄
                         </button>
                       )}
                       {step.kind === 'issues' && (
@@ -694,15 +795,14 @@ export default function GitHubIssuePicker({
                           <select
                             className="field"
                             value={step.state}
-                            onChange={(event) =>
-                              changePage(1, {
-                                ...step,
-                                state:
-                                  event.target.value === 'closed'
-                                    ? 'closed'
-                                    : 'open',
-                              })
-                            }
+                            onChange={(event) => {
+                              const state =
+                                event.target.value === 'closed'
+                                  ? 'closed'
+                                  : 'open'
+                              setPreferredState(state)
+                              changePage(1, { ...step, state })
+                            }}
                           >
                             <option value="open">Open</option>
                             <option value="closed">Closed</option>
@@ -759,9 +859,29 @@ export default function GitHubIssuePicker({
                       </>
                     )}
                     {result &&
-                      (result.items.length ? (
+                      (result.items.length ||
+                      (step.kind === 'repositories' && recent.length) ? (
                         <ul className="github-picker-list">
-                          {result.items.map((row) =>
+                          {(step.kind === 'repositories'
+                            ? [
+                                ...recent
+                                  .filter(
+                                    (name) =>
+                                      !result.items.some(
+                                        (row) =>
+                                          row.kind === 'repository' &&
+                                          row.repository.name.toLowerCase() ===
+                                            name.toLowerCase(),
+                                      ),
+                                  )
+                                  .map((name): Row => ({
+                                    kind: 'repository',
+                                    repository: { name },
+                                  })),
+                                ...result.items,
+                              ]
+                            : result.items
+                          ).map((row) =>
                             row.kind === 'issue' ? (
                               renderIssue(row.issue)
                             ) : (
@@ -769,13 +889,24 @@ export default function GitHubIssuePicker({
                                 <button
                                   className="button button-secondary"
                                   type="button"
-                                  onClick={() =>
+                                  onClick={() => {
+                                    const name = row.repository.name
+                                    setRecent((items) =>
+                                      [
+                                        name,
+                                        ...items.filter(
+                                          (item) =>
+                                            item.toLowerCase() !==
+                                            name.toLowerCase(),
+                                        ),
+                                      ].slice(0, 5),
+                                    )
                                     changePage(1, {
                                       kind: 'issues',
-                                      repository: row.repository.name,
-                                      state: 'open',
+                                      repository: name,
+                                      state: preferredState,
                                     })
-                                  }
+                                  }}
                                 >
                                   {row.repository.name}
                                 </button>

@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from common import ROOT
+from demo_github import REPOSITORIES, DemoGitHub, repo_name
 from dev import check_port, port_number
 
 DIST = ROOT / "frontend" / "dist"
@@ -54,16 +55,18 @@ class SamplePage(BaseHTTPRequestHandler):
         self.wfile.write(page)
 
 
-def routes(sample_port):
+def routes(sample_port, provider):
     from config.urls import urlpatterns as app_routes
+    from connections.issues import issue_summary, parse_issue_url
+    from connections.models import GitHubConnection
     from django.http import HttpResponse, JsonResponse
     from django.urls import include, path, re_path
     from django.views.static import serve
 
-    account = "demo-user"
     index = (
         (DIST / "index.html")
         .read_text(encoding="utf-8")
+        .replace('data-palette="neutral"', 'data-palette="ocean" data-dark-palette="ocean"', 1)
         .replace(
             "<html ",
             f'<html data-demo="interactive" data-demo-sample="http://127.0.0.1:{sample_port}/" ',
@@ -72,7 +75,11 @@ def routes(sample_port):
     )
 
     def github(request, endpoint=""):
-        nonlocal account
+        from connections.api import GitHubRequestError
+        from tasks.models import Task
+
+        connection = GitHubConnection.objects.first()
+        account = connection.login if connection else ""
         body = json.loads(request.body or b"{}")
         if endpoint == "scan/":
             return JsonResponse(
@@ -90,42 +97,89 @@ def routes(sample_port):
             return JsonResponse(
                 {"items": [{"id": "demo", "number": 1, "title": "Release roadmap"}], "next": None}
             )
-        if endpoint in ("browse/", "project-issues/"):
+        if endpoint == "health/":
+            return JsonResponse(
+                {
+                    key: {"status": "available", "detail": "Verified in the fictional demo."}
+                    for key in ("repositories", "projects", "pull_requests", "checks", "git")
+                }
+            )
+        if endpoint == "demo-expire/" and request.method == "POST":
+            provider.expired = True
+            return JsonResponse({"expired": True})
+        if endpoint in ("browse/", "project-issues/", "issue/"):
+            if provider.expired or not connection:
+                return JsonResponse(
+                    {"detail": "Reconnect the fictional GitHub account."}, status=409
+                )
             repository = body.get("repository") or "demo/torchbearer"
+            if endpoint == "issue/":
+                source = parse_issue_url(body.get("url", ""))
+                try:
+                    return (
+                        JsonResponse(issue_summary(source[0], provider.issue(*source)))
+                        if source
+                        else JsonResponse(
+                            {"detail": "Paste a fictional GitHub issue URL."}, status=400
+                        )
+                    )
+                except GitHubRequestError as error:
+                    return JsonResponse({"detail": str(error)}, status=400)
             if endpoint == "browse/" and not body.get("repository"):
                 items = [{"name": "demo/torchbearer"}, {"name": "demo/ledger"}]
             else:
+                chosen = str(body.get("query", "")).casefold()
+                issue_state = body.get("state", "open")
                 items = [
-                    {
-                        "number": n,
-                        "title": title,
-                        "body": description,
-                        "repository": repository,
-                        "assignees": [{"login": "maya", "name": "Maya Chen", "avatar_url": ""}]
-                        if n % 2
-                        else [],
-                    }
-                    for n, title, description in ISSUES
-                    if body.get("state") != "closed"
+                    issue_summary(source, item)
+                    for n in provider.issues
+                    if (
+                        source := "demo/ledger"
+                        if endpoint == "project-issues/" and not body.get("repository") and n == 143
+                        else repository
+                    )
+                    in REPOSITORIES
+                    and (item := provider.issue(source, n))["state"] == issue_state
+                    and chosen in item["title"].casefold()
+                    and (
+                        not body.get("label")
+                        or any(label["name"] == body["label"] for label in item["labels"])
+                    )
                 ]
             return JsonResponse({"items": items, "has_next": False, "next": None})
         if request.method == "DELETE":
+            GitHubConnection.objects.all().delete()
             account = ""
-        elif endpoint == "connect/":
-            account = body["login"]
+        elif endpoint in {"connect/", "auto-connect/", "verify/"}:
+            account = body.get("login") or account or "demo-user"
+            if account not in {"demo-user", "studio"}:
+                return JsonResponse({"detail": "Choose a fictional GitHub account."}, status=400)
+            provider.expired = False
+            connection, _ = GitHubConnection.objects.update_or_create(
+                pk=1,
+                defaults={
+                    "login": account,
+                    "cli_login": account,
+                    "account_id": 1 if account == "demo-user" else 2,
+                },
+            )
         return JsonResponse(
             {
                 "available": True,
                 "unavailable_reason": "",
                 "account": {
-                    "id": 1,
+                    "id": connection.account_id,
                     "login": account,
                     "name": "Demo account",
+                    "avatar_url": "",
                     "connected_at": "2026-12-01T00:00:00Z",
-                    "reauthorization_required": False,
+                    "reauthorization_required": provider.expired,
                 }
                 if account
                 else None,
+                "last_successful_refresh": Task.objects.order_by("-github_refreshed_at")
+                .values_list("github_refreshed_at", flat=True)
+                .first(),
             }
         )
 
@@ -168,22 +222,29 @@ def routes(sample_port):
     ]
 
 
-def prepare():
+def prepare(provider):
     from datetime import timedelta
 
     from django.test import override_settings
     from django.utils import timezone
+    from projects.models import Project
     from tasks.demo import seed_demo
     from tasks.git import git
-    from tasks.models import Repository, Task
+    from tasks.models import GitHubPullRequest, Repository, Task
     from tasks.workspaces import ensure_workspace, fingerprint
 
     with override_settings(DEMO_MODE=True):
         seed_demo(indexes=SAMPLES)
+    remotes = provider.data_dir / "github-remotes"
+    remotes.mkdir()
     for repo in Repository.objects.all():
+        name = repo_name(repo.name)
+        remote_id = REPOSITORIES[name]
         folder = Path(repo.path)
         folder.mkdir(parents=True)
         git(folder, "init", "-b", "main")
+        git(folder, "config", "user.name", "Demo")
+        git(folder, "config", "user.email", "demo@example.invalid")
         (folder / "README.md").write_text(f"# {repo.name}\n", encoding="utf-8")
         git(folder, "add", "README.md")
         git(
@@ -197,6 +258,19 @@ def prepare():
             "Initial sample",
         )
         git(folder, "branch", "release")
+        bare = remotes / f"{remote_id}.git"
+        bare.mkdir()
+        git(bare, "init", "--bare", "-b", "main")
+        git(folder, "push", str(bare), "main")
+        git(folder, "remote", "add", "origin", f"https://github.com/{name}.git")
+        git(folder, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        Project.objects.filter(path=repo.path).update(
+            github_repository=name,
+            github_repository_id=remote_id,
+            github_base_branch="main",
+            github_project_node="demo" if repo.name == "Torchbearer" else "",
+            github_branch_pattern="torchbearer/{issue}-{slug}",
+        )
     now = timezone.now()
     for i, task in enumerate(Task.objects.select_related("repository")):
         if i % 3 == 1:
@@ -213,10 +287,22 @@ def prepare():
             )
         if task.title == "Clarify large-export timeout policy":
             task.description = "Decide when a slow CSV export should continue in the background."
+            task.github_repository = "demo/harbor"
+            task.github_issue_number = 196
         if task.title == ISSUES[2][1]:
             task.github_repository = "demo/torchbearer"
             task.github_issue_number = 135
             task.description = ISSUES[2][2]
+        if task.github_issue_number:
+            task.github_issue_key = f"{task.github_repository}#{task.github_issue_number}"
+            task.github_issue_id = provider.issue(task.github_repository, task.github_issue_number)[
+                "id"
+            ]
+            task.github_issue_snapshot = {
+                "title": task.title,
+                "body": task.description,
+                "state": "open",
+            }
         task.workspace_path = ""
         task.save(
             update_fields=[
@@ -226,6 +312,9 @@ def prepare():
                 "description",
                 "github_repository",
                 "github_issue_number",
+                "github_issue_key",
+                "github_issue_id",
+                "github_issue_snapshot",
             ]
         )
         stamp = now - timedelta(minutes=2 + i)
@@ -352,6 +441,22 @@ def prepare():
                 for step in run.result["workflow_steps"]:
                     step["test_indexes"] = [0]
                 run.save(update_fields=["result"])
+        if task.title in {"Fix mobile dialog overflow", "Restore CSV date formatting"}:
+            merged = task.title == "Restore CSV date formatting"
+            name = repo_name(task.repository.name)
+            number = 141 if merged else 152
+            head = git(folder, "rev-parse", "HEAD")
+            provider.add_pull(name, number, task.branch, head, merged=merged)
+            GitHubPullRequest.objects.create(
+                task=task,
+                repository=name,
+                repository_id=REPOSITORIES[name],
+                number=number,
+                base="main",
+                head=task.branch,
+                head_sha=head,
+                state="open" if merged else "draft",
+            )
 
 
 def simulate(stop):
@@ -484,10 +589,18 @@ def main():
         from django.db import connections
 
         django.setup()
+        from connections.connection import github
+        from connections.models import GitHubConnection
+        from tasks import github_publication
+
+        provider = DemoGitHub(ISSUES, Path(directory).resolve())
+        github.repository_query = provider.repository_query
+        github_publication._push_url = provider.remote
         settings.ROOT_URLCONF = __name__
-        urlpatterns.extend(routes(sample.server_port))
+        urlpatterns.extend(routes(sample.server_port, provider))
         call_command("migrate", interactive=False, verbosity=0)
-        prepare()
+        GitHubConnection.objects.create(account_id=1, login="demo-user", cli_login="demo-user")
+        prepare(provider)
         stop = threading.Event()
         thread = threading.Thread(target=simulate, args=(stop,), daemon=True)
         threading.Thread(target=sample.serve_forever, daemon=True).start()

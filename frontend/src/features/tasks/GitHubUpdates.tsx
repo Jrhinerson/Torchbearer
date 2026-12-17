@@ -22,14 +22,30 @@ interface Updates {
   errors: string[]
 }
 
-function IssueLink({ task }: { task: Task }) {
+function IssueLink({
+  task,
+  compact = false,
+}: {
+  task: Task
+  compact?: boolean
+}) {
   return task.github_repository && task.github_issue_number ? (
     <a
       href={githubIssueUrl(task.github_repository, task.github_issue_number)}
       target="_blank"
       rel="noreferrer"
+      aria-label={
+        compact
+          ? `${task.github_repository}#${task.github_issue_number}`
+          : undefined
+      }
+      title={
+        compact
+          ? `${task.github_repository}#${task.github_issue_number}`
+          : undefined
+      }
     >
-      {task.github_repository}#{task.github_issue_number}
+      {!compact && task.github_repository}#{task.github_issue_number}
     </a>
   ) : null
 }
@@ -38,7 +54,7 @@ export function GitHubTaskLinks({ task }: { task: Task }) {
   if (!task.github_issue_number && !task.github_pull) return null
   return (
     <div className="github-card-links">
-      <IssueLink task={task} />
+      <IssueLink task={task} compact />
       {task.github_pull && <PullLink pull={task.github_pull} compact />}
       {(hasGitHubUpdate(task) || hasGitHubPullEvent(task)) && (
         <span className="github-update-badge">GitHub update</span>

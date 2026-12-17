@@ -3,6 +3,14 @@
   background: var(--color-surface-active);
 }
 
+.github-account-initials {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  font-weight: 600;
+}
+
 .github-health {
   margin-block-start: var(--space-4);
 }

@@ -7,7 +7,6 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
     dependencies = [
         ("projects", "0005_session_agents"),
-        ("workflows", "0022_seed_workflow_skills"),
     ]
 
     operations = [

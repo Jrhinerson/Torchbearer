@@ -270,6 +270,9 @@ export default function ProjectSettings({ projectId }: { projectId: string }) {
   const { projects, clones, loading, error, refresh } = useProjects()
   const project = projects.find((item) => item.id === projectId)
   const readiness = useProjectReadiness(project?.id)
+  const [section, setSection] = useState<'general' | 'defaults' | 'github'>(
+    'general',
+  )
   if (!project)
     return (
       <section className="connections-section" aria-label="Project settings">
@@ -324,12 +327,36 @@ export default function ProjectSettings({ projectId }: { projectId: string }) {
         <CloneStatus
           clone={clones.find((clone) => clone.project_id === project.id)}
         />
-        <ManageProjects projectId={project.id} />
         {isActiveProject(project) && (
-          <>
-            <Defaults key={`defaults-${project.id}`} project={project} />
-            <GitHubProjectSettings key={`github-${project.id}`} project={project} />
-          </>
+          <nav
+            className="project-row-actions"
+            aria-label="Project settings sections"
+          >
+            {(
+              [
+                ['general', 'General'],
+                ['defaults', 'Task defaults'],
+                ['github', 'GitHub'],
+              ] as const
+            ).map(([key, title]) => (
+              <button
+                type="button"
+                className={`button ${section === key ? 'button-secondary' : 'button-quiet'}`}
+                aria-pressed={section === key}
+                key={key}
+                onClick={() => setSection(key)}
+              >
+                {title}
+              </button>
+            ))}
+          </nav>
+        )}
+        {section === 'general' && <ManageProjects projectId={project.id} />}
+        {isActiveProject(project) && section !== 'github' && (
+          <Defaults key={project.id} project={project} />
+        )}
+        {isActiveProject(project) && section === 'github' && (
+          <GitHubProjectSettings key={project.id} project={project} />
         )}
       </div>
     </section>

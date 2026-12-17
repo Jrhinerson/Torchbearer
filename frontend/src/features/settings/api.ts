@@ -8,6 +8,7 @@ export interface GitHubConnection {
     id: number
     login: string
     name: string
+    avatar_url?: string
     connected_at: string
     reauthorization_required: boolean
   } | null

@@ -271,7 +271,15 @@ for (const theme of ['dark', 'light'] as const) {
       await seedBoard(page, [running, long])
       await expect(
         cardFor(page, long.title).locator('.tile-project'),
-      ).toHaveText(`${long.github_repository}#42`)
+      ).toHaveText(long.github_repository)
+      await expect(
+        cardFor(page, long.title).getByRole('link', {
+          name: `${long.github_repository}#42`,
+        }),
+      ).toHaveAttribute(
+        'href',
+        `https://github.com/${long.github_repository}/issues/42`,
+      )
       await page.evaluate((value) => {
         document.documentElement.dataset.theme = value
       }, theme)

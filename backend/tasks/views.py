@@ -207,10 +207,14 @@ class TaskListCreateView(generics.ListCreateAPIView):
 
     authentication_classes = []
     permission_classes = [AllowAny]
-    queryset = Task.objects.filter(archived_at__isnull=True).select_related(
-        "project", "github_pull"
-    )
+    queryset = Task.objects.select_related("project", "github_pull")
     serializer_class = TaskSerializer
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if self.request.query_params.get("include_archived") != "1":
+            queryset = queryset.filter(archived_at__isnull=True)
+        return queryset
 
 
 @method_decorator(csrf_protect, name="dispatch")

@@ -12,9 +12,11 @@ type Page = { items: Board[] | GitHubIssue[]; next: string | null }
 export default function GitHubProjectIssuePicker({
   renderIssue,
   initialProject,
+  onProjectSelect,
 }: {
   renderIssue: (issue: GitHubIssue) => ReactNode
   initialProject?: string
+  onProjectSelect?: (board: Board) => void
 }) {
   const [owners, setOwners] = useState<string[]>([])
   const [ownerInput, setOwnerInput] = useState('')
@@ -253,7 +255,11 @@ export default function GitHubProjectIssuePicker({
                     <button
                       type="button"
                       className="button button-secondary"
-                      onClick={() => openBoard(item)}
+                      onClick={() =>
+                        onProjectSelect
+                          ? onProjectSelect(item)
+                          : openBoard(item)
+                      }
                     >
                       {item.title}
                     </button>

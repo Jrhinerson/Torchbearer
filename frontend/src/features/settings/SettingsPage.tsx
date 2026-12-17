@@ -167,7 +167,7 @@ export default function SettingsPage({
         </nav>
       </div>
       <div className="settings-body">
-        {projectId && <ProjectSettings projectId={projectId} />}
+        {projectId && <ProjectSettings key={projectId} projectId={projectId} />}
         {overview && (
           <>
             <ThemeSettings />
@@ -254,13 +254,29 @@ export default function SettingsPage({
 
                 {account && (
                   <div className="connection-account">
-                    <img
-                      className="github-account-avatar"
-                      src={`https://avatars.githubusercontent.com/u/${account.id}?s=96`}
-                      width={44}
-                      height={44}
-                      alt=""
-                    />
+                    {account.avatar_url === '' ? (
+                      <span
+                        className="github-account-avatar github-account-initials"
+                        aria-hidden="true"
+                      >
+                        {(account.name || account.login)
+                          .split(/[\s-]+/)
+                          .slice(0, 2)
+                          .map((part) => part[0]?.toUpperCase())
+                          .join('')}
+                      </span>
+                    ) : (
+                      <img
+                        className="github-account-avatar"
+                        src={
+                          account.avatar_url ??
+                          `https://avatars.githubusercontent.com/u/${account.id}?s=96`
+                        }
+                        width={44}
+                        height={44}
+                        alt=""
+                      />
+                    )}
                     <div>
                       <a
                         href={`https://github.com/${account.login}`}

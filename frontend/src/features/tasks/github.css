@@ -1,5 +1,6 @@
 .task-dialog.github-import {
   width: min(69rem, calc(100vw - 2rem));
+  background: var(--color-surface);
 }
 
 .github-import .github-linked-account {
@@ -22,7 +23,7 @@
   display: grid;
   align-content: start;
   gap: var(--space-3);
-  background: var(--color-surface);
+  background: var(--color-canvas);
 }
 
 .github-import .planning-markdown {
@@ -43,6 +44,16 @@
 .github-batch {
   display: grid;
   gap: var(--space-2);
+}
+
+.github-destination-overrides summary {
+  color: var(--color-text-muted);
+  cursor: pointer;
+  font-size: var(--text-meta);
+}
+
+.github-destination-overrides .field-label {
+  margin-block-start: var(--space-2);
 }
 
 .github-preview-meta {
@@ -108,6 +119,19 @@
   gap: var(--space-2);
   padding: 0 var(--space-3) var(--space-2);
   font-size: var(--text-meta);
+}
+
+.github-card-links a,
+.github-preview-meta a,
+.github-update-row a {
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+.github-card-links a:hover,
+.github-preview-meta a:hover,
+.github-update-row a:hover {
+  text-decoration: underline;
 }
 
 .github-update-badge {
@@ -283,6 +307,11 @@
 
   .github-import .issue-split[data-show-preview='false'] > aside,
   .github-import .issue-split[data-show-preview='true'] > div {
+    display: none;
+  }
+
+  .github-import[data-mobile-preview='true']
+    :is(.github-search, .github-browse-modes) {
     display: none;
   }
 

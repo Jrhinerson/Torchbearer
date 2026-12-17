@@ -36,18 +36,12 @@ def connection_health(client, token, connection):
         )
     else:
         pulls = checks = {"status": "unknown", "detail": "No accessible repository to test."}
-    git_available = bool(which("git"))
     return {
         "repositories": {key: repos[key] for key in ("status", "detail")},
         "projects": {key: projects[key] for key in ("status", "detail")},
         "pull_requests": {key: pulls[key] for key in ("status", "detail")},
         "checks": {key: checks[key] for key in ("status", "detail")},
-        "git": {
-            "status": "available" if git_available else "unavailable",
-            "detail": "Git is installed. Repository credentials are checked separately."
-            if git_available
-            else "Install Git on the machine running Torchbearer.",
-        },
+        "git": _local_git(),
     }
 
 
@@ -58,3 +52,47 @@ def _check_runs(client, token, repository):
     client.repository_json(
         f"/repos/{repository}/commits/{quote(default, safe='')}/check-runs?per_page=1", token
     )
+
+
+def _local_git():
+    from projects.github import canonical_origin
+    from projects.models import Project
+    from tasks.git import git
+
+    if not which("git"):
+        return {
+            "status": "unavailable",
+            "detail": "Install Git on the machine running Torchbearer.",
+        }
+    project = (
+        Project.objects.active().filter(github_repository_id__isnull=False).order_by("name").first()
+    )
+    if not project:
+        return {
+            "status": "unknown",
+            "detail": "Git is installed. Map a project to test its remote.",
+        }
+    try:
+        origin = git(project.path, "remote", "get-url", "origin", timeout=3)
+        if canonical_origin(origin) != project.github_repository.casefold():
+            return {
+                "status": "unavailable",
+                "detail": f"{project.name} has a different Git origin.",
+            }
+        git(
+            project.path,
+            "-c",
+            "credential.interactive=false",
+            "ls-remote",
+            "--",
+            origin,
+            "HEAD",
+            timeout=8,
+            noninteractive=True,
+        )
+    except ValueError:
+        return {"status": "unavailable", "detail": f"Check the Git credentials for {project.name}."}
+    return {
+        "status": "available",
+        "detail": f"Git access verified for {project.github_repository}.",
+    }

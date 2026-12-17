@@ -323,8 +323,14 @@ export const getWorkspaceFingerprint = (id: string, signal: AbortSignal) =>
     cache: 'no-store',
   })
 
-export function listTasks(signal?: AbortSignal) {
-  return requestJson<Task[]>('tasks/', { signal })
+export function listTasks(
+  signal?: AbortSignal,
+  { includeArchived = false } = {},
+) {
+  return requestJson<Task[]>(
+    includeArchived ? 'tasks/?include_archived=1' : 'tasks/',
+    { signal },
+  )
 }
 
 export function getTask(id: string, signal?: AbortSignal) {

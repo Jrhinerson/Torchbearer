@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import GitHubProjectIssuePicker from '../tasks/GitHubProjectIssuePicker'
 import { listWorkflows, type WorkflowDefinition } from '../workflows/api'
 import {
   getProjectBranches,
@@ -32,6 +33,9 @@ export default function GitHubProjectSettings({
   const [branches, setBranches] = useState<ProjectBranches>()
   const [workflows, setWorkflows] = useState<WorkflowDefinition[]>([])
   const [browse, setBrowse] = useState(false)
+  const [browseProjects, setBrowseProjects] = useState(false)
+  const [boardTitle, setBoardTitle] = useState('')
+  const boardDialog = useRef<HTMLDialogElement>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -58,6 +62,10 @@ export default function GitHubProjectSettings({
       })
     return () => controller.abort()
   }, [project.id])
+
+  useEffect(() => {
+    if (browseProjects) boardDialog.current?.showModal()
+  }, [browseProjects])
 
   function update<K extends keyof typeof form>(
     key: K,
@@ -99,189 +107,239 @@ export default function GitHubProjectSettings({
   }
 
   return (
-    <form
-      className="project-add project-github-settings"
-      aria-label="Project GitHub settings"
-      onSubmit={(event) => {
-        event.preventDefault()
-        void save()
-      }}
-    >
-      <header className="project-panel-heading">
-        <h3>GitHub</h3>
-        {saved.github_repository && (
-          <a
-            href={`https://github.com/${saved.github_repository}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Open repository
-          </a>
-        )}
-      </header>
-      <div className="project-github-fields">
-        <label className="field-label">
-          Repository
-          <input
-            className="field"
-            placeholder="owner/repository"
-            value={form.github_repository}
-            onChange={(event) =>
-              update('github_repository', event.target.value)
-            }
-          />
-          {saved.github_repository &&
-            saved.github_repository === form.github_repository && (
-              <small>
-                Repository verified
-                {origin
-                  ? origin === saved.github_repository.toLowerCase()
-                    ? ' · Local origin matches'
-                    : ` · Local origin points to ${origin}`
-                  : ''}
-              </small>
-            )}
-        </label>
-        <label className="field-label">
-          Base branch
-          <select
-            className="field"
-            value={form.github_base_branch}
-            onChange={(event) =>
-              update('github_base_branch', event.target.value)
-            }
-          >
-            <option value="">Use checkout default</option>
-            {Array.from(
-              new Set([...(branches?.branches ?? []), form.github_base_branch]),
-            )
-              .filter(Boolean)
-              .map((branch) => (
-                <option key={branch} value={branch}>
-                  {branch}
+    <>
+      <form
+        className="project-add project-github-settings"
+        aria-label="Project GitHub settings"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void save()
+        }}
+      >
+        <header className="project-panel-heading">
+          <h3>GitHub</h3>
+          {saved.github_repository && (
+            <a
+              href={`https://github.com/${saved.github_repository}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open repository
+            </a>
+          )}
+        </header>
+        <div className="project-github-fields">
+          <label className="field-label">
+            Repository
+            <input
+              className="field"
+              placeholder="owner/repository"
+              value={form.github_repository}
+              onChange={(event) =>
+                update('github_repository', event.target.value)
+              }
+            />
+            {saved.github_repository &&
+              saved.github_repository === form.github_repository && (
+                <small>
+                  Repository verified
+                  {origin
+                    ? origin === saved.github_repository.toLowerCase()
+                      ? ' · Local origin matches'
+                      : ` · Local origin points to ${origin}`
+                    : ''}
+                </small>
+              )}
+          </label>
+          <label className="field-label">
+            Base branch
+            <select
+              className="field"
+              value={form.github_base_branch}
+              onChange={(event) =>
+                update('github_base_branch', event.target.value)
+              }
+            >
+              <option value="">Use checkout default</option>
+              {Array.from(
+                new Set([
+                  ...(branches?.branches ?? []),
+                  form.github_base_branch,
+                ]),
+              )
+                .filter(Boolean)
+                .map((branch) => (
+                  <option key={branch} value={branch}>
+                    {branch}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <div className="field-label">
+            <span>GitHub Project</span>
+            <div className="project-row-actions">
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => setBrowseProjects(true)}
+              >
+                {boardTitle && form.github_project_node
+                  ? boardTitle
+                  : form.github_project_node
+                    ? 'Change linked board'
+                    : 'Choose a board'}
+              </button>
+              {form.github_project_node && (
+                <button
+                  type="button"
+                  className="button button-link"
+                  onClick={() => {
+                    update('github_project_node', '')
+                    setBoardTitle('')
+                  }}
+                >
+                  Clear board
+                </button>
+              )}
+            </div>
+          </div>
+          <label className="field-label">
+            Default workflow
+            <select
+              className="field"
+              value={form.github_workflow ?? ''}
+              onChange={(event) =>
+                update('github_workflow', event.target.value || null)
+              }
+            >
+              <option value="">Use work type assignment</option>
+              {workflows.map((workflow) => (
+                <option key={workflow.key} value={workflow.key}>
+                  {workflow.name}
                 </option>
               ))}
-          </select>
-        </label>
-        <label className="field-label">
-          GitHub Project ID
-          <input
-            className="field"
-            value={form.github_project_node}
-            onChange={(event) =>
-              update('github_project_node', event.target.value)
-            }
-          />
-        </label>
-        <label className="field-label">
-          Default workflow
-          <select
-            className="field"
-            value={form.github_workflow ?? ''}
-            onChange={(event) =>
-              update('github_workflow', event.target.value || null)
-            }
-          >
-            <option value="">Use work type assignment</option>
-            {workflows.map((workflow) => (
-              <option key={workflow.key} value={workflow.key}>
-                {workflow.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field-label">
-          Issue updates
-          <select
-            className="field"
-            value={String(form.github_refresh_issues)}
-            onChange={(event) =>
-              update('github_refresh_issues', event.target.value === 'true')
-            }
-          >
-            <option value="true">Manual refresh</option>
-            <option value="false">Pause issue refresh</option>
-          </select>
-        </label>
-        <label className="field-label">
-          Branch name pattern
-          <input
-            className="field"
-            placeholder="feature/{issue}-{slug}"
-            value={form.github_branch_pattern}
-            onChange={(event) =>
-              update('github_branch_pattern', event.target.value)
-            }
-          />
-          {example && (
-            <small>
-              Example · <code>{example}</code>
-            </small>
-          )}
-        </label>
-      </div>
-      <div className="project-row-actions">
-        <button
-          className="button button-secondary"
-          type="button"
-          aria-expanded={browse}
-          onClick={() => setBrowse(!browse)}
-        >
-          Browse repositories
-        </button>
-        {origin && (
+            </select>
+          </label>
+          <label className="field-label">
+            Issue updates
+            <select
+              className="field"
+              value={String(form.github_refresh_issues)}
+              onChange={(event) =>
+                update('github_refresh_issues', event.target.value === 'true')
+              }
+            >
+              <option value="true">Manual refresh</option>
+              <option value="false">Pause issue refresh</option>
+            </select>
+          </label>
+          <label className="field-label">
+            Branch name pattern
+            <input
+              className="field"
+              placeholder="feature/{issue}-{slug}"
+              value={form.github_branch_pattern}
+              onChange={(event) =>
+                update('github_branch_pattern', event.target.value)
+              }
+            />
+            {example && (
+              <small>
+                Example · <code>{example}</code>
+              </small>
+            )}
+          </label>
+        </div>
+        <div className="project-row-actions">
           <button
-            className="button button-link"
+            className="button button-secondary"
             type="button"
-            onClick={() => update('github_repository', origin)}
+            aria-expanded={browse}
+            onClick={() => setBrowse(!browse)}
           >
-            Use local origin
+            Browse repositories
           </button>
+          {origin && (
+            <button
+              className="button button-link"
+              type="button"
+              onClick={() => update('github_repository', origin)}
+            >
+              Use local origin
+            </button>
+          )}
+        </div>
+        {browse && (
+          <GitHubRepositoryPicker
+            disabled={busy}
+            onSelect={(repository) => {
+              update('github_repository', repository.name)
+              setBrowse(false)
+            }}
+          />
         )}
-      </div>
-      {browse && (
-        <GitHubRepositoryPicker
-          disabled={busy}
-          onSelect={(repository) => {
-            update('github_repository', repository.name)
-            setBrowse(false)
-          }}
-        />
-      )}
-      <label className="project-github-checkbox">
-        <input
-          type="checkbox"
-          checked={form.github_default_source}
-          onChange={(event) =>
-            update('github_default_source', event.target.checked)
-          }
-        />
-        Use this repository when importing into {project.name}
-      </label>
-      {error && (
-        <p role="alert" className="feedback feedback-error">
-          {error}
-        </p>
-      )}
-      {message && <p role="status">{message}</p>}
-      {stale && (
-        <p role="alert">
-          Project settings changed. Reload the saved GitHub defaults.
-        </p>
-      )}
-      <div className="project-row-actions">
-        <button className="button button-primary" disabled={busy || stale}>
-          Save GitHub defaults
-        </button>
-        <button
-          className="button button-secondary"
-          type="button"
-          disabled={busy}
-          onClick={reset}
+        <label className="project-github-checkbox">
+          <input
+            type="checkbox"
+            checked={form.github_default_source}
+            onChange={(event) =>
+              update('github_default_source', event.target.checked)
+            }
+          />
+          Use this repository when importing into {project.name}
+        </label>
+        {error && (
+          <p role="alert" className="feedback feedback-error">
+            {error}
+          </p>
+        )}
+        {message && <p role="status">{message}</p>}
+        {stale && (
+          <p role="alert">
+            Project settings changed. Reload the saved GitHub defaults.
+          </p>
+        )}
+        <div className="project-row-actions">
+          <button className="button button-primary" disabled={busy || stale}>
+            Save GitHub defaults
+          </button>
+          <button
+            className="button button-secondary"
+            type="button"
+            disabled={busy}
+            onClick={reset}
+          >
+            {stale ? 'Reload saved defaults' : 'Discard'}
+          </button>
+        </div>
+      </form>
+      {browseProjects && (
+        <dialog
+          ref={boardDialog}
+          className="surface surface-overlay task-dialog"
+          aria-label="Choose a GitHub Project"
+          onClose={() => setBrowseProjects(false)}
         >
-          {stale ? 'Reload saved defaults' : 'Discard'}
-        </button>
-      </div>
-    </form>
+          <div className="dialog-heading">
+            <h2>Choose a GitHub Project</h2>
+            <button
+              className="button button-quiet"
+              aria-label="Close GitHub Project picker"
+              onClick={() => setBrowseProjects(false)}
+            >
+              ×
+            </button>
+          </div>
+          <GitHubProjectIssuePicker
+            renderIssue={() => null}
+            onProjectSelect={(board) => {
+              update('github_project_node', board.id)
+              setBoardTitle(board.title)
+              setBrowseProjects(false)
+            }}
+          />
+        </dialog>
+      )}
+    </>
   )
 }
