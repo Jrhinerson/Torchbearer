@@ -1,4 +1,11 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import {
   deleteTask,
   getOperations,
@@ -177,7 +184,7 @@ export default function Board({
   const [pendingTaskActions, setPendingTaskActions] = useState(
     new Set<string>(),
   )
-  const composerTrigger = useRef<HTMLElement | null>(null)
+  const composerTrigger = useRef<HTMLElement | null>(undefined)
   const openingTask = useRef<AbortController | null>(null)
   const [syncError, setSyncError] = useState('')
   const mutation = useRef(0)
@@ -435,15 +442,17 @@ export default function Board({
     openComposer(issue)
   }
 
-  function closeComposer() {
+  useLayoutEffect(() => {
+    if (composer || composerTrigger.current === undefined) return
     const trigger = composerTrigger.current
+    composerTrigger.current = undefined
+    if (document.activeElement !== document.body) return
+    if (trigger?.isConnected) trigger.focus()
+    if (document.activeElement === document.body) newTaskButton.current?.focus()
+  }, [composer])
+
+  function closeComposer() {
     setComposer(null)
-    requestAnimationFrame(() => {
-      if (document.activeElement !== document.body) return
-      if (trigger?.isConnected) trigger.focus()
-      if (document.activeElement === document.body)
-        newTaskButton.current?.focus()
-    })
   }
 
   function saveComposer(task: Task) {
