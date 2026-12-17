@@ -15,7 +15,7 @@ import { navigateTo } from '../../lib/navigation'
 import { useProjects } from '../projects/projectState'
 import { isActiveProject } from '../projects/api'
 import ProjectIcon from '../projects/ProjectIcon'
-import type { OperationsOverview } from '../tasks/api'
+import type { OperationsSummary } from '../tasks/api'
 import { AgentLogo } from '../tasks/TaskAgent'
 import ManageProjects from '../projects/ManageProjects'
 import ProjectSettings from '../projects/ProjectSettings'
@@ -37,7 +37,7 @@ export default function SettingsPage({
 }: {
   projectId?: string
   section: string
-  summary: OperationsOverview | null
+  summary: OperationsSummary | null
 }) {
   const { projects, clones } = useProjects()
   const active = projects.filter(isActiveProject)

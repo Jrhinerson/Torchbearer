@@ -7,7 +7,7 @@ from connections.api import GitHubRequestError
 from connections.connection import github
 from connections.issues import parse_issue_url, read_issue
 from django.db import transaction
-from django.db.models import F, Max, Q
+from django.db.models import Max, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
@@ -16,7 +16,7 @@ from rest_framework.response import Response
 from .github_checks import refresh_pull
 from .github_imports import _verified_issue
 from .models import GitHubPullRequest, PullRequestPublication, Task
-from .operations import filtered
+from .operations import filtered, with_github_updates
 from .serializers import TaskSerializer
 from .views import LocalView
 from .workflow import ACTIVE, Conflict, act
@@ -64,17 +64,6 @@ def _linked(params):
         .select_related("project", "github_pull"),
         params,
     )[0]
-
-
-def _updates(queryset):
-    return queryset.filter(
-        (~Q(github_issue_version="") & ~Q(github_issue_version=F("github_issue_reviewed")))
-        | (
-            Q(github_pull__isnull=False)
-            & ~Q(github_pull__version="")
-            & ~Q(github_pull__version=F("github_pull__reviewed"))
-        )
-    )
 
 
 def _refresh(queryset):
@@ -139,7 +128,7 @@ class GitHubUpdatesView(LocalView):
             issue=Max("github_refreshed_at"), pull=Max("github_pull__refreshed_at")
         )
         return {
-            "tasks": TaskSerializer(_updates(queryset), many=True).data,
+            "tasks": TaskSerializer(with_github_updates(queryset), many=True).data,
             "linked": queryset.count(),
             "refreshed_at": max((value for value in dates.values() if value), default=None),
             "errors": errors,

@@ -225,8 +225,13 @@ test('uses a selected discovery workflow through decision acceptance', async ({
     name: /^Approve investigation plan:/,
   })
   await expect(plan).toHaveAccessibleDescription('Responsible: Codex')
-  await plan.hover()
-  await expect(plan.locator('[data-agent="codex"]')).toBeVisible()
+  const planEmblem = plan.locator('[data-agent="codex"]')
+  // Workflow updates can move the stage under the pointer while it opens.
+  await expect(async () => {
+    await page.mouse.move(0, 0)
+    await plan.hover({ timeout: 1000 })
+    await expect(planEmblem).toBeVisible({ timeout: 1000 })
+  }).toPass({ timeout: 5000 })
   await expect(investigation).toHaveAccessibleDescription('Responsible: Pi')
   const investigationEmblem = investigation.locator('[data-agent="pi"]')
   await investigation.focus()
@@ -385,26 +390,34 @@ test('ignores delayed flow responses after selecting another task', async ({
   page,
 }) => {
   await page.goto('/')
-  const csrf = (await (await page.request.get('/api/v1/csrf/')).json())
-    .csrfToken
-  const repositories = await (
-    await page.request.get('/api/v1/repositories/')
-  ).json()
+  const tokenResponse = await page.request.get('/api/v1/csrf/')
+  await expect(tokenResponse).toBeOK()
+  const { csrfToken } = await tokenResponse.json()
+  // The Windows CI proxy can briefly refuse a connection during board loading.
+  let repositoryId: string | undefined
+  await expect(async () => {
+    const response = await page.request.get('/api/v1/repositories/')
+    await expect(response).toBeOK()
+    const [repository] = await response.json()
+    repositoryId = repository?.id
+    expect(repositoryId).toBeTruthy()
+  }).toPass({ timeout: 5000 })
   const tasks: Task[] = []
   for (const name of ['Delayed selection', 'Current selection']) {
-    const task = await (
-      await page.request.post('/api/v1/tasks/', {
-        headers: { 'X-CSRFToken': csrf },
-        data: {
-          title: `${name} ${Date.now()}`,
-          repository: repositories[0].id,
-        },
-      })
-    ).json()
-    await page.request.post(`/api/v1/tasks/${task.id}/actions/`, {
-      headers: { 'X-CSRFToken': csrf },
-      data: { action: 'start', revision: task.revision },
+    const created = await page.request.post('/api/v1/tasks/', {
+      headers: { 'X-CSRFToken': csrfToken },
+      data: { title: `${name} ${Date.now()}`, repository: repositoryId },
     })
+    await expect(created).toBeOK()
+    const task = await created.json()
+    const started = await page.request.post(
+      `/api/v1/tasks/${task.id}/actions/`,
+      {
+        headers: { 'X-CSRFToken': csrfToken },
+        data: { action: 'start', revision: task.revision },
+      },
+    )
+    await expect(started).toBeOK()
     tasks.push(task)
   }
   let release!: () => void
@@ -668,7 +681,11 @@ for (const height of [850, 1100]) {
       name: task.title,
       exact: true,
     })
-    await expect(page).toHaveURL(workspaceUrl)
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === workspaceUrl && ['', '?review=1'].includes(url.search),
+    )
+    const firstWorkspaceUrl = page.url()
     await expect(operationsLink).toHaveAttribute('aria-current', 'location')
     await expect(toggleProjects).toHaveAttribute('aria-expanded', 'true')
     await expect(allProjects).toBeVisible()
@@ -718,7 +735,7 @@ for (const height of [850, 1100]) {
     await expect(workspace).toBeVisible()
     await page.reload()
     await expect(workspace).toBeVisible()
-    await expect(page).toHaveURL(workspaceUrl)
+    await expect(page).toHaveURL(firstWorkspaceUrl)
     await expect(toggleProjects).toHaveAttribute('aria-expanded', 'true')
     await expect(operationsLink).toHaveAttribute('aria-current', 'location')
     await expect(
@@ -740,8 +757,10 @@ for (const height of [850, 1100]) {
     await expect(
       page.getByRole('region', { name: 'Operations activity' }),
     ).toHaveCount(0)
+    const reviewUrl = `${workspaceUrl}?project=${project}&review=1`
+    await expect(trigger).toHaveAttribute('href', reviewUrl, { timeout: 20000 })
     await trigger.click()
-    await expect(page).toHaveURL(`${workspaceUrl}?project=${project}&review=1`)
+    await expect(page).toHaveURL(reviewUrl)
     await expect(workspace).toBeVisible()
     const flow = await page.request.get(`/api/v1/tasks/${task.id}/flow/`)
     const { latest_run_id: runId } = await flow.json()

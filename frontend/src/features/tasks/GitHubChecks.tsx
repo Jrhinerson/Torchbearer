@@ -26,7 +26,7 @@ export function PullLink({
   pull,
   compact = false,
 }: {
-  pull: GitHubPull
+  pull: Pick<GitHubPull, 'repository' | 'number'>
   compact?: boolean
 }) {
   return (

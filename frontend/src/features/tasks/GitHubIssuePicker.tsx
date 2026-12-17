@@ -644,7 +644,7 @@ export default function GitHubIssuePicker({
         else onDismiss()
       }}
     >
-      <fieldset disabled={saving} className="demo-action-group">
+      <fieldset disabled={saving} className="github-import-fields">
         <div className="dialog-heading">
           <h2 id="github-picker-heading">
             {reviewing

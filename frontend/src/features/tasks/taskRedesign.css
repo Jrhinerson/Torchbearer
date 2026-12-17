@@ -864,9 +864,6 @@
     max-width: 100%;
     flex-wrap: wrap;
   }
-  .app-shell .app-header .brand .badge {
-    white-space: nowrap;
-  }
   .board-toolbar .board-mobile-tabs {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.4rem), 1fr));

@@ -10,7 +10,7 @@ from .models import AgentRun, ConversationEvent
 
 RETAINED_EVENTS = 160
 TEXT_LIMIT = 24000
-# Waitress uses four threads by default. Keep room for actions and snapshots.
+# Bound the conversation streams independently of board streams and normal actions.
 STREAM_SLOTS = threading.BoundedSemaphore(2)
 
 
@@ -24,21 +24,22 @@ def publish(run, kind, data=None):
         events.filter(id__lt=ids[0]).delete()
 
 
-@transaction.atomic
 def publish_text(run, text):
     # A final structured workflow report is rendered separately from live prose.
     text = text.strip()
     if not text or text.startswith(("{", "```json")):
         return
     text = text[:TEXT_LIMIT]
-    updated = AgentRun.objects.filter(pk=run.pk, state="running").exclude(live_text=text)
-    if updated.update(live_text=text):
-        publish(run, "reply", {"text": text})
+    with transaction.atomic():
+        updated = AgentRun.objects.filter(pk=run.pk, state="running").exclude(live_text=text)
+        if updated.update(live_text=text):
+            publish(run, "reply", {"text": text})
 
 
 @transaction.atomic
 def publish_activity(run, activity):
-    if AgentRun.objects.filter(pk=run.pk, state="running").update(activity=activity):
+    updated = AgentRun.objects.filter(pk=run.pk, state="running").exclude(activity=activity)
+    if updated.update(activity=activity):
         publish(run, "activity", {"activity": activity})
 
 

@@ -8,6 +8,7 @@ import {
   hasGitHubUpdate,
   writeJson,
   type Task,
+  type TaskCard,
 } from './api'
 import { MergedPullReview, PullLink } from './GitHubChecks'
 import { CopyButton } from './MessageActions'
@@ -26,7 +27,7 @@ function IssueLink({
   task,
   compact = false,
 }: {
-  task: Task
+  task: Pick<Task, 'github_repository' | 'github_issue_number'>
   compact?: boolean
 }) {
   return task.github_repository && task.github_issue_number ? (
@@ -50,7 +51,18 @@ function IssueLink({
   ) : null
 }
 
-export function GitHubTaskLinks({ task }: { task: Task }) {
+export function GitHubTaskLinks({
+  task,
+}: {
+  task: Pick<
+    TaskCard,
+    | 'github_repository'
+    | 'github_issue_number'
+    | 'github_issue_version'
+    | 'github_issue_reviewed'
+    | 'github_pull'
+  >
+}) {
   if (!task.github_issue_number && !task.github_pull) return null
   return (
     <div className="github-card-links">

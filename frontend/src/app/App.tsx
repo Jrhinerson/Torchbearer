@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import QuickSwitch from './QuickSwitch'
 import '../features/tasks/taskRedesign.css'
-import { waitingTasks } from '../features/tasks/waiting'
+import {
+  loadWaitingTasks,
+  waitingCount,
+  waitingTasks,
+} from '../features/tasks/waiting'
 import AppUpdates from './AppUpdates'
 import type { MouseEvent } from 'react'
 import { locationChanged, navigateTo } from '../lib/navigation'
@@ -10,10 +14,7 @@ import ProjectSidebar from '../features/projects/ProjectSidebar'
 import { projectUrl } from '../features/projects/projectUrl'
 import { TaskDraftProvider } from '../features/tasks/taskDraft'
 import Board from '../features/tasks/Board'
-import { TaskWorkspacePage } from '../features/tasks/TaskWorkflow'
 import { workspacePath, workspaceUrl } from '../features/tasks/workspaceUrl'
-import WorkflowsPage from '../features/workflows/WorkflowsPage'
-import SettingsPage from '../features/settings/SettingsPage'
 import {
   usePreferences,
   updatePreferences,
@@ -21,7 +22,23 @@ import {
 } from './preferences'
 import './navigation.css'
 import { OperationsSummaryContext } from '../features/tasks/operationsSummary'
-import { getOperations, type OperationsOverview } from '../features/tasks/api'
+import {
+  getOperations,
+  getOperationsSummary,
+  reconcileOperations,
+  watchOperations,
+  type OperationsSummary,
+  type OperationsOverview,
+  type TaskCard,
+} from '../features/tasks/api'
+
+const WorkflowsPage = lazy(() => import('../features/workflows/WorkflowsPage'))
+const SettingsPage = lazy(() => import('../features/settings/SettingsPage'))
+const TaskWorkspacePage = lazy(() =>
+  import('../features/tasks/TaskWorkflow').then((module) => ({
+    default: module.TaskWorkspacePage,
+  })),
+)
 
 const pages = [
   {
@@ -68,34 +85,16 @@ export default function App() {
 function AppShell() {
   const prefs = usePreferences()
   const [createRequested, requestCreate] = useState(false)
-  const [summary, setSummary] = useState<OperationsOverview | null>(null)
+  const [overview, setOverview] = useState<OperationsSummary | null>(null)
+  const [board, setBoard] = useState<OperationsOverview | null>(null)
+  const [review, setReview] = useState<{
+    project: string
+    tasks: TaskCard[]
+  } | null>(null)
   const [notice, setNotice] = useState<{ id: string; text: string } | null>(
     null,
   )
-  const previousTasks = useRef<OperationsOverview['tasks']>([])
-  useEffect(() => {
-    if (!summary) return
-    const previous = previousTasks.current
-    previousTasks.current = summary.tasks
-    if (summary.read_only) return
-    const active = new Set(
-      previous
-        .filter((task) => task.operations?.group === 'active')
-        .map((task) => task.id),
-    )
-    const update = summary.tasks.find(
-      (task) => active.has(task.id) && task.operations?.group === 'needs_you',
-    )
-    if (update) {
-      const reason =
-        update.operations?.request_id || update.latest_run?.state === 'blocked'
-          ? 'Needs an answer'
-          : update.latest_run?.state === 'succeeded'
-            ? 'Ready for review'
-            : 'Needs attention'
-      setNotice({ id: update.id, text: `${reason} · ${update.title}` })
-    }
-  }, [summary])
+  const [monitored, setMonitored] = useState<OperationsOverview | null>(null)
   useEffect(() => {
     if (!notice) return
     const timer = window.setTimeout(() => setNotice(null), 8000)
@@ -115,13 +114,44 @@ function AppShell() {
   const workspaceId = workspacePath.exec(pathname)?.[1]
   const inWorkspace = Boolean(workspaceId)
   const inOperations = Page === Board || inWorkspace
-  const waiting = waitingTasks(summary?.tasks ?? [])
-  const reviewQueue =
-    location.searchParams.get('review') === '1'
-      ? waiting.filter(
+  const summary = (Page === Board && !project ? board : overview) ?? board
+  const observed = Page === Board && !project ? board : monitored
+  const previousTasks = useRef<TaskCard[]>([])
+  useEffect(() => {
+    if (!observed) return
+    const previous = previousTasks.current
+    previousTasks.current = observed.tasks
+    if (observed.read_only) return
+    const active = new Set(
+      previous
+        .filter((task) => task.operations?.group === 'active')
+        .map((task) => task.id),
+    )
+    const update = observed.tasks.find(
+      (task) => active.has(task.id) && task.operations?.group === 'needs_you',
+    )
+    if (update) {
+      const reason =
+        update.operations?.request_id || update.latest_run?.state === 'blocked'
+          ? 'Needs an answer'
+          : update.latest_run?.state === 'succeeded'
+            ? 'Ready for review'
+            : 'Needs attention'
+      setNotice({ id: update.id, text: `${reason} · ${update.title}` })
+    }
+  }, [observed])
+  const waiting = waitingCount(
+    summary?.counts.needs_you ?? 0,
+    board?.tasks ?? [],
+  )
+  const reviewing = inWorkspace && location.searchParams.get('review') === '1'
+  const reviewQueue = reviewing
+    ? review?.project === project
+      ? waitingTasks(review.tasks)
+      : waitingTasks(board?.tasks ?? []).filter(
           (task) => !project || (task.project?.id ?? 'none') === project,
         )
-      : []
+    : []
   const selectedRunId = location.searchParams.get('run')
   const pageLabel = workspaceId
     ? 'Task workspace'
@@ -157,23 +187,81 @@ function AppShell() {
     if (Page === Board && !project) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
+    let stream: EventSource | undefined
+    let refreshing = false
+    let pending = false
+    let monitoredBoard: OperationsOverview | undefined
+    function onChange() {
+      if (controller.signal.aborted) return
+      if (refreshing) pending = true
+      else {
+        clearTimeout(timer)
+        void refreshSummary()
+      }
+    }
     async function refreshSummary() {
+      refreshing = true
       try {
-        const updated = await getOperations(controller.signal)
-        if (!controller.signal.aborted) setSummary(updated)
+        const updated = await getOperationsSummary(controller.signal, '')
+        if (!controller.signal.aborted) {
+          setOverview(updated)
+          if (
+            !stream &&
+            !updated.read_only &&
+            updated.change_cursor !== undefined
+          )
+            stream = watchOperations(updated.change_cursor, onChange)
+        }
+        // Other pages only need enough cards to recognize active work asking for attention.
+        if (
+          !updated.read_only &&
+          (updated.counts.active ||
+            monitoredBoard?.counts.active ||
+            previousTasks.current.some(
+              (task) => task.operations?.group === 'active',
+            ))
+        ) {
+          const response = await getOperations(
+            controller.signal,
+            '',
+            { backlog: 1, done: 1 },
+            undefined,
+            undefined,
+            monitoredBoard,
+          )
+          if (!controller.signal.aborted) {
+            monitoredBoard = reconcileOperations(monitoredBoard, response)
+            setMonitored(monitoredBoard)
+          }
+        }
       } catch {
         // Keep the sidebar's last known activity during a temporary failure.
       } finally {
+        refreshing = false
         if (!controller.signal.aborted)
-          timer = setTimeout(() => void refreshSummary(), 2000)
+          timer = setTimeout(() => void refreshSummary(), pending ? 0 : 2000)
+        pending = false
       }
     }
     void refreshSummary()
     return () => {
       controller.abort()
       clearTimeout(timer)
+      stream?.close()
     }
   }, [Page, project])
+
+  useEffect(() => {
+    if (!reviewing) return
+    const controller = new AbortController()
+    void loadWaitingTasks(controller.signal, project).then(
+      (tasks) => {
+        if (!controller.signal.aborted) setReview({ project, tasks })
+      },
+      () => {},
+    )
+    return () => controller.abort()
+  }, [reviewing, project, summary?.change_cursor])
 
   const createTask = useCallback(() => {
     if (summary?.read_only) return
@@ -219,7 +307,7 @@ function AppShell() {
   }
 
   return (
-    <OperationsSummaryContext.Provider value={project ? null : setSummary}>
+    <OperationsSummaryContext.Provider value={project ? null : setBoard}>
       <div
         className="app-shell"
         data-page={pageKind}
@@ -268,19 +356,12 @@ function AppShell() {
             </svg>
           </button>
           <QuickSwitch
-            project={project}
+            project={inOperations ? project : ''}
             summary={summary}
+            recentTasks={board?.tasks ?? []}
             onCreate={createTask}
           />
           <div className="header-status">
-            {document.documentElement.dataset.demo && !summary?.read_only && (
-              <small
-                className="badge"
-                title="Temporary data, simulated agents and GitHub"
-              >
-                Demo
-              </small>
-            )}
             {summary && (
               <span data-online={summary.worker.available}>
                 ●{' '}
@@ -329,8 +410,8 @@ function AppShell() {
                   title={item.label}
                   aria-label={item.label}
                   aria-description={
-                    item.Component === Board && waiting.length
-                      ? `${waiting.length} tasks need you`
+                    item.Component === Board && waiting
+                      ? `${waiting} tasks need you`
                       : undefined
                   }
                   aria-current={
@@ -360,12 +441,12 @@ function AppShell() {
                       Board
                     </span>
                   )}
-                  {item.Component === Board && waiting.length > 0 && (
+                  {item.Component === Board && waiting > 0 && (
                     <span
                       className="waiting-count"
-                      aria-label={`${waiting.length} need you`}
+                      aria-label={`${waiting} need you`}
                     >
-                      {waiting.length}
+                      {waiting}
                     </span>
                   )}
                 </a>
@@ -381,38 +462,44 @@ function AppShell() {
           </aside>
           <div className="app-content">
             <main ref={main} tabIndex={-1} aria-label={pageLabel}>
-              {workspaceId ? (
-                <TaskWorkspacePage
-                  key={`${workspaceId}:${selectedRunId ?? ''}`}
-                  taskId={workspaceId}
-                  boardUrl={projectUrl(project)}
-                  selectedRunId={selectedRunId}
-                  reviewQueue={reviewQueue}
-                  scope={project}
-                  summary={summary}
-                />
-              ) : Page === Board ? (
-                <Board
-                  createRequested={createRequested}
-                  onCreateHandled={() => requestCreate(false)}
-                  scope={project}
-                  returningTaskId={returningTaskId}
-                  globalSummary={summary}
-                />
-              ) : Page === SettingsPage ? (
-                <SettingsPage
-                  projectId={project}
-                  summary={summary}
-                  section={location.searchParams.get('section') ?? ''}
-                />
-              ) : Page ? (
-                <WorkflowsPage />
-              ) : (
-                <section className="placeholder-page">
-                  <h1>Page not found</h1>
-                  <p>Choose a page from the navigation to continue.</p>
-                </section>
-              )}
+              <Suspense
+                fallback={
+                  <p role="status">Loading {pageLabel.toLowerCase()}…</p>
+                }
+              >
+                {workspaceId ? (
+                  <TaskWorkspacePage
+                    key={`${workspaceId}:${selectedRunId ?? ''}`}
+                    taskId={workspaceId}
+                    boardUrl={projectUrl(project)}
+                    selectedRunId={selectedRunId}
+                    reviewQueue={reviewQueue}
+                    scope={project}
+                    summary={summary}
+                  />
+                ) : Page === Board ? (
+                  <Board
+                    createRequested={createRequested}
+                    onCreateHandled={() => requestCreate(false)}
+                    scope={project}
+                    returningTaskId={returningTaskId}
+                    globalSummary={summary}
+                  />
+                ) : Page === SettingsPage ? (
+                  <SettingsPage
+                    projectId={project}
+                    summary={summary}
+                    section={location.searchParams.get('section') ?? ''}
+                  />
+                ) : Page ? (
+                  <WorkflowsPage />
+                ) : (
+                  <section className="placeholder-page">
+                    <h1>Page not found</h1>
+                    <p>Choose a page from the navigation to continue.</p>
+                  </section>
+                )}
+              </Suspense>
             </main>
             <footer className="app-footer">
               <span>Psalm 119:105</span>

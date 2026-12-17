@@ -75,6 +75,10 @@ class Task(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["-created_at", "-id"], name="task_board_order"),
+            models.Index(fields=["project", "-created_at", "-id"], name="task_project_board_order"),
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=(
@@ -155,6 +159,13 @@ class AgentRun(models.Model):
 
     class Meta:
         ordering = ["-sequence"]
+        indexes = [
+            models.Index(
+                fields=["created_at", "id"],
+                condition=models.Q(state="queued"),
+                name="run_queued_order",
+            ),
+        ]
         constraints = [
             models.UniqueConstraint(fields=["task", "sequence"], name="unique_task_attempt"),
             models.UniqueConstraint(
@@ -178,6 +189,31 @@ class ConversationEvent(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["task", "id"])]
+
+
+class OperationsChange(models.Model):
+    """A replay position for committed board updates, including task deletion."""
+
+    task_id = models.UUIDField(null=True)
+    deleted = models.BooleanField(default=False)
+
+
+class BoardPosition(models.Model):
+    """Index the group and ordering of each task on the Operations board."""
+
+    task = models.OneToOneField(Task, on_delete=models.DO_NOTHING, primary_key=True)
+    project_id = models.UUIDField(null=True)
+    group = models.CharField(max_length=12)
+    created_at = models.DateTimeField()
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["group", "-created_at", "-task"], name="board_group_order"),
+            models.Index(
+                fields=["project_id", "group", "-created_at", "-task"],
+                name="board_project_group_order",
+            ),
+        ]
 
 
 class ConversationInput(models.Model):

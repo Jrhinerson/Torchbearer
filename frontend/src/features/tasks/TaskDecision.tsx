@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   agentLabel,
-  type OperationsOverview,
+  type OperationsSummary,
   type Routing,
   type Run,
   type Task,
@@ -392,19 +392,14 @@ export function LiveDecision({
 }: {
   task: Task
   run?: Run
-  overview: OperationsOverview | null
+  overview: OperationsSummary | null
   routing: Routing | null
   disabled: boolean
   onMessage: () => void
   onStop: () => void
 }) {
-  const queue = (overview?.tasks ?? [])
-    .filter((item) => item.latest_run?.state === 'queued')
-    .sort(
-      (a, b) =>
-        (a.operations?.queue_position ?? Infinity) -
-        (b.operations?.queue_position ?? Infinity),
-    )
+  const queuedCount =
+    overview?.agents.reduce((count, agent) => count + agent.queued, 0) ?? 0
   const running = overview?.agents.reduce(
     (count, agent) => count + agent.running,
     0,
@@ -440,8 +435,8 @@ export function LiveDecision({
         )}
         {overview && (
           <p>
-            {queue.length} queued
-            {queue.length > 0 ? ` · Next: ${queue[0].title}` : ''}
+            {queuedCount} queued
+            {overview.next_queued ? ` · Next: ${overview.next_queued}` : ''}
           </p>
         )}
       </section>

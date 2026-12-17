@@ -2,7 +2,7 @@ import codexLogo from '../../assets/agents/chatgpt.svg'
 import claudeLogo from '../../assets/agents/claude.svg'
 import piLogo from '../../assets/agents/pi.svg'
 import { agentLabel } from './api'
-import type { Agent, Routing, Task } from './api'
+import type { Agent, Routing, TaskCard } from './api'
 import { taskCardStatus } from './taskCardStatus'
 
 const logos: Partial<Record<Agent, string>> = {
@@ -37,7 +37,7 @@ export function TaskAgent({
   task,
   routing,
 }: {
-  task: Task
+  task: TaskCard
   routing: Routing | null
 }) {
   const { agent, activity, label: status } = taskCardStatus(task)

@@ -1,20 +1,27 @@
-import { waitingTasks } from '../features/tasks/waiting'
+import { loadWaitingTasks, waitingCount } from '../features/tasks/waiting'
 import { useState, useEffect, useRef } from 'react'
 import { useProjects } from '../features/projects/projectState'
 import { isActiveProject } from '../features/projects/api'
 import { projectUrl } from '../features/projects/projectUrl'
 import { workspaceUrl } from '../features/tasks/workspaceUrl'
-import type { OperationsOverview } from '../features/tasks/api'
+import { getOperations } from '../features/tasks/api'
+import type {
+  OperationsOverview,
+  OperationsSummary,
+  TaskCard,
+} from '../features/tasks/api'
 import { navigateTo } from '../lib/navigation'
 import { getThemePreferences, setThemePreferences } from './theme'
 
 export default function QuickSwitch({
   summary,
   project,
+  recentTasks,
   onCreate,
 }: {
-  summary: OperationsOverview | null
+  summary: OperationsSummary | null
   project: string
+  recentTasks: TaskCard[]
   onCreate: () => void
 }) {
   const { projects } = useProjects()
@@ -23,9 +30,53 @@ export default function QuickSwitch({
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
   const [open, setOpen] = useState(false)
+  const [matches, setMatches] = useState<{
+    query: string
+    board: OperationsOverview
+  }>()
+  const [searchError, setSearchError] = useState('')
+  const [reviewError, setReviewError] = useState('')
+  const reviewRequest = useRef<AbortController | null>(null)
+  const search = query.trim()
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(
+      () => {
+        void getOperations(
+          controller.signal,
+          '',
+          { backlog: 8, active: 8, needs_you: 12, done: 8 },
+          undefined,
+          undefined,
+          undefined,
+          search,
+        ).then(
+          (board) => {
+            if (!controller.signal.aborted) {
+              setMatches({ query: search, board })
+              setSearchError('')
+            }
+          },
+          () => {
+            if (!controller.signal.aborted)
+              setSearchError('Could not search tasks.')
+          },
+        )
+      },
+      search ? 120 : 0,
+    )
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [open, search])
   function show() {
     if (document.querySelector('dialog[open]')) return
     setQuery('')
+    setMatches(undefined)
+    setSearchError('')
+    setReviewError('')
     setIndex(0)
     setOpen(true)
     dialog.current?.showModal()
@@ -42,25 +93,52 @@ export default function QuickSwitch({
     window.addEventListener('keydown', handle)
     return () => window.removeEventListener('keydown', handle)
   }, [])
-  const waiting = open
-    ? waitingTasks(summary?.tasks ?? []).filter(
-        (task) => !project || task.project?.id === project,
+  const results = matches?.query === search ? matches.board.tasks : recentTasks
+  const scopedTasks = results.filter(
+    (task) => !project || (task.project?.id ?? 'none') === project,
+  )
+  const count = waitingCount(
+    (project && project !== 'none'
+      ? summary?.project_activity?.[project]?.needs_you
+      : project === 'none'
+        ? scopedTasks.filter((task) => task.operations?.group === 'needs_you')
+            .length
+        : summary?.counts.needs_you) ?? 0,
+    search ? [] : scopedTasks,
+  )
+  async function review() {
+    reviewRequest.current?.abort()
+    const controller = new AbortController()
+    reviewRequest.current = controller
+    setReviewError('')
+    try {
+      const queue = await loadWaitingTasks(
+        AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+        project,
       )
-    : []
+      if (controller.signal.aborted) return
+      if (queue[0]) {
+        dialog.current?.close()
+        navigateTo(workspaceUrl(queue[0].id, project, null, true))
+      } else setReviewError('There are no waiting tasks in this project.')
+    } catch {
+      if (!controller.signal.aborted)
+        setReviewError('Could not load waiting tasks.')
+    }
+  }
   const entries = open
     ? [
-        ...(waiting.length
+        ...(count
           ? [
               {
-                title: 'Review ' + waiting.length + ' waiting',
+                title: 'Review ' + count + ' waiting',
                 detail: 'Start with the first waiting task',
                 group: 'Quick actions',
-                run: () =>
-                  navigateTo(workspaceUrl(waiting[0].id, project, null, true)),
+                review: true,
               },
             ]
           : []),
-        ...(summary?.tasks ?? []).map((task) => ({
+        ...results.map((task) => ({
           title: task.title,
           detail: [
             task.project?.name,
@@ -144,8 +222,11 @@ export default function QuickSwitch({
   function choose(i: number) {
     const choice = entries[i]
     if (!choice) return
-    dialog.current?.close()
-    choice.run()
+    if ('review' in choice) void review()
+    else {
+      dialog.current?.close()
+      choice.run()
+    }
   }
   return (
     <>
@@ -174,7 +255,10 @@ export default function QuickSwitch({
         ref={dialog}
         className="surface surface-overlay switcher"
         aria-label="Quick navigation"
-        onClose={() => setOpen(false)}
+        onClose={() => {
+          reviewRequest.current?.abort()
+          setOpen(false)
+        }}
       >
         <input
           ref={input}
@@ -226,7 +310,14 @@ export default function QuickSwitch({
               </button>
             </div>
           ))}
-          {!entries.length && <p>No matching results</p>}
+          {reviewError && <p role="alert">{reviewError}</p>}
+          {searchError ? (
+            <p role="alert">{searchError}</p>
+          ) : matches?.query !== search ? (
+            <p role="status">Searching tasks…</p>
+          ) : (
+            !entries.length && <p>No matching results</p>
+          )}
         </div>
         <footer>↑ ↓ Navigate · Enter Select · Esc Close</footer>
       </dialog>

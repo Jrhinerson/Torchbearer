@@ -151,6 +151,7 @@ export interface RunHistory {
   read_only?: boolean
   runs: Run[]
   decisions: Decision[]
+  older_before?: number | null
 }
 export interface DecisionArtifact {
   question: string
@@ -241,21 +242,57 @@ export interface GitHubPull {
   completed_from_merge: boolean
 }
 
-export function hasGitHubUpdate(task: Task) {
+export function hasGitHubUpdate(
+  task: Pick<Task, 'github_issue_version' | 'github_issue_reviewed'>,
+) {
   return Boolean(
     task.github_issue_version &&
     task.github_issue_version !== task.github_issue_reviewed,
   )
 }
 
-export function hasGitHubPullEvent(task: Task) {
+export function hasGitHubPullEvent(task: Pick<TaskCard, 'github_pull'>) {
   const pull = task.github_pull
   return Boolean(pull?.version && pull.version !== pull.reviewed)
 }
 
-export interface OperationsOverview {
+export type TaskCard = Pick<
+  Task,
+  | 'id'
+  | 'title'
+  | 'github_repository'
+  | 'github_issue_number'
+  | 'github_issue_version'
+  | 'github_issue_reviewed'
+  | 'routing_mode'
+  | 'stage_agents'
+  | 'status'
+  | 'revision'
+  | 'completed_at'
+  | 'created_at'
+  | 'updated_at'
+  | 'operations'
+> & {
+  github_pull?: Pick<
+    GitHubPull,
+    'repository' | 'number' | 'failed' | 'version' | 'reviewed'
+  > | null
+  project: Pick<
+    Project,
+    'id' | 'name' | 'path' | 'removed' | 'icon' | 'color' | 'emblem'
+  > | null
+  workflow_snapshot: Pick<
+    WorkflowSnapshot,
+    'name' | 'steps' | 'execution_mode' | 'stage_labels'
+  >
+  latest_run: Pick<RunSummary, 'id' | 'stage' | 'agent' | 'state'> | null
+}
+
+export interface OperationsSummary {
+  next_queued?: string | null
   read_only?: boolean
-  tasks: Task[]
+  change_cursor?: number
+  project_activity?: Record<string, Partial<Record<OperationsGroup, number>>>
   counts: Record<'backlog' | 'active' | 'needs_you' | 'done', number>
   agents: (Routing['agents'][number] & { queued: number; running: number })[]
   worker: Routing['worker']
@@ -263,11 +300,77 @@ export interface OperationsOverview {
   filters: { project: string; q: string }
 }
 
-export const getOperations = (signal?: AbortSignal, query = '', project = '') =>
-  requestJson<OperationsOverview>(
-    `operations/?${new URLSearchParams({ q: query, project })}`,
+export type OperationsGroup = keyof OperationsSummary['counts']
+
+export interface OperationsOverview extends OperationsSummary {
+  tasks: TaskCard[]
+  github_update_count?: number
+  cursors?: Partial<Record<OperationsGroup, string>>
+  order?: string[]
+}
+
+export const operationsPageSize = 24
+
+export function getOperations(
+  signal?: AbortSignal,
+  project = '',
+  limits: Partial<Record<OperationsGroup, number>> = {},
+  anchor?: string,
+  page?: { group: OperationsGroup; cursor?: string },
+  previous?: OperationsOverview,
+  query = '',
+) {
+  const params = new URLSearchParams({ q: query, project, view: 'board' })
+  for (const [group, limit] of Object.entries(limits)) {
+    params.set(`limit_${group}`, String(limit))
+  }
+  if (anchor) params.set('anchor', anchor)
+  if (page) {
+    params.set('group', page.group)
+    if (page.cursor) params.set('cursor', page.cursor)
+  }
+  if (previous?.change_cursor !== undefined && previous.tasks.length <= 128) {
+    params.set('since', String(previous.change_cursor))
+    params.set(
+      'known',
+      previous.tasks.map(({ id }) => id.replaceAll('-', '')).join(','),
+    )
+    params.set('worker_available', previous.worker.available ? '1' : '0')
+  }
+  return requestJson<OperationsOverview>(`operations/?${params}`, { signal })
+}
+
+export function reconcileOperations(
+  previous: OperationsOverview | undefined,
+  response: OperationsOverview,
+) {
+  if (!response.order) return response
+  const byId = new Map(previous?.tasks.map((task) => [task.id, task]))
+  for (const task of response.tasks) byId.set(task.id, task)
+  const ordered = response.order.map((id) => {
+    const task = byId.get(id)
+    if (!task) throw new Error('The Operations update is missing a task.')
+    return task
+  })
+  const sameCards =
+    previous &&
+    ordered.length === previous.tasks.length &&
+    ordered.every((task, index) => task === previous.tasks[index])
+  return { ...response, tasks: sameCards ? previous.tasks : ordered }
+}
+
+export const getOperationsSummary = (signal: AbortSignal, project: string) =>
+  requestJson<OperationsSummary>(
+    `operations/?${new URLSearchParams({ project, view: 'summary' })}`,
     { signal },
   )
+
+export function watchOperations(cursor: number, refresh: () => void) {
+  if (typeof EventSource === 'undefined') return
+  const events = new EventSource(`/api/v1/operations/events/?after=${cursor}`)
+  events.addEventListener('change', refresh)
+  return events
+}
 
 export interface FlowNode {
   id: string
@@ -280,6 +383,8 @@ export interface FlowNode {
   run_id: string | null
 }
 export interface TaskFlowData extends RunHistory {
+  history_token?: string
+  history_unchanged?: boolean
   usage_summary?: TaskUsageSummary
   actions: {
     action: TaskAction | 'cancel' | 'settings'
@@ -311,17 +416,45 @@ export const getTaskFlowUpdate = (
   id: string,
   signal: AbortSignal,
   etag?: string,
+  historyToken?: string,
 ) =>
   requestJsonWithMetadata<TaskFlowData>(`tasks/${id}/flow/`, {
     signal,
     cache: 'no-store',
-    headers: etag ? { 'If-None-Match': etag } : undefined,
+    headers: {
+      'X-Torchbearer-History': 'recent',
+      ...(historyToken && { 'X-Torchbearer-History-Token': historyToken }),
+      ...(etag && { 'If-None-Match': etag }),
+    },
   })
+
+export const getOlderRuns = (
+  taskId: string,
+  before: number,
+  signal: AbortSignal,
+) =>
+  requestJson<Pick<RunHistory, 'runs' | 'older_before'>>(
+    `tasks/${taskId}/runs/?before=${before}`,
+    { signal },
+  )
+
+export const getHistoricalRun = (
+  taskId: string,
+  runId: string,
+  signal: AbortSignal,
+) =>
+  requestJson<Run>(
+    `tasks/${taskId}/runs/?${new URLSearchParams({ run: runId })}`,
+    { signal },
+  )
 export const getWorkspaceFingerprint = (id: string, signal: AbortSignal) =>
-  requestJson<{ fingerprint: string }>(`tasks/${id}/workspace/?fingerprint=1`, {
-    signal,
-    cache: 'no-store',
-  })
+  requestJson<{ fingerprint: string }>(
+    `tasks/${id}/workspace/?fingerprint=1&reuse=1`,
+    {
+      signal,
+      cache: 'no-store',
+    },
+  )
 
 export function listTasks(
   signal?: AbortSignal,
@@ -499,8 +632,11 @@ export function deleteTask(id: string) {
   return writeJson<void>(`tasks/${encodeURIComponent(id)}/`, 'DELETE')
 }
 
-export const getRouting = (signal?: AbortSignal) =>
-  requestJson<Routing>('routing/', { signal })
+export const getRouting = (signal?: AbortSignal, discover = true) =>
+  requestJson<Routing>('routing/', {
+    signal,
+    headers: discover ? undefined : { 'X-Torchbearer-Routing': 'availability' },
+  })
 export const agentLabel = (agent: Agent, routing: Routing | null) =>
   routing?.agents.find((entry) => entry.id === agent)?.label ?? agent
 export const listRepositories = (signal?: AbortSignal) =>

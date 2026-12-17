@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { navigateTo } from '../../lib/navigation'
-import type { OperationsOverview } from '../tasks/api'
+import type { OperationsSummary } from '../tasks/api'
 import ProjectIcon from './ProjectIcon'
 import { projectUrl } from './projectUrl'
 import AddProjectPanel from './AddProjectPanel'
@@ -14,7 +14,7 @@ export default function ProjectSidebar({
 }: {
   scope: string
   settings: boolean
-  summary: OperationsOverview | null
+  summary: OperationsSummary | null
 }) {
   const {
     projects,
@@ -132,12 +132,17 @@ export default function ProjectSidebar({
       >
         <div className="project-sidebar-row">
           {link('All projects', '')}
-          {summary && <span className="badge">{summary.tasks.length}</span>}
+          {summary && (
+            <span className="badge">
+              {Object.values(summary.counts).reduce(
+                (total, count) => total + count,
+                0,
+              )}
+            </span>
+          )}
         </div>
         {visible.map((project) => {
-          const tasks = summary?.tasks.filter(
-            (task) => task.project?.id === project.id,
-          )
+          const counts = summary?.project_activity?.[project.id]
           const clone = clones.find((item) => item.project_id === project.id)
           return (
             <div key={project.id} className="project-sidebar-row">
@@ -162,7 +167,14 @@ export default function ProjectSidebar({
                   !
                 </span>
               )}
-              {tasks && <span className="badge">{tasks.length}</span>}
+              {summary && (
+                <span className="badge">
+                  {Object.values(counts ?? {}).reduce(
+                    (total, count) => total + count,
+                    0,
+                  )}
+                </span>
+              )}
             </div>
           )
         })}
