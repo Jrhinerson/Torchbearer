@@ -1,6 +1,6 @@
 import { createContext } from 'react'
-import type { OperationsOverview } from './api'
+import type { OperationsSummary } from './api'
 
 export const OperationsSummaryContext = createContext<
-  ((summary: OperationsOverview | null) => void) | null
+  ((summary: OperationsSummary | null) => void) | null
 >(null)

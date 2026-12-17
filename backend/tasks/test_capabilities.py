@@ -63,3 +63,15 @@ def test_claude_without_effort_flag_offers_only_default_thinking(monkeypatch):
     assert all(
         not model["thinking_levels"] for model in capabilities("claude", ["claude"])["models"]
     )
+
+
+def test_availability_catalog_skips_model_probe(monkeypatch):
+    from .cli import agent_catalog
+
+    def unexpected(*_):
+        raise AssertionError("Availability checks must not probe model capabilities")
+
+    monkeypatch.setattr("tasks.capabilities.capabilities", unexpected)
+    agents = agent_catalog(discover=False)
+    assert agents
+    assert all("available" in agent and "models" not in agent for agent in agents)

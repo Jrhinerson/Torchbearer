@@ -99,7 +99,11 @@ def serve(application, preferred_port, stop):
         port = listener.getsockname()[1]
         settings.FRONTEND_PORT = settings.BACKEND_PORT = port
         server = create_server(
-            DesktopApplication(application, token, paused), map=channels, sockets=[listener]
+            DesktopApplication(application, token, paused),
+            map=channels,
+            sockets=[listener],
+            # Four requests can stream. Keep four slots available for normal actions.
+            threads=8,
         )
         for worker in workers:
             worker.start()

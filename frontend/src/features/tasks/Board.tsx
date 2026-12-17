@@ -1,4 +1,11 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import {
   deleteTask,
   getOperations,
@@ -6,15 +13,26 @@ import {
   getTask,
   githubIssueUrl,
   listRepositories,
+  operationsPageSize,
+  reconcileOperations,
+  watchOperations,
 } from './api'
-import type { OperationsOverview, Repository, Routing, Task } from './api'
+import type { ReactNode } from 'react'
+import type {
+  OperationsOverview,
+  OperationsGroup,
+  Repository,
+  Routing,
+  Task,
+  TaskCard,
+} from './api'
 import { OperationsSummaryContext } from './operationsSummary'
 import TaskRoute from './TaskRoute'
 import { TaskAgent } from './TaskAgent'
 import { canEditBacklogTask, taskCardStatus } from './taskCardStatus'
 import TaskComposer from './TaskComposer'
 import type { TaskComposerMode } from './TaskComposer'
-import { CardWorkflow } from './TaskWorkflow'
+import { CardWorkflow } from './CardWorkflow'
 import { workspaceUrl } from './workspaceUrl'
 import CloneStatus from '../projects/CloneStatus'
 import GitHubIssuePicker from './GitHubIssuePicker'
@@ -52,6 +70,74 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
   day: 'numeric',
 })
 
+// Keep loaded columns when returning from a task workspace.
+const boardLimits = new Map<string, Partial<Record<OperationsGroup, number>>>()
+
+function isFullTask(task: TaskCard): task is Task {
+  return 'description' in task
+}
+
+function CardDetails({
+  card,
+  expanded,
+  children,
+}: {
+  card: TaskCard
+  expanded: boolean
+  children: (task: Task) => ReactNode
+}) {
+  const [details, setDetails] = useState<Task>()
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const id = card.id
+  const revision = card.revision
+  const task = isFullTask(card) ? card : details
+  const needsDetails = !task || task.revision < revision
+
+  useEffect(() => {
+    if (!expanded || !needsDetails) return
+    const controller = new AbortController()
+    void getTask(id, controller.signal).then(
+      (result) => {
+        if (controller.signal.aborted) return
+        setDetails(result)
+        setError('')
+      },
+      (cause) => {
+        if (!controller.signal.aborted)
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : 'Could not load task details.',
+          )
+      },
+    )
+    return () => controller.abort()
+  }, [expanded, id, needsDetails, retry, revision])
+
+  return (
+    <>
+      {expanded &&
+        needsDetails &&
+        (error ? (
+          <div className="feedback feedback-error" role="alert">
+            {error}{' '}
+            <button
+              type="button"
+              className="button button-link"
+              onClick={() => setRetry(retry + 1)}
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
+          <p role="status">Loading task details…</p>
+        ))}
+      {task && children(task)}
+    </>
+  )
+}
+
 export default function Board({
   scope,
   expandedTasks,
@@ -88,14 +174,17 @@ export default function Board({
   const { draft, prefill } = useTaskDraft()
   const publishSummary = useContext(OperationsSummaryContext)
   const [overview, setOverview] = useState<OperationsOverview | null>(null)
-  const [tasks, setTasks] = useState<Task[]>([])
+  const [tasks, setTasks] = useState<TaskCard[]>([])
+  const [loadingMore, setLoadingMore] = useState<OperationsGroup | null>(null)
+  const paging = useRef<AbortController | null>(null)
   const restoreTaskFocus = useRef(returningTaskId)
+  const loadedTaskFocus = useRef<string>(undefined)
   const [routing, setRouting] = useState<Routing | null>(null)
   const [repositories, setRepositories] = useState<Repository[]>([])
   const [pendingTaskActions, setPendingTaskActions] = useState(
     new Set<string>(),
   )
-  const composerTrigger = useRef<HTMLElement | null>(null)
+  const composerTrigger = useRef<HTMLElement | null>(undefined)
   const openingTask = useRef<AbortController | null>(null)
   const [syncError, setSyncError] = useState('')
   const mutation = useRef(0)
@@ -138,7 +227,7 @@ export default function Board({
     [scope],
   )
 
-  async function selectTask(task: Task, trigger?: HTMLElement) {
+  async function selectTask(task: TaskCard, trigger?: HTMLElement) {
     openingTask.current?.abort()
     if (!canEditBacklogTask(task) || overview?.read_only) {
       navigateTo(workspaceUrl(task.id, scope))
@@ -146,9 +235,16 @@ export default function Board({
     }
     const controller = new AbortController()
     openingTask.current = controller
-    const latest = await getTask(task.id, controller.signal).catch(() => task)
+    const latest = await getTask(task.id, controller.signal).catch((cause) => {
+      if (isFullTask(task)) return task
+      if (!controller.signal.aborted)
+        setSyncError(
+          cause instanceof Error ? cause.message : 'Could not open the task.',
+        )
+    })
     if (controller.signal.aborted) return
     openingTask.current = null
+    if (!latest) return
     if (!canEditBacklogTask(latest)) {
       navigateTo(workspaceUrl(latest.id, scope))
       return
@@ -158,25 +254,64 @@ export default function Board({
   }
 
   useEffect(() => () => openingTask.current?.abort(), [scope])
+  useEffect(() => () => paging.current?.abort(), [scope])
 
   useEffect(() => {
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
+    let stream: EventSource | undefined
+    let refreshing = false
+    let pending = false
     let initial = true
+    let snapshot: OperationsOverview | undefined
+    function onChange() {
+      if (controller.signal.aborted) return
+      if (refreshing) pending = true
+      else {
+        clearTimeout(timer)
+        void refresh()
+      }
+    }
     async function refresh() {
+      refreshing = true
       const version = mutation.current
       try {
-        const [updated, configuration, registered] = await Promise.all([
-          getOperations(controller.signal, '', knownScope ? scope : ''),
-          initial ? getRouting(controller.signal) : Promise.resolve(null),
+        const [response, configuration, registered] = await Promise.all([
+          getOperations(
+            controller.signal,
+            knownScope ? scope : '',
+            boardLimits.get(scope),
+            returningTaskId,
+            undefined,
+            snapshot,
+          ),
+          initial
+            ? getRouting(controller.signal, false)
+            : Promise.resolve(null),
           initial ? listRepositories(controller.signal) : Promise.resolve(null),
         ])
         if (!controller.signal.aborted && version === mutation.current) {
-          setTasks(updated.tasks)
-          setOverview(updated)
-          publishSummary?.(updated)
+          const updated = reconcileOperations(snapshot, response)
+          const changed =
+            !snapshot ||
+            updated.tasks !== snapshot.tasks ||
+            updated.change_cursor !== snapshot.change_cursor ||
+            updated.worker.available !== snapshot.worker.available ||
+            JSON.stringify(updated.agents) !== JSON.stringify(snapshot.agents)
+          snapshot = updated
+          if (changed) {
+            setTasks(updated.tasks)
+            setOverview(updated)
+            publishSummary?.(updated)
+          }
+          if (
+            !stream &&
+            !updated.read_only &&
+            updated.change_cursor !== undefined
+          )
+            stream = watchOperations(updated.change_cursor, onChange)
           if (configuration) setRouting(configuration)
-          else
+          else if (changed)
             setRouting((current) =>
               current
                 ? { ...current, agents: updated.agents, worker: updated.worker }
@@ -188,6 +323,7 @@ export default function Board({
           initial = false
         }
       } catch (cause) {
+        snapshot = undefined
         if (!controller.signal.aborted) {
           const message =
             cause instanceof Error
@@ -197,9 +333,11 @@ export default function Board({
           else setSyncError(message)
         }
       } finally {
+        refreshing = false
         if (!controller.signal.aborted) {
           setLoading(false)
-          timer = setTimeout(() => void refresh(), 2000)
+          timer = setTimeout(() => void refresh(), pending ? 0 : 2000)
+          pending = false
         }
       }
     }
@@ -207,8 +345,69 @@ export default function Board({
     return () => {
       controller.abort()
       clearTimeout(timer)
+      stream?.close()
     }
-  }, [reload, publishSummary, scope, knownScope])
+  }, [reload, publishSummary, scope, knownScope, returningTaskId])
+
+  async function loadMore(group: OperationsGroup, cursor: string) {
+    if (paging.current && !paging.current.signal.aborted) return
+    const controller = new AbortController()
+    paging.current = controller
+    setLoadingMore(group)
+    const version = ++mutation.current
+    try {
+      const page = await getOperations(
+        controller.signal,
+        scope,
+        {},
+        undefined,
+        { group, cursor },
+      )
+      if (controller.signal.aborted) return
+      const limits = boardLimits.get(scope) ?? {}
+      const limit = (limits[group] ?? operationsPageSize) + page.tasks.length
+      boardLimits.set(scope, { ...limits, [group]: limit })
+      if (version === mutation.current) {
+        const visible = new Set(tasks.map((task) => task.id))
+        loadedTaskFocus.current = page.tasks.find(
+          (task) => !visible.has(task.id),
+        )?.id
+        setTasks((current) => {
+          const ids = new Set(current.map((task) => task.id))
+          return [...current, ...page.tasks.filter((task) => !ids.has(task.id))]
+        })
+        setOverview(
+          (current) =>
+            current && {
+              ...current,
+              cursors: { ...current.cursors, [group]: page.cursors?.[group] },
+            },
+        )
+      }
+      setReload((value) => value + 1)
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        setSyncError(
+          cause instanceof Error ? cause.message : 'Could not load more tasks.',
+        )
+    } finally {
+      if (paging.current === controller) {
+        paging.current = null
+        setLoadingMore(null)
+      }
+    }
+  }
+
+  useEffect(() => {
+    const id = loadedTaskFocus.current
+    if (!id) return
+    loadedTaskFocus.current = undefined
+    const focused = document.activeElement
+    if (focused === document.body || focused?.matches('[data-load-more-tasks]'))
+      document
+        .querySelector<HTMLElement>(`.task-title-button[data-task-id="${id}"]`)
+        ?.focus()
+  }, [tasks])
 
   useEffect(() => {
     const id = restoreTaskFocus.current
@@ -243,15 +442,17 @@ export default function Board({
     openComposer(issue)
   }
 
-  function closeComposer() {
+  useLayoutEffect(() => {
+    if (composer || composerTrigger.current === undefined) return
     const trigger = composerTrigger.current
+    composerTrigger.current = undefined
+    if (document.activeElement !== document.body) return
+    if (trigger?.isConnected) trigger.focus()
+    if (document.activeElement === document.body) newTaskButton.current?.focus()
+  }, [composer])
+
+  function closeComposer() {
     setComposer(null)
-    requestAnimationFrame(() => {
-      if (document.activeElement !== document.body) return
-      if (trigger?.isConnected) trigger.focus()
-      if (document.activeElement === document.body)
-        newTaskButton.current?.focus()
-    })
   }
 
   function saveComposer(task: Task) {
@@ -276,7 +477,7 @@ export default function Board({
     })
   }
 
-  async function handleDelete(task: Task) {
+  async function handleDelete(task: TaskCard) {
     if (!window.confirm(`Delete "${task.title}"? This cannot be undone.`))
       return
     setDeletingId(task.id)
@@ -404,6 +605,8 @@ export default function Board({
                 (task) => (task.operations?.group ?? 'backlog') === column.id,
               )
               const isBacklog = column.id === 'backlog'
+              const total = overview?.counts[column.id] ?? columnTasks.length
+              const cursor = overview?.cursors?.[column.id]
               return (
                 <section
                   className="workflow-column"
@@ -419,9 +622,9 @@ export default function Board({
                     </h2>
                     <span
                       className="badge task-count"
-                      aria-label={`${columnTasks.length} ${column.title} tasks`}
+                      aria-label={`${total} ${column.title} tasks`}
                     >
-                      {columnTasks.length}
+                      {total}
                     </span>
                   </div>
                   <p className="workflow-hint column-description">
@@ -552,28 +755,40 @@ export default function Board({
                                 {task.operations?.reason ??
                                   taskCardStatus(task).label}
                               </p>
-                              {task.description && (
-                                <p className="task-description">
-                                  {task.description}
-                                </p>
-                              )}
-                              <fieldset
-                                className="demo-action-group"
-                                disabled={overview?.read_only}
+                              <CardDetails
+                                card={task}
+                                expanded={expandedTasks.has(task.id)}
                               >
-                                <CardWorkflow
-                                  task={task}
-                                  expanded={expandedTasks.has(task.id)}
-                                  busy={pendingTaskActions.has(task.id)}
-                                  repositories={repositories}
-                                  routing={routing}
-                                  onBusyChange={(busy) =>
-                                    setTaskActionPending(task.id, busy)
-                                  }
-                                  onTask={updateTask}
-                                  onReview={selectTask}
-                                />
-                              </fieldset>
+                                {(details) => (
+                                  <>
+                                    {details.description && (
+                                      <p className="task-description">
+                                        {details.description}
+                                      </p>
+                                    )}
+                                    <fieldset
+                                      className="demo-action-group"
+                                      disabled={
+                                        overview?.read_only ||
+                                        details.revision < task.revision
+                                      }
+                                    >
+                                      <CardWorkflow
+                                        task={details}
+                                        expanded={expandedTasks.has(task.id)}
+                                        busy={pendingTaskActions.has(task.id)}
+                                        repositories={repositories}
+                                        routing={routing}
+                                        onBusyChange={(busy) =>
+                                          setTaskActionPending(task.id, busy)
+                                        }
+                                        onTask={updateTask}
+                                        onReview={selectTask}
+                                      />
+                                    </fieldset>
+                                  </>
+                                )}
+                              </CardDetails>
                               <footer className="task-footer">
                                 <span>
                                   Added{' '}
@@ -624,6 +839,18 @@ export default function Board({
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {cursor && (
+                    <button
+                      type="button"
+                      className="button button-link"
+                      disabled={Boolean(loadingMore)}
+                      data-load-more-tasks
+                      aria-label={`Load more ${column.title} tasks`}
+                      onClick={() => void loadMore(column.id, cursor)}
+                    >
+                      {loadingMore === column.id ? 'Loading…' : 'Load more'}
+                    </button>
                   )}
                 </section>
               )

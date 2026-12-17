@@ -10,17 +10,19 @@ The first implementation is described in [the foundation plan](docs/plans/001-ap
 
 Torchbearer packages as a Windows x64 installer and as separate Apple Silicon and Intel macOS disk images. Launch Torchbearer from the Start menu or Applications. The app starts its own Django service and both workers. The installer includes Python, the compiled UI, and the Chromium used by the task Browser. Install Git, GitHub CLI, and any agent CLI you plan to use separately and authenticate them as usual.
 
-The **Desktop packages** GitHub Actions workflow builds installers for all three targets. It produces test builds with ad-hoc signing on macOS and an unsigned Windows installer. For public distribution, configure Windows code signing. On macOS, supply a Developer ID Application identity via `--config.mac.identity` and configure notarization credentials for electron-builder.
+The **Desktop packages** GitHub Actions workflow builds installers for all three targets. Pull requests produce an unsigned Windows installer and ad-hoc signed macOS disk images. Manual builds also generate the macOS ZIP files used by the updater. For public distribution, configure Windows code signing. On macOS, supply a Developer ID Application identity via `--config.mac.identity` and configure notarization credentials for electron-builder.
 
 To build on the target platform, install Python 3.14 and Node.js 24 or newer, then run:
 
 ```text
-python scripts/setup.py
+npm ci --prefix frontend
 npm ci --prefix desktop
 python scripts/build_desktop.py
 ```
 
 Find the `.exe` or `.dmg` under `desktop/dist/`. To launch from the checkout after setup, run `npm --prefix frontend run build` followed by `npm --prefix desktop start`. Run `npm --prefix desktop run smoke` to check the checkout app in an isolated profile, or pass the absolute path to a packaged executable after `--` to check the bundle.
+
+Run `npm --prefix desktop run performance` after building the frontend to measure the desktop app with isolated fixtures of 40, 1,000, and 10,000 tasks. The JSON output records launch, board-update, and workspace-open times. Pass a packaged executable after `--` to measure the bundle. Set `TORCHBEARER_PERF_SIZES` and `TORCHBEARER_PERF_SAMPLES` to reproduce a particular run. Compare builds on the same machine with the same settings.
 
 Desktop data defaults to `%LOCALAPPDATA%\Torchbearer` on Windows and `~/Library/Application Support/Torchbearer` on macOS. To continue using a development database, stop the development launcher and set `TORCHBEARER_DATA_DIR` to the absolute path of its existing `.local/` directory before starting the desktop executable. Keep that directory and its associated worktrees in place. Desktop startup applies pending migrations and backs up an existing database before upgrading its schema. The startup log is `desktop.log` in the desktop data directory.
 

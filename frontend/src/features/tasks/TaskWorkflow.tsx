@@ -1,26 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { ApiError, ApiTimeoutError } from '../../lib/api'
+import { ApiError } from '../../lib/api'
 import { navigateTo } from '../../lib/navigation'
 import {
-  agentLabel,
   cancelRun,
+  getHistoricalRun,
+  getOlderRuns,
   getRouting,
-  getTask,
   getTaskFlowUpdate,
   getWorkspaceFingerprint,
   performAction,
   updateTaskSettings,
 } from './api'
-import type {
-  Repository,
-  Routing,
-  TaskFlowData,
-  RunState,
-  Task,
-  TaskAction,
-} from './api'
-import { useProjectReadiness } from '../projects/useProjectReadiness'
+import type { Run, Routing, TaskFlowData, Task, TaskAction } from './api'
 import { TaskRoutingEditor } from './TaskRouting'
 import { WorkflowConversation } from './WorkflowConversation'
 import { useConversationEvents } from './useConversationEvents'
@@ -30,200 +22,7 @@ import { DecisionInspector } from './DecisionInspector'
 import { TaskBrowserPane } from './TaskBrowserPane'
 import { BrowserDivider } from './BrowserDivider'
 import type { BrowserAnnotation } from './browserApi'
-
-const states: Record<RunState, string> = {
-  queued: 'Queued',
-  running: 'Running',
-  succeeded: 'Awaiting review',
-  blocked: 'Blocked',
-  failed: 'Failed',
-  cancelled: 'Cancelled',
-  interrupted: 'Interrupted',
-}
-const isActive = (task: Task) =>
-  task.latest_run?.state === 'queued' || task.latest_run?.state === 'running'
-
-async function taskUpdateError(
-  cause: unknown,
-  task: Task,
-  onTask: (task: Task) => void,
-) {
-  if (!(cause instanceof ApiTimeoutError))
-    return cause instanceof Error ? cause.message : 'Could not update the task.'
-  try {
-    onTask(await getTask(task.id, AbortSignal.timeout(5_000)))
-    return 'The update timed out. Check the refreshed task before retrying.'
-  } catch {
-    return 'The update timed out and its status could not be checked. Refresh the task before retrying.'
-  }
-}
-
-export function CardWorkflow({
-  task,
-  expanded,
-  busy,
-  repositories,
-  routing,
-  onBusyChange,
-  onTask,
-  onReview,
-}: {
-  task: Task
-  expanded: boolean
-  busy: boolean
-  repositories: Repository[]
-  routing: Routing | null
-  onBusyChange: (busy: boolean) => void
-  onTask: (task: Task) => void
-  onReview: (task: Task) => void
-}) {
-  const [error, setError] = useState('')
-  const run = task.latest_run
-  const readiness = useProjectReadiness(
-    task.project?.id,
-    expanded && task.status === 'backlog' && !run,
-  )
-  const canExecute = readiness
-    ? readiness.state === 'ready'
-    : Boolean(task.repository)
-  const repository = repositories.find((item) => item.id === task.repository)
-  async function change(operation: () => Promise<Task>) {
-    onBusyChange(true)
-    setError('')
-    try {
-      onTask(await operation())
-    } catch (cause) {
-      setError(await taskUpdateError(cause, task, onTask))
-    } finally {
-      onBusyChange(false)
-    }
-  }
-  return (
-    <div className="card-workflow">
-      <p className="workflow-hint">
-        {routing?.approaches.find((mode) => mode.id === task.routing_mode)
-          ?.label ?? 'Routing needed'}
-        {task.frontier_agent
-          ? ` - ${agentLabel(task.frontier_agent, routing)}`
-          : ''}
-      </p>
-      {(task.workspace_mode === 'local' || task.base_branch) && (
-        <p className="workflow-hint">
-          {task.workspace_mode === 'local'
-            ? 'Local checkout'
-            : `New worktree from ${task.base_branch}`}
-        </p>
-      )}
-      {task.status === 'backlog' ? (
-        <>
-          <button
-            type="button"
-            className="button button-secondary step-button"
-            disabled={
-              busy ||
-              isActive(task) ||
-              !canExecute ||
-              !task.routing_mode ||
-              Boolean(run && run.state !== 'succeeded')
-            }
-            onClick={() => void change(() => performAction(task, 'start'))}
-          >
-            {busy ? 'Starting…' : 'Start planning'}
-          </button>
-          {!run ? (
-            <>
-              <button
-                type="button"
-                className="button button-quiet step-button"
-                disabled={busy || !canExecute || !task.routing_mode}
-                onClick={() =>
-                  void change(async () => {
-                    const updated = await performAction(task, 'refine')
-                    onReview(updated)
-                    return updated
-                  })
-                }
-              >
-                Refine task
-              </button>
-              <p className="workflow-hint">
-                Optional: clarify the goal first. Starting refinement fixes this
-                task's project and agent choices.
-              </p>
-            </>
-          ) : (
-            <>
-              <p className={`run-state state-${run.state}`}>
-                Refinement:{' '}
-                {run.state === 'succeeded'
-                  ? 'Ready to plan'
-                  : states[run.state]}
-              </p>
-              <button
-                className="button button-secondary step-button"
-                onClick={() => onReview(task)}
-              >
-                View refinement
-              </button>
-            </>
-          )}
-          {!task.routing_mode && (
-            <p className="workflow-hint">
-              Open the task title to choose routing.
-            </p>
-          )}
-          {!canExecute && (
-            <p className="workflow-hint">
-              {readiness?.message ??
-                'Open the task title to choose a Git project.'}
-            </p>
-          )}
-        </>
-      ) : (
-        <>
-          <p className="repository-name" title={repository?.path}>
-            {repository?.name}
-          </p>
-          <p
-            className={`run-state state-${task.completed_at ? 'approved' : run?.state}`}
-          >
-            {task.completed_at
-              ? 'Approved'
-              : task.status === 'final_approval'
-                ? 'Awaiting final approval'
-                : run
-                  ? states[run.state]
-                  : 'Ready'}
-            {run && (
-              <span>
-                {agentLabel(run.agent, routing)} · Run {run.sequence}
-              </span>
-            )}
-          </p>
-          {run?.error && (
-            <p className="feedback feedback-error form-error">{run.error}</p>
-          )}
-          <button
-            type="button"
-            className="button button-secondary step-button"
-            onClick={() => onReview(task)}
-          >
-            {task.completed_at
-              ? 'View history'
-              : isActive(task)
-                ? 'View run'
-                : 'Review step'}
-          </button>
-        </>
-      )}
-      {error && (
-        <p role="alert" className="feedback feedback-error form-error">
-          {error}
-        </p>
-      )}
-    </div>
-  )
-}
+import { isActive, taskUpdateError } from './taskUpdate'
 
 export function TaskWorkspacePage({
   taskId,
@@ -235,9 +34,14 @@ export function TaskWorkspacePage({
   selectedRunId: string | null
 }) {
   const [history, setHistory] = useState<TaskFlowData | null>(null)
+  const archiveLoaded = useRef(false)
+  const archiveRequest = useRef<AbortController | null>(null)
+  const [archiveBusy, setArchiveBusy] = useState(false)
+  const [archiveError, setArchiveError] = useState('')
   const [taskUpdate, setTaskUpdate] = useState<Task | null>(null)
   const [routing, setRouting] = useState<Routing | null>(null)
   const flowEtag = useRef<string | undefined>(undefined)
+  const flowHistoryToken = useRef<string | undefined>(undefined)
   const [workspaceResult, setWorkspaceResult] = useState<{
     revision: number
     fingerprint: string | null
@@ -277,6 +81,11 @@ export function TaskWorkspacePage({
     BrowserAnnotation[]
   >([])
   const [inspectedRunId, setInspectedRunId] = useState(selectedRunId)
+  const [inspectedRun, setInspectedRun] = useState<Run>()
+  const [inspectError, setInspectError] = useState('')
+  const selectedAttempt = history?.runs.find(
+    (attempt) => attempt.id === inspectedRunId,
+  )
   const acting = useRef(false)
   const task =
     taskUpdate && taskUpdate.revision > (history?.revision ?? -1)
@@ -291,6 +100,72 @@ export function TaskWorkspacePage({
       : null
   const workspaceFingerprint = currentWorkspace?.fingerprint
   const workspaceError = currentWorkspace?.error ?? ''
+
+  useEffect(() => () => archiveRequest.current?.abort(), [taskId])
+
+  useEffect(() => {
+    setInspectError('')
+    if (!inspectedRunId || selectedAttempt) return
+    const controller = new AbortController()
+    void getHistoricalRun(taskId, inspectedRunId, controller.signal).then(
+      (attempt) => {
+        if (!controller.signal.aborted) setInspectedRun(attempt)
+      },
+      (cause) => {
+        if (!controller.signal.aborted)
+          setInspectError(
+            cause instanceof Error
+              ? cause.message
+              : 'Could not load the attempt.',
+          )
+      },
+    )
+    return () => controller.abort()
+  }, [taskId, inspectedRunId, selectedAttempt])
+
+  async function loadOlderRuns() {
+    const before = history?.older_before
+    if (!before || archiveRequest.current) return false
+    const previouslyVisible = history.runs
+    const controller = new AbortController()
+    archiveRequest.current = controller
+    setArchiveBusy(true)
+    setArchiveError('')
+    try {
+      const page = await getOlderRuns(taskId, before, controller.signal)
+      if (controller.signal.aborted) return false
+      archiveLoaded.current = true
+      setHistory((current) => {
+        if (!current) return current
+        const byId = new Map(
+          [...page.runs, ...previouslyVisible, ...current.runs].map(
+            (attempt) => [attempt.id, attempt],
+          ),
+        )
+        return {
+          ...current,
+          runs: [...byId.values()].sort(
+            (left, right) => right.sequence - left.sequence,
+          ),
+          older_before: page.older_before,
+        }
+      })
+      return page.runs.length > 0
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        setArchiveError(
+          cause instanceof Error
+            ? cause.message
+            : 'Could not load older attempts.',
+        )
+      return false
+    } finally {
+      if (archiveRequest.current === controller) {
+        archiveRequest.current = null
+        if (!controller.signal.aborted) setArchiveBusy(false)
+      }
+    }
+  }
 
   useEffect(() => {
     const media = window.matchMedia('(min-width: 1101px)')
@@ -318,16 +193,50 @@ export function TaskWorkspacePage({
           taskId,
           controller.signal,
           flowEtag.current,
+          flowHistoryToken.current,
         )
         if (controller.signal.aborted) return
         flowEtag.current = update.etag ?? undefined
-        if (update.data) setHistory(update.data)
+        const fresh = update.data
+        if (fresh) {
+          flowHistoryToken.current = fresh.history_token
+          setHistory((current) => {
+            if (!current) return fresh
+            const previous = new Map(
+              current.runs.map((attempt) => [attempt.id, attempt]),
+            )
+            const runs = fresh.runs.map((attempt) => {
+              const prior = previous.get(attempt.id)
+              previous.delete(attempt.id)
+              return prior &&
+                attempt.id !== fresh.latest_run_id &&
+                prior.state === attempt.state &&
+                prior.finished_at === attempt.finished_at
+                ? prior
+                : attempt
+            })
+            if (fresh.history_unchanged)
+              return {
+                ...fresh,
+                runs: [...runs, ...previous.values()],
+                decisions: current.decisions,
+                older_before: current.older_before,
+              }
+            if (!archiveLoaded.current) return { ...fresh, runs }
+            return {
+              ...fresh,
+              runs: [...runs, ...previous.values()],
+              older_before: current.older_before,
+            }
+          })
+        }
         setLoadError('')
       } catch (cause) {
         if (controller.signal.aborted) return
         missing = cause instanceof ApiError && cause.status === 404
         if (missing) {
           flowEtag.current = undefined
+          flowHistoryToken.current = undefined
           setHistory(null)
           setTaskUpdate(null)
         }
@@ -363,11 +272,13 @@ export function TaskWorkspacePage({
           controller.signal,
         )
         if (controller.signal.aborted) return
-        setWorkspaceResult({
-          revision: checkedRevision,
-          fingerprint,
-          error: '',
-        })
+        setWorkspaceResult((current) =>
+          current?.revision === checkedRevision &&
+          current.fingerprint === fingerprint &&
+          !current.error
+            ? current
+            : { revision: checkedRevision, fingerprint, error: '' },
+        )
       } catch (cause) {
         if (!controller.signal.aborted) {
           setWorkspaceResult({
@@ -579,6 +490,7 @@ export function TaskWorkspacePage({
                 !inspectorOpen ||
                 Boolean(inspectedRunId && inspectedRunId !== run?.id)
               }
+              approvalInThread={browserDocked}
               focusRequest={focusComposer}
               browserAnnotations={browserAnnotations}
               onRemoveBrowserAnnotation={(id) =>
@@ -589,6 +501,9 @@ export function TaskWorkspacePage({
               onClearBrowserAnnotations={() => setBrowserAnnotations([])}
               task={task}
               history={liveHistory ?? history}
+              archiveBusy={archiveBusy}
+              archiveError={archiveError}
+              onLoadOlder={loadOlderRuns}
               conversationRevision={reload}
               run={run}
               routing={routing}
@@ -690,8 +605,12 @@ export function TaskWorkspacePage({
               history={history}
               onInspectRun={setInspectedRunId}
               run={
-                history.runs.find((attempt) => attempt.id === inspectedRunId) ??
-                run
+                inspectedRunId
+                  ? (selectedAttempt ??
+                    (inspectedRun?.id === inspectedRunId
+                      ? inspectedRun
+                      : undefined))
+                  : run
               }
               routing={routing}
               historical={Boolean(inspectedRunId && inspectedRunId !== run?.id)}
@@ -723,7 +642,7 @@ export function TaskWorkspacePage({
                   setFocusComposer((value) => value + 1)
                 } else void act(descriptor.action)
               }}
-              error={error}
+              error={inspectError || error}
               onConversation={() => {
                 setInspectorOpen(
                   window.matchMedia('(min-width: 1101px)').matches,

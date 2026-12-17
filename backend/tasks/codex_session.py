@@ -83,6 +83,8 @@ def execute_codex(turn, pool):
                     {**item, "type": item_type, "exit_code": item.get("exitCode")},
                 )
             if method == "item/completed" and item_type == "agent_message":
+                if item.get("id") != item_id:
+                    live.flush(force=True)
                 result = item.get("text")
                 live.reply(result)
         elif method == "thread/tokenUsage/updated":

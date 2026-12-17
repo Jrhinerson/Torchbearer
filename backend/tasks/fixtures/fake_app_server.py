@@ -97,7 +97,8 @@ for line in sys.stdin:
                 if command.get("method") == "turn/interrupt":
                     respond(command, {})
                     sys.exit()
-        time.sleep(0.22)
+        if interactive:
+            time.sleep(0.22)
         result = {
             "outcome": "complete",
             "summary": f"Turn {count} is ready for review",

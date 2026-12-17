@@ -46,6 +46,25 @@ async function openComposer(page: Page) {
   return dialog
 }
 
+async function composerBounds(dialog: Locator) {
+  // Workflow content can resize and recenter the dialog between browser calls.
+  return dialog.getByRole('form').evaluate((form) => {
+    const bounds = (element: Element) => {
+      const { bottom, height, left, right, top, width } =
+        element.getBoundingClientRect()
+      return { bottom, height, left, right, top, width }
+    }
+    return {
+      form: bounds(form),
+      title: bounds(form.querySelector('#task-title')!),
+      description: bounds(form.querySelector('#task-description')!),
+      details: bounds(
+        form.querySelector('section[aria-label="Task details"]')!,
+      ),
+    }
+  })
+}
+
 function luminance(color: string) {
   const channels = color.startsWith('#')
     ? [1, 3, 5].map((offset) => parseInt(color.slice(offset, offset + 2), 16))
@@ -383,22 +402,19 @@ test('places the title above a wider description and a details column', async ({
   await page.setViewportSize({ width: 1280, height: 900 })
   await seedBoard(page)
   const dialog = await openComposer(page)
-  const title = dialog.getByRole('textbox', { name: 'Title' })
   const description = dialog.getByRole('textbox', { name: 'Description' })
   const details = dialog.getByRole('region', { name: 'Task details' })
   const project = details.getByRole('button', { name: /^Project optional/ })
 
-  const titleBounds = (await title.boundingBox())!
-  const descriptionBounds = (await description.boundingBox())!
-  const detailsBounds = (await details.boundingBox())!
-  const formBounds = (await dialog.getByRole('form').boundingBox())!
-  expect(titleBounds.width).toBeLessThanOrEqual(formBounds.width / 2)
-  expect(titleBounds.y + titleBounds.height).toBeLessThan(detailsBounds.y)
-  expect(titleBounds.y + titleBounds.height).toBeLessThan(descriptionBounds.y)
-  expect(descriptionBounds.x + descriptionBounds.width).toBeLessThan(
-    detailsBounds.x,
-  )
-  expect(descriptionBounds.width).toBeGreaterThan(detailsBounds.width)
+  await expect(
+    dialog.getByRole('combobox', { name: 'Work type' }),
+  ).toBeEnabled()
+  const collapsed = await composerBounds(dialog)
+  expect(collapsed.title.width).toBeLessThanOrEqual(collapsed.form.width / 2)
+  expect(collapsed.title.bottom).toBeLessThan(collapsed.details.top)
+  expect(collapsed.title.bottom).toBeLessThan(collapsed.description.top)
+  expect(collapsed.description.right).toBeLessThan(collapsed.details.left)
+  expect(collapsed.description.width).toBeGreaterThan(collapsed.details.width)
 
   await page.keyboard.press('Tab')
   await expect(description).toBeFocused()
@@ -409,16 +425,13 @@ test('places the title above a wider description and a details column', async ({
   await expect(
     dialog.getByRole('searchbox', { name: 'Search projects' }),
   ).toBeVisible()
-  const expandedDetails = (await details.boundingBox())!
-  const expandedDescription = (await description.boundingBox())!
-  expect(expandedDetails.height).toBeGreaterThan(detailsBounds.height)
-  expect(expandedDescription.height).toBeGreaterThan(descriptionBounds.height)
+  const expanded = await composerBounds(dialog)
+  expect(expanded.details.height).toBeGreaterThan(collapsed.details.height)
+  expect(expanded.description.height).toBeGreaterThan(
+    collapsed.description.height,
+  )
   expect(
-    Math.abs(
-      expandedDetails.y +
-        expandedDetails.height -
-        (expandedDescription.y + expandedDescription.height),
-    ),
+    Math.abs(expanded.details.bottom - expanded.description.bottom),
   ).toBeLessThanOrEqual(1)
 })
 
@@ -432,16 +445,10 @@ test('stacks the dialog and keeps long content and error actions reachable at 32
   await title.fill('A'.repeat(200))
   await expect(title).toHaveCSS('font-size', '16px')
   await expectFits(page, dialog)
-  const description = dialog.getByRole('textbox', { name: 'Description' })
-  const details = dialog.getByRole('region', { name: 'Task details' })
-  const descriptionBounds = (await description.boundingBox())!
-  const detailsBounds = (await details.boundingBox())!
-  const titleBounds = (await title.boundingBox())!
-  expect(titleBounds.width).toBe(descriptionBounds.width)
-  expect(descriptionBounds.y + descriptionBounds.height).toBeLessThan(
-    detailsBounds.y,
-  )
-  expect(descriptionBounds.width).toBe(detailsBounds.width)
+  const bounds = await composerBounds(dialog)
+  expect(bounds.title.width).toBe(bounds.description.width)
+  expect(bounds.description.bottom).toBeLessThan(bounds.details.top)
+  expect(bounds.description.width).toBe(bounds.details.width)
   await page.route('**/api/v1/tasks/', (route) =>
     route.fulfill({
       status: 400,

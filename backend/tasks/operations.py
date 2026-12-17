@@ -3,15 +3,23 @@
 import hashlib
 import json
 from collections import Counter
+from datetime import datetime
+from functools import lru_cache
+from uuid import UUID
 
 from django.conf import settings
-from django.db.models import Prefetch, Q
+from django.core import signing
+from django.db import connections
+from django.db.models import Count, OuterRef, Prefetch, Q, Subquery
 from django.utils import timezone
 from projects.readiness import MESSAGES, project_readiness
+from rest_framework.exceptions import ValidationError
 from workflows.profiles import workflow_snapshot
 
 from .cli import agent_catalog
-from .models import AgentRun, Task
+from .models import AgentRun, BoardPosition, Task
+from .operations_events import changed_tasks
+from .operations_events import version as operations_version
 from .routing import NEXT_STAGE, Stage, agent_for
 from .run_usage import summarize_usage
 from .serializers import DecisionSerializer, RunSerializer, TaskSerializer
@@ -26,10 +34,33 @@ STAGE_LABELS = {
     "retro": "Retrospective",
 }
 GROUPS = ("backlog", "active", "needs_you", "done")
+PAGE_SIZE = 24
+BOARD_CURSOR = "torchbearer.operations.cards.v1"
+HISTORY_PAGE_SIZE = 24
+CARD_FIELDS = (
+    "id",
+    "title",
+    "github_repository",
+    "github_issue_number",
+    "workflow_snapshot",
+    "project__id",
+    "project__name",
+    "project__path",
+    "project__removed",
+    "routing_mode",
+    "frontier_agent",
+    "chat_settings",
+    "status",
+    "revision",
+    "completed_at",
+    "created_at",
+)
 
 
-def task_queryset():
-    return Task.objects.select_related("project").prefetch_related(
+def task_queryset(queryset=None):
+    if queryset is None:
+        queryset = Task.objects.select_related("project")
+    return queryset.prefetch_related(
         Prefetch(
             "runs",
             queryset=AgentRun.objects.only(
@@ -53,10 +84,6 @@ def filtered(queryset, params):
     if project == "none":
         queryset = queryset.filter(project__isnull=True)
     elif project:
-        from uuid import UUID
-
-        from rest_framework.exceptions import ValidationError
-
         try:
             UUID(project)
         except ValueError as error:
@@ -92,6 +119,16 @@ def is_worker_run(run, worker):
     )
 
 
+def operation_group(task, run):
+    if task.completed_at:
+        return "done"
+    if run and run.state in {"queued", "running"}:
+        return "active"
+    if task.routing_mode and task.status == "backlog" and not run:
+        return "backlog"
+    return "needs_you"
+
+
 def projection(task, worker):
     snapshot = workflow_snapshot(task)
     run = latest_run(task)
@@ -106,19 +143,18 @@ def projection(task, worker):
         else owner_for(task, task.status if task.status in Stage.values else "plan")
     )
     state = run.state if run else "ready"
-    if task.completed_at:
-        group, reason = "done", "Approved"
-    elif run and state in {"queued", "running"}:
-        group = "active"
+    group = operation_group(task, run)
+    if group == "done":
+        reason = "Approved"
+    elif group == "active":
         reason = "Stopping" if run.cancel_requested else state.title()
         if not worker["available"]:
             reason += " · worker offline"
     elif task.routing_mode is None:
-        group, reason = "needs_you", "Choose routing"
+        reason = "Choose routing"
     elif task.status == "final_approval":
-        group, reason = "needs_you", "Give final approval"
+        reason = "Give final approval"
     elif run:
-        group = "needs_you"
         if state == "succeeded":
             reason = {
                 "plan": "Approve plan",
@@ -134,9 +170,9 @@ def projection(task, worker):
                 "interrupted": "Review interrupted work",
             }.get(state, "Review task")
     elif task.status == "backlog":
-        group, reason = "backlog", "Ready"
+        reason = "Ready"
     else:
-        group, reason = "needs_you", "Review missing execution history"
+        reason = "Review missing execution history"
     next_stage = NEXT_STAGE.get(task.status)
     if (
         snapshot.get("execution_mode") == "decision"
@@ -241,26 +277,213 @@ def action_descriptors(task, run):
     return actions
 
 
-def overview(params):
-    queryset, filters = filtered(task_queryset(), params)
-    tasks = list(queryset)
-    worker = worker_status()
-    cards = [
-        {**TaskSerializer(task).data, "operations": projection(task, worker)} for task in tasks
-    ]
-    counts = Counter(card["operations"]["group"] for card in cards)
-    agents = agent_catalog()
+def card(task, worker):
+    run = latest_run(task)
+    project = task.project
+    snapshot = workflow_snapshot(task)
+    return {
+        "id": task.id,
+        "title": task.title,
+        "github_repository": task.github_repository,
+        "github_issue_number": task.github_issue_number,
+        "workflow_snapshot": {"name": snapshot["name"], "steps": snapshot.get("steps", [])},
+        "project": {
+            "id": project.id,
+            "name": project.name,
+            "path": project.path,
+            "removed": project.removed,
+        }
+        if project
+        else None,
+        "routing_mode": task.routing_mode,
+        "stage_agents": {stage: owner_for(task, stage) for stage in Stage}
+        if task.routing_mode
+        else {},
+        "status": task.status,
+        "revision": task.revision,
+        "completed_at": task.completed_at,
+        "latest_run": {"id": run.id, "stage": run.stage, "agent": run.agent, "state": run.state}
+        if run
+        else None,
+        "created_at": task.created_at,
+        "operations": projection(task, worker),
+    }
+
+
+def board_positions(tasks, filters):
+    positions = BoardPosition.objects.all()
+    if filters["project"] == "none":
+        positions = positions.filter(project_id__isnull=True)
+    elif filters["project"]:
+        positions = positions.filter(project_id=filters["project"])
+    if filters["q"]:
+        positions = positions.filter(task_id__in=tasks.order_by().values("pk"))
+    return positions
+
+
+def board_summary(positions, tasks, worker, filters):
+    counts = dict.fromkeys(GROUPS, 0)
+    activity = {}
+    for row in positions.values("project_id", "group").annotate(total=Count("pk")):
+        group, total, project = row["group"], row["total"], row["project_id"]
+        counts[group] += total
+        if project and group in {"active", "needs_you"}:
+            activity.setdefault(str(project), {})[group] = total
+    active_tasks = tasks.order_by().values("pk")
+    # The latest-attempt index keeps this bounded even with deep attempt history.
+    latest = AgentRun.objects.filter(task_id=OuterRef("task_id")).order_by("-sequence")
+    runs = (
+        AgentRun.objects.filter(
+            task_id__in=active_tasks,
+            state__in=["queued", "running"],
+            id=Subquery(latest.values("id")[:1]),
+        )
+        .only("id", "agent", "state", "worker_id")
+        .order_by()
+    )
+    queued = Counter()
+    running = Counter()
+    for run in runs:
+        if run.state == "queued":
+            queued[run.agent] += 1
+        if is_worker_run(run, worker):
+            running[run.agent] += 1
+    agents = agent_catalog(discover=False)
     for agent in agents:
-        runs = [latest_run(task) for task in tasks]
-        agent["queued"] = sum(
-            bool(run and run.agent == agent["id"] and run.state == "queued") for run in runs
-        )
-        agent["running"] = sum(
-            bool(run and run.agent == agent["id"] and is_worker_run(run, worker)) for run in runs
-        )
+        agent.update(queued=queued[agent["id"]], running=running[agent["id"]])
     return {
         **({"read_only": True} if settings.DEMO_MODE else {}),
-        "tasks": cards,
+        "counts": counts,
+        "project_activity": activity,
+        "agents": agents,
+        "worker": worker,
+        "observed_at": timezone.now(),
+        "filters": filters,
+    }
+
+
+def board_page(params, view):
+    change_cursor = operations_version()
+    filtered_tasks, filters = filtered(Task.objects.all(), params)
+    positions = board_positions(filtered_tasks, filters)
+    worker = worker_status()
+    if view == "summary":
+        return {
+            **board_summary(positions, filtered_tasks, worker, filters),
+            "change_cursor": change_cursor,
+        }
+
+    group = params.get("group", "")
+    cursor = params.get("cursor", "")
+    try:
+        if (group and group not in GROUPS) or (cursor and not group):
+            raise ValueError
+        limits = {key: int(params.get(f"limit_{key}", PAGE_SIZE)) for key in GROUPS}
+        if any(not 1 <= limit <= 2**31 - 1 for limit in limits.values()):
+            raise ValueError
+        before = None
+        if cursor:
+            saved = signing.loads(cursor, salt=BOARD_CURSOR)
+            if saved["filters"] != filters or saved["group"] != group:
+                raise ValueError
+            created = datetime.fromisoformat(saved["created"])
+            before = Q(created_at__lt=created) | Q(
+                created_at=created, task_id__lt=UUID(saved["id"])
+            )
+        anchor = UUID(params["anchor"]) if params.get("anchor") and not group else None
+        known = set()
+        since = None
+        if "since" in params and not group:
+            since = int(params["since"])
+            known_ids = params.get("known", "").split(",") if params.get("known") else []
+            if not 0 <= since < 2**63 or len(known_ids) > 128:
+                raise ValueError
+            known = {UUID(identifier) for identifier in known_ids}
+    except (ValueError, KeyError, TypeError, signing.BadSignature) as error:
+        raise ValidationError({"page": "Invalid Operations page."}) from error
+
+    cursors = {}
+    selected = {}
+    for key in (group,) if group else GROUPS:
+        page = positions.filter(group=key).order_by("-created_at", "-task_id")
+        if before is not None:
+            page = page.filter(before)
+        limit = PAGE_SIZE if group else limits[key]
+        rows = list(page.values_list("task_id", "created_at")[: limit + 1])
+        if len(rows) > limit:
+            identifier, created = rows[limit - 1]
+            cursors[key] = signing.dumps(
+                {
+                    "filters": filters,
+                    "group": key,
+                    "created": created.isoformat(),
+                    "id": str(identifier),
+                },
+                salt=BOARD_CURSOR,
+            )
+        selected.update(rows[:limit])
+    if anchor and anchor not in selected:
+        row = positions.filter(task_id=anchor).values_list("task_id", "created_at").first()
+        if row:
+            selected[row[0]] = row[1]
+
+    changed = None
+    if since is not None and params.get("worker_available") == str(int(worker["available"])):
+        changed = changed_tasks(since, change_cursor)
+    ids = set(selected)
+    delta = {}
+    if changed is not None:
+        order = sorted(ids, key=lambda task_id: (selected[task_id], task_id), reverse=True)
+        delta["order"] = order
+        ids = (ids - known) | (ids & changed)
+    cards = task_queryset(filtered_tasks.select_related("project").only(*CARD_FIELDS)).filter(
+        pk__in=ids
+    )
+    return {
+        **board_summary(positions, filtered_tasks, worker, filters),
+        "tasks": [card(task, worker) for task in cards],
+        "cursors": cursors,
+        "change_cursor": change_cursor,
+        **delta,
+    }
+
+
+def overview(params):
+    view = params.get("view")
+    if view in {"board", "summary"}:
+        return board_page(params, view)
+    base = Task.objects.select_related("project").only(*CARD_FIELDS) if view == "cards" else None
+    queryset, filters = filtered(task_queryset(base), params)
+    tasks = list(queryset)
+    worker = worker_status()
+    counts = Counter()
+    project_activity = {}
+    queued = Counter()
+    running = Counter()
+    for task in tasks:
+        run = latest_run(task)
+        group = operation_group(task, run)
+        counts[group] += 1
+        if view in {"cards", "summary"} and task.project_id and group in {"active", "needs_you"}:
+            project_activity.setdefault(str(task.project_id), Counter())[group] += 1
+        if run and run.state == "queued":
+            queued[run.agent] += 1
+        if is_worker_run(run, worker):
+            running[run.agent] += 1
+    agents = agent_catalog(discover=view != "cards")
+    for agent in agents:
+        agent["queued"] = queued[agent["id"]]
+        agent["running"] = running[agent["id"]]
+    if view == "cards":
+        task_data = [card(task, worker) for task in tasks]
+    else:
+        task_data = [
+            {**TaskSerializer(task).data, "operations": projection(task, worker)} for task in tasks
+        ]
+    return {
+        **({"read_only": True} if settings.DEMO_MODE else {}),
+        **({"project_activity": project_activity} if view == "cards" else {}),
+        "tasks": task_data,
         "counts": {group: counts[group] for group in GROUPS},
         "agents": agents,
         "worker": worker,
@@ -283,14 +506,14 @@ def current_flow_step(task, run, nodes):
     return {"stage": stage, "node_id": stage_nodes[0]["id"] if len(stage_nodes) == 1 else None}
 
 
-def flow(task):
+def flow_graph(task, runs, decisions, latest, *, find_missing=None):
     snapshot = workflow_snapshot(task)
-    runs = list(task.runs.all())
-    decisions = list(task.decisions.all())
     nodes, edges = [], []
     cutoff = 0
     for stage in Stage.values:
         run = next((run for run in runs if run.stage == stage and run.sequence > cutoff), None)
+        if run is None and find_missing is not None:
+            run = find_missing.filter(stage=stage, sequence__gt=cutoff).first()
         if run:
             cutoff = run.sequence
         accepted = bool(
@@ -375,7 +598,7 @@ def flow(task):
             "state": "accepted"
             if task.completed_at
             else ("waiting" if task.status == "final_approval" else "planned"),
-            "run_id": str(runs[0].id) if runs else None,
+            "run_id": str(latest.id) if latest else None,
         }
     )
     for source, target in zip(nodes, nodes[1:], strict=False):
@@ -414,22 +637,86 @@ def flow(task):
                     "decision_id": decision.id,
                 }
             )
-    operation_state = projection(task, worker_status())
+    return nodes, edges
+
+
+@lru_cache(maxsize=16)
+def recent_history(task, latest, _generation, _database):
+    # A task's persisted revision changes whenever historical evidence or finished usage changes.
+    decisions = list(task.decisions.all())
+    older = (
+        list(task.runs.filter(sequence__lt=latest.sequence)[:HISTORY_PAGE_SIZE]) if latest else []
+    )
+    visible = older[: HISTORY_PAGE_SIZE - 1]
+    candidate_runs = [latest, *visible] if latest else []
+    nodes, edges = flow_graph(task, candidate_runs, decisions, latest, find_missing=task.runs.all())
+    finished = task.runs.filter(started_at__isnull=False, finished_at__isnull=False).only(
+        "started_at", "finished_at", "usage"
+    )
     return {
-        **({"read_only": True} if settings.DEMO_MODE else {}),
-        "task": {**TaskSerializer(task).data, "operations": operation_state},
-        "task_id": str(task.id),
-        "revision": task.revision,
-        "latest_run_id": str(runs[0].id) if runs else None,
-        "current_step": current_flow_step(task, runs[0] if runs else None, nodes),
         "nodes": nodes,
         "edges": edges,
-        "runs": RunSerializer(runs, many=True).data,
-        "usage_summary": summarize_usage(runs),
-        "decisions": DecisionSerializer(decisions, many=True).data,
+        "runs": list(RunSerializer(visible, many=True).data),
+        "older_before": visible[-1].sequence if len(older) > len(visible) else None,
+        "usage_summary": summarize_usage(finished),
+        "decisions": list(DecisionSerializer(decisions, many=True).data),
+    }
+
+
+def flow(task, *, recent=False, known_history=None):
+    latest = None
+    if recent:
+        latest = task.runs.first()
+        latest_id = str(latest.id) if latest else ""
+        generation = (
+            task.pk,
+            task.revision,
+            latest_id,
+            latest.state if latest else "",
+            latest.started_at if latest else None,
+            latest.finished_at if latest else None,
+            json.dumps(latest.usage, sort_keys=True) if latest else "",
+        )
+        token = hashlib.sha256(str(generation).encode()).hexdigest()
+        database = connections[task._state.db]
+        # A request inside a transaction can see work that later rolls back.
+        load = recent_history.__wrapped__ if database.in_atomic_block else recent_history
+        history = load(task, latest, generation, database.settings_dict["NAME"])
+        unchanged = known_history == token
+        history = {
+            **history,
+            "history_token": token,
+            "history_unchanged": unchanged,
+            "runs": ([RunSerializer(latest).data] if latest else [])
+            + ([] if unchanged else history["runs"]),
+            "decisions": [] if unchanged else history["decisions"],
+        }
+    else:
+        runs = list(task.runs.all())
+        latest = runs[0] if runs else None
+        decisions = list(task.decisions.all())
+        nodes, edges = flow_graph(task, runs, decisions, latest)
+        history = {
+            "nodes": nodes,
+            "edges": edges,
+            "runs": RunSerializer(runs, many=True).data,
+            "usage_summary": summarize_usage(runs),
+            "decisions": DecisionSerializer(decisions, many=True).data,
+        }
+    context = getattr(task, "flow_context", None)
+    worker, task_data = context if context else (worker_status(), TaskSerializer(task).data)
+    operation_state = projection(task, worker)
+    return {
+        **({"read_only": True} if settings.DEMO_MODE else {}),
+        **history,
+        "task": {**task_data, "operations": operation_state},
+        "task_id": str(task.id),
+        "revision": task.revision,
+        "latest_run_id": str(latest.id) if latest else None,
+        "current_step": current_flow_step(task, latest, history["nodes"]),
         "operations": operation_state,
-        "workflow": snapshot,
-        "actions": action_descriptors(task, runs[0] if runs else None),
+        "workflow": workflow_snapshot(task),
+        "actions": action_descriptors(task, latest),
     }
 
 
@@ -457,8 +744,10 @@ def flow_etag(task):
     ).first()
     task.operation_runs = [run] if run else []
     worker = worker_status()
+    task_data = TaskSerializer(task).data
+    task.flow_context = (worker, task_data)
     payload = {
-        "task": TaskSerializer(task).data,
+        "task": task_data,
         "activity": run.activity if run else [],
         "live_text": run.live_text if run else "",
         "log": run.log if run else "",

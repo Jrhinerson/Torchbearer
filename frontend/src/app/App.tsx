@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import AppUpdates from './AppUpdates'
 import type { MouseEvent } from 'react'
 import { locationChanged, navigateTo } from '../lib/navigation'
@@ -7,13 +7,22 @@ import ProjectSidebar from '../features/projects/ProjectSidebar'
 import { projectUrl } from '../features/projects/projectUrl'
 import { TaskDraftProvider } from '../features/tasks/taskDraft'
 import Board from '../features/tasks/Board'
-import { TaskWorkspacePage } from '../features/tasks/TaskWorkflow'
 import { workspacePath } from '../features/tasks/workspaceUrl'
-import WorkflowsPage from '../features/workflows/WorkflowsPage'
-import SettingsPage from '../features/settings/SettingsPage'
 import { AgentActivity } from '../features/tasks/OperationsContext'
 import { OperationsSummaryContext } from '../features/tasks/operationsSummary'
-import { getOperations, type OperationsOverview } from '../features/tasks/api'
+import {
+  getOperationsSummary,
+  watchOperations,
+  type OperationsSummary,
+} from '../features/tasks/api'
+
+const WorkflowsPage = lazy(() => import('../features/workflows/WorkflowsPage'))
+const SettingsPage = lazy(() => import('../features/settings/SettingsPage'))
+const TaskWorkspacePage = lazy(() =>
+  import('../features/tasks/TaskWorkflow').then((module) => ({
+    default: module.TaskWorkspacePage,
+  })),
+)
 
 const pages = [
   {
@@ -58,7 +67,7 @@ export default function App() {
 }
 
 function AppShell() {
-  const [summary, setSummary] = useState<OperationsOverview | null>(null)
+  const [summary, setSummary] = useState<OperationsSummary | null>(null)
   const [{ location, previousPath }, setLocation] = useState(() => ({
     location: new URL(window.location.href),
     previousPath: window.location.pathname,
@@ -111,21 +120,44 @@ function AppShell() {
     if (!inWorkspace) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
+    let stream: EventSource | undefined
+    let refreshing = false
+    let pending = false
+    function onChange() {
+      if (controller.signal.aborted) return
+      if (refreshing) pending = true
+      else {
+        clearTimeout(timer)
+        void refreshSummary()
+      }
+    }
     async function refreshSummary() {
+      refreshing = true
       try {
-        const updated = await getOperations(controller.signal, '', project)
-        if (!controller.signal.aborted) setSummary(updated)
+        const updated = await getOperationsSummary(controller.signal, project)
+        if (!controller.signal.aborted) {
+          setSummary(updated)
+          if (
+            !stream &&
+            !updated.read_only &&
+            updated.change_cursor !== undefined
+          )
+            stream = watchOperations(updated.change_cursor, onChange)
+        }
       } catch {
         // Keep the sidebar's last known activity during a temporary failure.
       } finally {
+        refreshing = false
         if (!controller.signal.aborted)
-          timer = setTimeout(() => void refreshSummary(), 2000)
+          timer = setTimeout(() => void refreshSummary(), pending ? 0 : 2000)
+        pending = false
       }
     }
     void refreshSummary()
     return () => {
       controller.abort()
       clearTimeout(timer)
+      stream?.close()
     }
   }, [inWorkspace, project])
 
@@ -219,30 +251,36 @@ function AppShell() {
           </aside>
           <div className="app-content">
             <main ref={main} tabIndex={-1} aria-label={pageLabel}>
-              {workspaceId ? (
-                <TaskWorkspacePage
-                  key={`${workspaceId}:${selectedRunId ?? ''}`}
-                  taskId={workspaceId}
-                  boardUrl={projectUrl(project)}
-                  selectedRunId={selectedRunId}
-                />
-              ) : Page === Board ? (
-                <Board
-                  scope={project}
-                  expandedTasks={expandedTasks}
-                  onToggleTask={toggleTask}
-                  returningTaskId={returningTaskId}
-                />
-              ) : Page === SettingsPage ? (
-                <SettingsPage projectId={project} />
-              ) : Page ? (
-                <WorkflowsPage />
-              ) : (
-                <section className="placeholder-page">
-                  <h1>Page not found</h1>
-                  <p>Choose a page from the navigation to continue.</p>
-                </section>
-              )}
+              <Suspense
+                fallback={
+                  <p role="status">Loading {pageLabel.toLowerCase()}…</p>
+                }
+              >
+                {workspaceId ? (
+                  <TaskWorkspacePage
+                    key={`${workspaceId}:${selectedRunId ?? ''}`}
+                    taskId={workspaceId}
+                    boardUrl={projectUrl(project)}
+                    selectedRunId={selectedRunId}
+                  />
+                ) : Page === Board ? (
+                  <Board
+                    scope={project}
+                    expandedTasks={expandedTasks}
+                    onToggleTask={toggleTask}
+                    returningTaskId={returningTaskId}
+                  />
+                ) : Page === SettingsPage ? (
+                  <SettingsPage projectId={project} />
+                ) : Page ? (
+                  <WorkflowsPage />
+                ) : (
+                  <section className="placeholder-page">
+                    <h1>Page not found</h1>
+                    <p>Choose a page from the navigation to continue.</p>
+                  </section>
+                )}
+              </Suspense>
             </main>
             <footer className="app-footer">
               <span>Psalm 119:105</span>

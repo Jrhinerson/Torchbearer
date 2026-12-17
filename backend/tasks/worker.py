@@ -108,19 +108,25 @@ class Worker:
         Task.objects.filter(pk__in=abandoned).update(revision=F("revision") + 1)
         self.heartbeat(force=True)
 
-    @transaction.atomic
     def claim(self):
+        queued = AgentRun.objects.filter(state="queued")
+        if self.paused.is_set() or not queued.exists():
+            return None
+        return self.claim_queued(queued)
+
+    @transaction.atomic
+    def claim_queued(self, queued):
         if self.paused.is_set():
             return None
         occupied = set(
             AgentRun.objects.filter(state="running").values_list("workspace_key", flat=True)
         )
-        queued = (
-            AgentRun.objects.filter(state="queued")
-            .select_related("task__repository")
+        candidates = (
+            queued.select_related("task__repository")
+            .only("task_id", "task__workspace_mode", "task__repository__path")
             .order_by("created_at", "id")
         )
-        for run in queued.iterator(chunk_size=32):
+        for run in candidates.iterator(chunk_size=32):
             task = run.task
             if task.workspace_mode == Task.WorkspaceMode.LOCAL and task.repository:
                 path = task.repository.path
@@ -133,16 +139,17 @@ class Worker:
                 state="running", worker_id=self.id, started_at=timezone.now(), workspace_key=key
             ):
                 Task.objects.filter(pk=run.task_id).update(revision=F("revision") + 1)
-                run.refresh_from_db()
+                run = AgentRun.objects.select_related("task__repository", "task__project").get(
+                    pk=run.pk
+                )
                 publish(run, "state")
                 return run
         return None
 
     @transaction.atomic
     def finish(self, run, state, result, error, snapshot, usage):
-        # The final cancellation check shares the write lock with cancellation requests.
-        AgentRun.objects.filter(pk=run.pk, state="running", worker_id=self.id).update(log=F("log"))
-        current = AgentRun.objects.get(pk=run.pk)
+        # SQLite's IMMEDIATE transaction shares the write lock with cancellation requests.
+        current = AgentRun.objects.only("state", "worker_id", "cancel_requested").get(pk=run.pk)
         if current.state != "running" or current.worker_id != self.id:
             return
         if current.cancel_requested:
@@ -186,7 +193,9 @@ class Worker:
             if time.monotonic() - last_check >= 0.2:
                 if single:
                     self.heartbeat(run)
-                cancelled = AgentRun.objects.get(pk=run.pk).cancel_requested
+                cancelled = AgentRun.objects.values_list("cancel_requested", flat=True).get(
+                    pk=run.pk
+                )
                 last_check = time.monotonic()
             return "cancelled" if cancelled else None
 

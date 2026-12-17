@@ -2,10 +2,19 @@ import threading
 
 import pytest
 from django.utils import timezone
+from projects.clone_worker import CloneWorker
 
 from . import worker as worker_module
 from .models import AgentRun, Task, WorkerStatus
 from .worker import Worker
+
+
+@pytest.mark.django_db
+def test_empty_worker_claims_only_read_the_database(django_assert_num_queries):
+    with django_assert_num_queries(2) as queries:
+        assert Worker().claim() is None
+        assert CloneWorker().claim() is None
+    assert all(query["sql"].startswith("SELECT") for query in queries.captured_queries)
 
 
 @pytest.mark.django_db

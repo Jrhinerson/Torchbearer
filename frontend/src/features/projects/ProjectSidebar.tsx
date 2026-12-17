@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { navigateTo } from '../../lib/navigation'
-import type { OperationsOverview } from '../tasks/api'
+import type { OperationsSummary } from '../tasks/api'
 import ProjectIcon from './ProjectIcon'
 import { projectUrl } from './projectUrl'
 import AddProjectPanel from './AddProjectPanel'
@@ -17,7 +17,7 @@ export default function ProjectSidebar({
   summary,
 }: {
   scope: string
-  summary: OperationsOverview | null
+  summary: OperationsSummary | null
 }) {
   const {
     projects,
@@ -126,16 +126,10 @@ export default function ProjectSidebar({
       >
         {link('All projects', '')}
         {visible.map((project) => {
-          const tasks = summary?.tasks.filter(
-            (task) => task.project?.id === project.id,
-          )
-          const attention = tasks?.some(
-            (task) => task.operations?.group === 'needs_you',
-          )
+          const activity = summary?.project_activity?.[project.id]
+          const attention = Boolean(activity?.needs_you)
           const clone = clones.find((item) => item.project_id === project.id)
-          const active = tasks?.some(
-            (task) => task.operations?.group === 'active',
-          )
+          const active = Boolean(activity?.active)
           return (
             <div key={project.id} className="project-sidebar-row">
               <ProjectIcon project={project} />
