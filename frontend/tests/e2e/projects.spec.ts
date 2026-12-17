@@ -117,6 +117,7 @@ test('saves the checkout and base branch chosen in New Task', async ({
   await page.getByRole('button', { name: 'New Task', exact: true }).click()
   await dialog.getByLabel('Title').fill('Work on the local checkout')
   await expect(checkout.locator('option[value="local"]')).toBeEnabled()
+  await dialog.getByText(/Customize/).click()
   await checkout.selectOption('local')
   await expect(baseBranch).toHaveCount(0)
   const localResponse = save()
@@ -672,9 +673,10 @@ test('adds from the sidebar and scopes the board with saved defaults', async ({
       .filter({ hasText: 'Scoped project' })
       .locator('.project-emblem'),
   ).toHaveText('SP')
-  await projects.getByLabel('Actions for Scoped project').click()
+  await expect(projects.getByLabel('Actions for Scoped project')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
   await projects
-    .getByRole('button', { name: 'Project settings', exact: true })
+    .getByRole('link', { name: 'Scoped project', exact: true })
     .click()
   await expect(page).toHaveURL(/settings\?project=/)
   const form = page.getByRole('form', { name: 'Project defaults' })
@@ -693,6 +695,7 @@ test('adds from the sidebar and scopes the board with saved defaults', async ({
   await expect(task.getByLabel('Work type')).toHaveValue('bug')
   await expect(projectTrigger(task)).toContainText('Scoped project')
   await expect(task.getByLabel('Frontier agent')).toHaveCount(0)
+  await task.getByText(/Customize/).click()
   await task.getByLabel('Approach').selectOption('hybrid')
   await task.getByLabel('Frontier agent').selectOption('claude')
   await task.getByLabel('Work type').selectOption('maintenance')
@@ -725,9 +728,11 @@ test('adds from the sidebar and scopes the board with saved defaults', async ({
     .getByRole('link', { name: 'All projects', exact: true })
     .click()
   await expect(page).toHaveURL('/')
+  await page.getByRole('button', { name: /^Needs you / }).click()
   await expect(otherProjectTask).toBeVisible()
   await page.goBack()
   await expect(page).toHaveURL(scopedBoard)
+  await page.getByRole('button', { name: /^Backlog / }).click()
   await expect(
     page.getByRole('article', { name: 'Project-scoped task', exact: true }),
   ).toBeVisible()

@@ -60,6 +60,7 @@ export function TaskAgent({
           ?
         </span>
       )}
+      <span className="tile-agent-name">{name}</span>
     </span>
   )
 }

@@ -6,7 +6,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from workflows.profiles import built_in_profile
 
-from .models import AgentRun, Decision, OperationsChange, Task, WorkerStatus
+from .models import AgentRun, ConversationRequest, Decision, OperationsChange, Task, WorkerStatus
 
 pytestmark = pytest.mark.django_db
 
@@ -155,6 +155,30 @@ def test_board_deltas_include_the_moved_card_and_the_new_page_boundary():
         "order" not in reset
         and reset["tasks"] == client.get(endpoint, {"view": "board"}).json()["tasks"]
     )
+
+
+def test_pending_question_moves_card_and_updates_board_delta():
+    task = Task.objects.create(title="Waiting for an answer", status="plan")
+    run = AgentRun.objects.create(
+        task=task, stage="plan", agent="codex", state="running", sequence=1
+    )
+    client = APIClient()
+    endpoint = "/api/v1/operations/"
+    initial = client.get(endpoint, {"view": "board"}).json()
+    assert initial["counts"]["active"] == 1
+    request = ConversationRequest.objects.create(run=run, kind="question", title="Which option?")
+    params = {"view": "board", "known": str(task.id), "worker_available": "0"}
+    waiting = client.get(endpoint, {**params, "since": initial["change_cursor"]}).json()
+    assert waiting["counts"]["needs_you"] == 1
+    assert waiting["counts"]["active"] == 0
+    assert waiting["tasks"][0]["operations"]["request_id"] == str(request.id)
+    assert waiting["tasks"][0]["operations"]["group"] == "needs_you"
+    request.answer = {"choice": "one"}
+    request.save(update_fields=["answer"])
+    resumed = client.get(endpoint, {**params, "since": waiting["change_cursor"]}).json()
+    assert resumed["counts"]["active"] == 1
+    assert resumed["counts"]["needs_you"] == 0
+    assert resumed["tasks"][0]["operations"]["request_id"] is None
 
 
 def test_operations_change_stream_replays_only_committed_changes():

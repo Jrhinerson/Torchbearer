@@ -66,7 +66,7 @@ test('links the CLI account before the first import and reuses it when reopened'
   expect(linkRequests).toBe(1)
 })
 
-test('imports a GitHub issue into an editable task and keeps its card link', async ({
+test('imports a GitHub issue into an editable task and keeps its source link', async ({
   page,
 }) => {
   await page.route('**/api/v1/connections/github/browse/', async (route) => {
@@ -106,6 +106,10 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
   await picker.getByRole('button', { name: 'Next page' }).click()
   await expect(picker.getByText('Maya Chen', { exact: true })).toBeVisible()
   await picker.getByRole('button', { name: '#42 Fix a timeout' }).click()
+  await expect(picker.getByLabel('Issue preview')).toContainText(
+    'Steps to reproduce.',
+  )
+  await picker.getByRole('button', { name: 'Draft in composer' }).click()
 
   const composer = page.getByRole('dialog', { name: 'New task' })
   const titleField = composer.getByLabel('Title')
@@ -149,21 +153,29 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
   await expect(pull).toBeFocused()
 
   const card = page.getByRole('article', { name: title })
-  const metadata = card.locator('.task-project')
-  await expect(metadata).toHaveText('Browser fixture repository #42')
-  const issue = metadata.getByRole('link', { name: 'GitHub #42' })
+  await expect(card.locator('.tile-meta')).toContainText('#42')
+  await page.reload()
+  await expect(
+    page.getByRole('button', { name: 'New Task', exact: true }),
+  ).toBeEnabled()
+  const backlogTab = page.getByRole('button', { name: /^Backlog \d/ })
+  if (await backlogTab.isVisible()) await backlogTab.click()
+  await card.getByRole('link', { name: `Open ${title}`, exact: true }).click()
+  const workspace = page.getByRole('region', {
+    name: title + ' #42',
+    exact: true,
+  })
+  const issue = workspace.getByRole('link', { name: '#42', exact: true })
   await expect(issue).toHaveAttribute(
     'href',
     'https://github.com/octo/project/issues/42',
   )
-  await page.reload()
-  await expect(issue).toBeVisible()
-  await card
-    .getByRole('button', { name: `Expand ${title}`, exact: true })
+  await expect(
+    workspace.getByRole('tabpanel', { name: 'Conversation' }),
+  ).toContainText(description)
+  await workspace
+    .getByRole('button', { name: 'Edit task', exact: true })
     .click()
-  await expect(card).toContainText(description)
-
-  await card.getByRole('button', { name: `Open ${title}`, exact: true }).click()
   const editor = page.getByRole('dialog', { name: 'Edit task', exact: true })
   await expect(
     editor.getByRole('link', { name: 'Open GitHub issue octo/project#42' }),
@@ -176,6 +188,7 @@ test('imports a GitHub issue into an editable task and keeps its card link', asy
     'https://github.com/octo/project/issues/42',
   )
 
+  await workspace.getByRole('button', { name: 'Back to Board' }).click()
   await page.getByRole('button', { name: 'New Task', exact: true }).click()
   await expect(
     composer.getByRole('link', { name: /^Open GitHub issue/ }),
@@ -273,6 +286,7 @@ test('filters a GitHub Projects board across repositories and imports the correc
     picker.getByText('Fix platform timeout', { exact: false }),
   ).toHaveCount(0)
   await toolsIssue.click()
+  await picker.getByRole('button', { name: 'Draft in composer' }).click()
   const composer = page.getByRole('dialog', { name: 'New task' })
   await expect(composer.getByLabel('Title')).toHaveValue('Fix tools timeout')
   await expect(composer.getByLabel('Description')).toHaveValue('Tools details')
@@ -314,4 +328,39 @@ test('keeps repository browsing usable if GitHub Projects needs more access', as
   await expect(
     picker.getByRole('button', { name: 'octo/project' }),
   ).toBeVisible()
+})
+
+test('adds selected issues once and marks duplicates when reopened', async ({
+  page,
+}) => {
+  const items = [51, 52].map((number) => ({
+    repository: 'octo/batch',
+    number,
+    title: 'Batch issue ' + number,
+    body: 'Issue body',
+  }))
+  await page.route('**/api/v1/connections/github/browse/', (route) =>
+    route.fulfill({
+      json: {
+        items: route.request().postDataJSON().repository
+          ? items
+          : [{ name: 'octo/batch' }],
+        has_next: false,
+      },
+    }),
+  )
+  await page.goto('/')
+  const browse = async () => {
+    await page.getByRole('button', { name: 'GitHub', exact: true }).click()
+    await page.getByRole('button', { name: 'octo/batch' }).click()
+  }
+  await browse()
+  for (const item of items)
+    await page.getByLabel('Select octo/batch#' + item.number).check()
+  await page.getByRole('button', { name: 'Add 2 to backlog' }).click()
+  await expect(page.getByRole('article', { name: /Batch issue/ })).toHaveCount(
+    2,
+  )
+  await browse()
+  await expect(page.getByText('Already on board')).toHaveCount(2)
 })

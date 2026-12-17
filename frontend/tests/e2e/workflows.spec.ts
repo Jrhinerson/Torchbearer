@@ -97,7 +97,9 @@ test('lists work types alphabetically and searches assignments', async ({
   await page.goto('/workflows')
   await expect(page.getByRole('article')).toHaveCount(19)
   await expect(page.getByText('15 workflows', { exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText([
+  await expect(
+    page.getByRole('main').getByRole('heading', { level: 2 }),
+  ).toHaveText([
     'Accessibility improvement',
     'API / external integration',
     'Architecture / system design',
@@ -137,10 +139,12 @@ test('lists work types alphabetically and searches assignments', async ({
     name: 'Bug / regression',
     exact: true,
   })
+  await expect(bug.getByRole('combobox')).toHaveValue('diagnose-regression')
+  await expect(bug.getByText('9 steps · 4 approvals')).toBeVisible()
   await expect(
-    bug.getByText('Assigned: Diagnosis and regression testing', {
-      exact: true,
-    }),
+    page
+      .getByRole('article', { name: 'Documentation', exact: true })
+      .getByText('8 steps · 4 approvals'),
   ).toBeVisible()
   const search = page.getByRole('searchbox')
   await search.fill('regression')
@@ -196,38 +200,18 @@ test('fills the content width and stays readable at narrow widths', async ({
   await page.goto('/workflows')
   const cards = page.getByRole('article')
   await expect(cards).toHaveCount(19)
-  const firstWide = (await cards.nth(0).boundingBox())!
-  const secondWide = (await cards.nth(1).boundingBox())!
-  const thirdWide = (await cards.nth(2).boundingBox())!
-  const fourthWide = (await cards.nth(3).boundingBox())!
-  expect(Math.abs(firstWide.y - secondWide.y)).toBeLessThan(1)
-  expect(Math.abs(firstWide.y - thirdWide.y)).toBeLessThan(1)
-  expect(secondWide.x).toBeGreaterThanOrEqual(firstWide.x + firstWide.width)
-  expect(thirdWide.x).toBeGreaterThanOrEqual(secondWide.x + secondWide.width)
-  expect(fourthWide.y).toBeGreaterThanOrEqual(firstWide.y + firstWide.height)
-  await page.setViewportSize({ width: 1920, height: 1000 })
-  await expect
-    .poll(() =>
-      page.locator('main').evaluate((main) => {
-        const right =
-          main.getBoundingClientRect().right -
-          parseFloat(getComputedStyle(main).paddingRight)
-        const fourthCard = main.querySelectorAll('article')[3]
-        return Math.abs(fourthCard.getBoundingClientRect().right - right)
-      }),
-    )
-    .toBeLessThan(1)
-  await page.setViewportSize({ width: 1280, height: 900 })
-  const firstMedium = (await cards.nth(0).boundingBox())!
-  const secondMedium = (await cards.nth(1).boundingBox())!
-  const thirdMedium = (await cards.nth(2).boundingBox())!
-  expect(Math.abs(firstMedium.y - secondMedium.y)).toBeLessThan(1)
-  expect(secondMedium.x).toBeGreaterThanOrEqual(
-    firstMedium.x + firstMedium.width,
-  )
-  expect(thirdMedium.y).toBeGreaterThanOrEqual(
-    firstMedium.y + firstMedium.height,
-  )
+  for (const width of [1600, 1920, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    const first = (await cards.nth(0).boundingBox())!
+    const next = (await cards.nth(1).boundingBox())!
+    expect(next.x).toBeGreaterThan(first.x + first.width)
+    expect(next.y).toBe(first.y)
+    const grid = (await page
+      .getByRole('list', { name: 'Work types' })
+      .boundingBox())!
+    const content = (await page.getByRole('main').boundingBox())!
+    expect(grid.width).toBeGreaterThan(content.width - 80)
+  }
   await page.setViewportSize({ width: 320, height: 700 })
   const firstNarrow = (await cards.nth(0).boundingBox())!
   const secondNarrow = (await cards.nth(1).boundingBox())!
@@ -262,7 +246,7 @@ test('reassigns, cancels, restores recommendations, and persists after refresh',
   const select = bug.getByRole('combobox')
   const save = bug.getByRole('button', { name: 'Save', exact: true })
   await expect(select.getByRole('option')).toHaveCount(15)
-  await expect(save).toBeDisabled()
+  await expect(save).toHaveCount(0)
   await select.selectOption('test-driven')
   await expect(bug.getByText('Unsaved change', { exact: true })).toBeVisible()
   await bug.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -413,4 +397,30 @@ test('supports keyboard reassignment and captures the management layout', async 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.evaluate(() => window.scrollTo(0, 0))
   await page.screenshot({ path: testInfo.outputPath('workflows-mobile.png') })
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true)
+  const first = page.getByRole('article').first()
+  await first.getByRole('button', { name: /^Edit workflow/ }).click()
+  await expect(page.getByRole('tab', { name: 'Workflow map' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+})
+
+test('saves pending changes across filters', async ({ page }) => {
+  await page.goto('/workflows')
+  const rows = page.getByRole('article')
+  const first = rows.nth(0).getByRole('combobox')
+  const second = rows.nth(1).getByRole('combobox')
+  await first.selectOption('plan-execute')
+  await second.selectOption('plan-execute')
+  await page.getByRole('searchbox').fill('accessibility')
+  await page.getByRole('button', { name: 'Save 2 changes' }).click()
+  await expect(page.getByText('Saved 2 assignments.')).toBeVisible()
+  await page.reload()
+  await expect(first).toHaveValue('plan-execute')
+  await expect(second).toHaveValue('plan-execute')
 })

@@ -65,6 +65,7 @@ def worker_status():
             row and row.running and row.heartbeat > timezone.now() - timedelta(seconds=20)
         ),
         "heartbeat": row.heartbeat if row else None,
+        "capacity": settings.TORCHBEARER_CONCURRENT_TASKS,
         "active_run": row.active_run_id if row else None,
         "worker_id": row.worker_id if row else None,
     }

@@ -390,3 +390,74 @@
   color: var(--color-text-muted);
   font-size: var(--text-compact);
 }
+
+.browser-toolbar,
+.browser-context {
+  padding: 5px 8px;
+  gap: 5px;
+}
+.browser-toolbar .button,
+.browser-toolbar input,
+.task-browser-heading .button,
+.browser-context .button,
+.browser-context .field {
+  min-height: 32px;
+  min-width: 0;
+  padding: 5px 8px;
+  font-size: var(--text-meta);
+}
+.browser-annotation-toolbar {
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  border-top: 1px solid var(--color-border);
+  padding-top: 5px;
+}
+.browser-annotation-toolbar .button[aria-pressed='true'] {
+  background: var(--color-surface-active);
+}
+.browser-address {
+  flex-basis: 12rem;
+}
+.browser-context .viewport-select {
+  width: auto;
+  max-width: 100%;
+}
+.picked-selector {
+  flex: 1 1 7rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+  color: var(--color-primary);
+}
+.browser-annotation-form {
+  background: var(--color-surface-overlay);
+  border-color: var(--color-primary);
+}
+.annotation-chip code {
+  color: var(--color-primary);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-control);
+  padding: 4px 7px;
+  max-width: 6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.annotation-chip .composer-browser-note {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.annotation-chip .composer-browser-note span:first-child {
+  color: var(--color-primary);
+  font-family: var(--font-mono);
+}
+@media (max-width: 640px) {
+  .browser-toolbar .button,
+  .task-browser-heading .button,
+  .browser-context .button {
+    min-height: 44px;
+  }
+}

@@ -1,186 +1,155 @@
-import { useState } from 'react'
-import type { FormEvent } from 'react'
-import { ApiError } from '../../lib/api'
-import { getWorkType, saveAssignment } from './api'
+import { executionRoute } from '../tasks/workflowLabels'
 import type { WorkflowDefinition, WorkType } from './api'
 
 export function WorkTypeCard({
   workType,
-  index,
   workflows,
-  onUpdate,
+  selected,
+  busy,
+  saving,
+  notice,
+  error,
+  conflict,
+  onChoose,
+  onSave,
+  onReload,
+  onMap,
 }: {
   workType: WorkType
-  index: number
   workflows: WorkflowDefinition[]
-  onUpdate: (workType: WorkType) => void
+  selected: string
+  busy: boolean
+  saving: boolean
+  notice?: string
+  error?: string
+  conflict?: boolean
+  onChoose: (key: string) => void
+  onSave: () => void
+  onReload: () => void
+  onMap: () => void
 }) {
-  const [selected, setSelected] = useState(workType.assigned_workflow)
-  const [pending, setPending] = useState<'save' | 'reload' | null>(null)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [conflict, setConflict] = useState(false)
+  const profile = workflows.find(
+    (item) => item.key === selected,
+  )?.execution_profile
+  const route = profile ? executionRoute(profile) : null
   const changed = selected !== workType.assigned_workflow
-  const busy = pending !== null
-  const selectedWorkflow = workflows.find(
-    (workflow) => workflow.key === selected,
-  )
-  const assigned = workflows.find(
-    (workflow) => workflow.key === workType.assigned_workflow,
-  )
-  const recommended = workflows.find(
-    (workflow) => workflow.key === workType.recommended_workflow,
-  )
-
-  function choose(workflow: string) {
-    setSelected(workflow)
-    setNotice('')
-    if (!conflict) setError('')
-  }
-
-  async function save(event: FormEvent) {
-    event.preventDefault()
-    if (busy || !changed || conflict || !selectedWorkflow) return
-    setPending('save')
-    setError('')
-    setNotice('')
-    try {
-      onUpdate(await saveAssignment(workType, selected))
-      setNotice('Assignment saved.')
-    } catch (cause) {
-      setConflict(cause instanceof ApiError && cause.status === 409)
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'Could not save this assignment.',
-      )
-    } finally {
-      setPending(null)
-    }
-  }
-
-  async function reload() {
-    if (busy) return
-    setPending('reload')
-    setNotice('')
-    try {
-      onUpdate(await getWorkType(workType.key))
-      setConflict(false)
-      setError('')
-      setNotice(
-        'Latest assignment loaded. Review your selection before saving.',
-      )
-    } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'Could not reload this assignment.',
-      )
-    } finally {
-      setPending(null)
-    }
-  }
-
+  const custom = workType.assigned_workflow !== workType.recommended_workflow
+  const label = (key: string) =>
+    workflows.find((w) => w.key === key)?.name ?? 'Workflow unavailable'
   return (
     <article
-      className="surface work-type-card"
-      aria-labelledby={`work-type-${workType.key}`}
+      className="work-type-card surface"
+      aria-labelledby={'work-type-' + workType.key}
+      data-edited={changed}
     >
-      <div className="work-type-main">
-        <div>
-          <span className="work-type-number" aria-hidden="true">
-            {String(index + 1).padStart(2, '0')}
-          </span>
-          <h2 id={`work-type-${workType.key}`}>{workType.name}</h2>
-          <p className="work-type-description">{workType.description}</p>
-          <div className="work-type-badges">
-            <span className="badge">
-              {workType.assigned_workflow === workType.recommended_workflow
-                ? 'Recommended'
-                : 'Custom assignment'}
-            </span>
-            {changed && <span className="badge">Unsaved change</span>}
-          </div>
-        </div>
-        <form
-          className="work-type-assignment"
-          onSubmit={(event) => void save(event)}
-          aria-busy={busy}
+      <header className="work-type-heading">
+        <svg
+          className="assignment-icon"
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          width="26"
+          height="26"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
         >
-          <label className="field-label" htmlFor={`workflow-${workType.key}`}>
-            Workflow
-          </label>
-          <select
-            id={`workflow-${workType.key}`}
-            className="field"
-            aria-label={`Workflow for ${workType.name}`}
-            value={selected}
-            disabled={busy}
-            onChange={(event) => choose(event.target.value)}
-          >
-            {workflows.map((workflow) => (
-              <option key={workflow.key} value={workflow.key}>
-                {workflow.name}
-              </option>
-            ))}
-          </select>
-          <p className="work-type-current">
-            Assigned: {assigned?.name ?? 'Workflow unavailable'}
-          </p>
-          <p className="work-type-recommendation">
-            Recommended: {recommended?.name ?? 'Workflow unavailable'}
-          </p>
-          <div className="work-type-actions">
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          <path d="M6.5 10v5a2.5 2.5 0 0 0 2.5 2.5h5M10 6.5h6a2 2 0 0 1 2 2v2" />
+        </svg>
+        <h2 id={'work-type-' + workType.key}>{workType.name}</h2>
+        {(changed || custom) && (
+          <span className="badge" data-custom={custom}>
+            {changed ? 'Unsaved change' : 'Custom assignment'}
+          </span>
+        )}
+      </header>
+      <label className="work-type-assignment">
+        {changed && (
+          <small className="work-type-current">
+            Assigned: {label(workType.assigned_workflow)}
+          </small>
+        )}
+        <select
+          title={label(selected)}
+          className="field"
+          aria-label={'Workflow for ' + workType.name}
+          value={selected}
+          disabled={busy}
+          onChange={(e) => onChoose(e.target.value)}
+        >
+          {workflows.map((workflow) => (
+            <option value={workflow.key} key={workflow.key}>
+              {workflow.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="work-type-description">{workType.description}</p>
+      <div className="work-type-actions">
+        {route && (
+          <small>
+            {route.length} steps · {route.filter((step) => step.gate).length}{' '}
+            approvals
+          </small>
+        )}
+        {changed ? (
+          <>
             <button
-              type="submit"
-              className="button button-primary"
-              disabled={busy || !changed || conflict || !selectedWorkflow}
-              aria-busy={pending === 'save'}
+              className="button button-secondary"
+              disabled={busy || conflict}
+              onClick={onSave}
             >
-              {pending === 'save' ? 'Saving…' : 'Save'}
+              {saving ? 'Saving…' : 'Save'}
             </button>
             <button
-              type="button"
-              className="button button-secondary"
-              disabled={busy || !changed}
-              onClick={() => choose(workType.assigned_workflow)}
+              className="button button-quiet"
+              disabled={busy}
+              onClick={() => onChoose(workType.assigned_workflow)}
             >
               Cancel
             </button>
-            <button
-              type="button"
-              className="button button-quiet"
-              disabled={busy || selected === workType.recommended_workflow}
-              onClick={() => choose(workType.recommended_workflow)}
-            >
-              Use recommended workflow
-            </button>
-          </div>
-          {error && (
-            <div className="feedback feedback-error" role="alert">
-              <p>{error}</p>
-              {conflict && (
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  disabled={busy}
-                  onClick={() => void reload()}
-                >
-                  {pending === 'reload' ? 'Reloading…' : 'Reload assignment'}
-                </button>
-              )}
-            </div>
-          )}
-          <p className="work-type-notice" role="status">
-            {notice}
-          </p>
-        </form>
+          </>
+        ) : (
+          <button className="button button-quiet" onClick={onMap}>
+            Edit workflow →
+          </button>
+        )}
+        {selected !== workType.recommended_workflow && (
+          <button
+            type="button"
+            title={'Use ' + label(workType.recommended_workflow)}
+            aria-label="Use recommended workflow"
+            className="button button-quiet"
+            disabled={busy}
+            onClick={() => onChoose(workType.recommended_workflow)}
+          >
+            Reset
+          </button>
+        )}
       </div>
       {changed && (
-        <p className="work-type-preview">
-          Save to assign {selectedWorkflow?.name} to this work type.
-        </p>
+        <small className="work-type-preview">
+          Save to assign {label(selected)} to this work type.
+        </small>
       )}
+      {error && (
+        <div role="alert" className="feedback feedback-error">
+          {error}{' '}
+          {conflict && (
+            <button
+              className="button button-secondary"
+              disabled={busy}
+              onClick={onReload}
+            >
+              Reload assignment
+            </button>
+          )}
+        </div>
+      )}
+      <p className="work-type-notice" role="status">
+        {notice}
+      </p>
     </article>
   )
 }

@@ -94,7 +94,7 @@ function Defaults({ project }: { project: Project }) {
 
   return (
     <form
-      className="project-add"
+      className="project-add project-defaults"
       onSubmit={(event) => {
         event.preventDefault()
         void save(defaults, 'defaults')
@@ -287,7 +287,7 @@ export default function ProjectSettings({ projectId }: { projectId: string }) {
         <button
           type="button"
           className="button button-link"
-          onClick={() => navigateTo('/settings')}
+          onClick={() => navigateTo('/settings?section=projects')}
         >
           All project settings
         </button>
@@ -301,7 +301,7 @@ export default function ProjectSettings({ projectId }: { projectId: string }) {
           <button
             type="button"
             className="button button-link"
-            onClick={() => navigateTo('/settings')}
+            onClick={() => navigateTo('/settings?section=projects')}
           >
             All project settings
           </button>

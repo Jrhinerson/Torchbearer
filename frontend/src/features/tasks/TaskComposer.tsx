@@ -5,7 +5,16 @@ import { getProjectBranches } from '../projects/api'
 import type { Project, ProjectBranches } from '../projects/api'
 import ProjectPicker from '../projects/ProjectPicker'
 import { useProjects } from '../projects/projectState'
-import { createTask, getTask, githubIssueUrl, updateTaskSettings } from './api'
+import { navigateTo } from '../../lib/navigation'
+import { workspaceUrl } from './workspaceUrl'
+import { AgentLogo } from './TaskAgent'
+import {
+  performAction,
+  createTask,
+  getTask,
+  githubIssueUrl,
+  updateTaskSettings,
+} from './api'
 import type { Repository, Routing, Task, TaskSettingsUpdate } from './api'
 import type { GitHubIssue } from './GitHubIssuePicker'
 import { canEditBacklogTask } from './taskCardStatus'
@@ -21,9 +30,12 @@ interface Props {
   mode: TaskComposerMode
   routing: Routing | null
   repositories: Repository[]
+  scope: string
+  onStartError: (message: string) => void
+  onImport?: () => void
   onClose: () => void
   onSave: (task: Task) => void
-  onProjectChange: (project: Project) => void
+  onProjectChange?: (project: Project) => void
 }
 
 function draftFromTask(task: Task): TaskDraft {
@@ -53,6 +65,9 @@ export default function TaskComposer(props: Props) {
 
 function ComposerDialog({
   mode,
+  scope,
+  onImport,
+  onStartError,
   routing,
   repositories,
   onClose,
@@ -78,6 +93,7 @@ function ComposerDialog({
     projectId: string
     info?: ProjectBranches
   }>()
+  const [custom, setCustom] = useState(!!task)
   const [branchAttempt, setBranchAttempt] = useState(0)
   const dialog = useRef<HTMLDialogElement>(null)
   const titleInput = useRef<HTMLInputElement>(null)
@@ -173,14 +189,20 @@ function ComposerDialog({
     const controller = new AbortController()
     void getProjectBranches(projectId, controller.signal).then(
       (info) => {
-        if (!controller.signal.aborted) setBranchLookup({ projectId, info })
+        if (!controller.signal.aborted) {
+          setBranchLookup({ projectId, info })
+          if (baseBranch && !info.branches.includes(baseBranch)) setCustom(true)
+        }
       },
       () => {
-        if (!controller.signal.aborted) setBranchLookup({ projectId })
+        if (!controller.signal.aborted) {
+          setBranchLookup({ projectId })
+          setCustom(true)
+        }
       },
     )
     return () => controller.abort()
-  }, [projectId, cloneState, branchAttempt])
+  }, [projectId, cloneState, branchAttempt, baseBranch])
 
   function restoreProjectDefaults() {
     if (task) {
@@ -227,6 +249,9 @@ function ComposerDialog({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!canSave) return
+    const start =
+      (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') ===
+      'start'
     setSaving(true)
     setSaveError('')
     try {
@@ -248,7 +273,20 @@ function ComposerDialog({
           })
       if (!task && !issueDraft) reset(project)
       onSave(saved)
+      if (start) {
+        try {
+          await performAction(saved, 'start')
+        } catch (cause) {
+          onClose()
+          onStartError(
+            'Task saved. Check the board before retrying planning. ' +
+              (cause instanceof Error ? cause.message : ''),
+          )
+          return
+        }
+      }
       onClose()
+      if (start) navigateTo(workspaceUrl(saved.id, scope))
     } catch (error) {
       if (task && error instanceof ApiError && error.status === 409)
         setConflict('stale')
@@ -273,7 +311,20 @@ function ComposerDialog({
       }}
     >
       <div className="dialog-heading">
-        <h2 id="task-composer-heading">{heading}</h2>
+        <div>
+          <h2 id="task-composer-heading">{heading}</h2>
+          {!task && <small>Create &amp; route work</small>}
+        </div>
+        {!task && !issue && onImport && (
+          <button
+            type="button"
+            className="button button-quiet composer-import"
+            disabled={formBusy}
+            onClick={onImport}
+          >
+            Import from GitHub
+          </button>
+        )}
         <button
           type="button"
           className="button button-quiet button-icon close-dialog-button"
@@ -336,7 +387,7 @@ function ComposerDialog({
                 else update('description', event.target.value)
               }}
               placeholder="Describe the goal, context, or a useful starting point."
-              rows={8}
+              rows={4}
               maxLength={10000}
               disabled={formBusy}
             />
@@ -352,95 +403,71 @@ function ComposerDialog({
               }}
               disabled={formBusy}
               onBusyChange={setProjectBusy}
-              onProjectChange={onProjectChange}
+              onProjectChange={(project) => onProjectChange?.(project)}
             />
             {legacyRepository && (
               <p className="workflow-hint">
                 Execution repository: {legacyRepository.name}
               </p>
             )}
-            {projectId && (
-              <div className="task-workspace-fields">
-                <div>
-                  <label className="field-label" htmlFor="task-workspace-mode">
-                    Checkout
-                  </label>
-                  <select
-                    id="task-workspace-mode"
-                    className="field"
-                    value={draft.workspaceMode}
-                    onChange={(event) =>
-                      update(
-                        'workspaceMode',
-                        event.target.value === 'local' ? 'local' : 'worktree',
-                      )
-                    }
+            <WorkflowChoice
+              value={workType}
+              legacy={task?.work_type === null}
+              onChange={(value) => {
+                setRefreshWorkflow(false)
+                update('workType', value || null)
+              }}
+              disabled={formBusy}
+              onReady={setWorkflowReady}
+            />
+            <div
+              className="route-pills"
+              role="group"
+              aria-label="Agent routing"
+            >
+              {routing?.agents
+                .filter((a) => a.kind === 'frontier' && a.id !== 'pi')
+                .map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
                     disabled={formBusy}
-                  >
-                    <option value="worktree">New worktree</option>
-                    <option value="local" disabled={!branches?.ready}>
-                      Local checkout
-                    </option>
-                  </select>
-                </div>
-                {!localCheckout && (
-                  <div>
-                    <label className="field-label" htmlFor="task-base-branch">
-                      Base branch
-                    </label>
-                    <select
-                      id="task-base-branch"
-                      className="field"
-                      value={baseBranch}
-                      onChange={(event) =>
-                        update('baseBranch', event.target.value)
+                    title={a.available ? a.label : 'Not installed'}
+                    className="button"
+                    aria-pressed={
+                      routingMode === 'frontier' && frontier === a.id
+                    }
+                    onClick={() => {
+                      if (a.id !== 'pi') {
+                        update('routingMode', 'frontier')
+                        update('frontier', a.id)
                       }
-                      disabled={formBusy || (!branches?.ready && !baseBranch)}
-                    >
-                      <option value="">
-                        {branches?.current_branch
-                          ? `Current checkout (${branches.current_branch})`
-                          : 'Current checkout (HEAD)'}
-                      </option>
-                      {branchUnavailable && (
-                        <option value={baseBranch}>
-                          {baseBranch} (
-                          {branchResult ? 'unavailable' : 'checking…'})
-                        </option>
-                      )}
-                      {branches?.branches.map((branch) => (
-                        <option value={branch} key={branch}>
-                          {branch}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                {localCheckout && branches?.ready && (
-                  <p className="workflow-hint">
-                    Agents work directly in the project folder, including local
-                    changes. Current branch:{' '}
-                    {branches.current_branch ?? 'detached HEAD'}.
-                  </p>
-                )}
-                {branchResult && !branches && (
-                  <p className="workflow-hint" role="status">
-                    Could not load local Git branches.{' '}
-                    <button
-                      type="button"
-                      className="button button-link"
-                      disabled={formBusy}
-                      onClick={() => {
-                        setBranchLookup(undefined)
-                        setBranchAttempt((value) => value + 1)
-                      }}
-                    >
-                      Retry branches
-                    </button>
-                  </p>
-                )}
-              </div>
-            )}
+                    }}
+                  >
+                    <AgentLogo agent={a.id} />
+                    {a.label}
+                  </button>
+                ))}
+              <button
+                type="button"
+                className="button"
+                disabled={formBusy}
+                aria-pressed={routingMode === 'hybrid'}
+                onClick={() => update('routingMode', 'hybrid')}
+              >
+                Hybrid · {frontier} + Pi
+              </button>
+              <button
+                type="button"
+                className="button"
+                disabled={formBusy}
+                aria-pressed={routingMode === 'local_only'}
+                onClick={() => update('routingMode', 'local_only')}
+              >
+                <AgentLogo agent="pi" />
+                Local only
+              </button>
+            </div>
             {project && (
               <div className="project-default-hint">
                 <p className="workflow-hint">
@@ -460,24 +487,121 @@ function ComposerDialog({
                 )}
               </div>
             )}
-            <RoutingFields
-              mode={routingMode}
-              frontier={frontier}
-              routing={routing}
-              disabled={formBusy}
-              onMode={(value) => update('routingMode', value)}
-              onFrontier={(value) => update('frontier', value)}
-            />
-            <WorkflowChoice
-              value={workType}
-              legacy={task?.work_type === null}
-              onChange={(value) => {
-                setRefreshWorkflow(false)
-                update('workType', value || null)
-              }}
-              disabled={formBusy}
-              onReady={setWorkflowReady}
-            />
+
+            <details
+              className="checkout-summary"
+              open={custom}
+              onToggle={(event) => setCustom(event.currentTarget.open)}
+            >
+              <summary>
+                {project
+                  ? localCheckout
+                    ? 'Local checkout'
+                    : 'New worktree from ' +
+                      (baseBranch || branches?.current_branch || 'HEAD')
+                  : 'No project'}{' '}
+                ·{' '}
+                {routingMode === 'local_only'
+                  ? 'Pi'
+                  : routingMode === 'hybrid'
+                    ? frontier + ' → Pi → ' + frontier
+                    : frontier}{' '}
+                · Customize
+              </summary>
+              {projectId && (
+                <div className="task-workspace-fields">
+                  <div>
+                    <label
+                      className="field-label"
+                      htmlFor="task-workspace-mode"
+                    >
+                      Checkout
+                    </label>
+                    <select
+                      id="task-workspace-mode"
+                      className="field"
+                      value={draft.workspaceMode}
+                      onChange={(event) =>
+                        update(
+                          'workspaceMode',
+                          event.target.value === 'local' ? 'local' : 'worktree',
+                        )
+                      }
+                      disabled={formBusy}
+                    >
+                      <option value="worktree">New worktree</option>
+                      <option value="local" disabled={!branches?.ready}>
+                        Local checkout
+                      </option>
+                    </select>
+                  </div>
+                  {!localCheckout && (
+                    <div>
+                      <label className="field-label" htmlFor="task-base-branch">
+                        Base branch
+                      </label>
+                      <select
+                        id="task-base-branch"
+                        className="field"
+                        value={baseBranch}
+                        onChange={(event) =>
+                          update('baseBranch', event.target.value)
+                        }
+                        disabled={formBusy || (!branches?.ready && !baseBranch)}
+                      >
+                        <option value="">
+                          {branches?.current_branch
+                            ? `Current checkout (${branches.current_branch})`
+                            : 'Current checkout (HEAD)'}
+                        </option>
+                        {branchUnavailable && (
+                          <option value={baseBranch}>
+                            {baseBranch} (
+                            {branchResult ? 'unavailable' : 'checking…'})
+                          </option>
+                        )}
+                        {branches?.branches.map((branch) => (
+                          <option value={branch} key={branch}>
+                            {branch}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {localCheckout && branches?.ready && (
+                    <p className="workflow-hint">
+                      Agents work directly in the project folder, including
+                      local changes. Current branch:{' '}
+                      {branches.current_branch ?? 'detached HEAD'}.
+                    </p>
+                  )}
+                  {branchResult && !branches && (
+                    <p className="workflow-hint" role="status">
+                      Could not load local Git branches.{' '}
+                      <button
+                        type="button"
+                        className="button button-link"
+                        disabled={formBusy}
+                        onClick={() => {
+                          setBranchLookup(undefined)
+                          setBranchAttempt((value) => value + 1)
+                        }}
+                      >
+                        Retry branches
+                      </button>
+                    </p>
+                  )}
+                </div>
+              )}
+              <RoutingFields
+                mode={routingMode}
+                frontier={frontier}
+                routing={routing}
+                disabled={formBusy}
+                onMode={(value) => update('routingMode', value)}
+                onFrontier={(value) => update('frontier', value)}
+              />
+            </details>
             {task && workType === task.work_type && (
               <p className="workflow-hint">
                 Saved workflow: {task.workflow_snapshot.name} · version{' '}
@@ -523,7 +647,9 @@ function ComposerDialog({
           </button>
           <button
             type="submit"
-            className="button button-primary"
+            className={
+              task ? 'button button-primary' : 'button button-secondary'
+            }
             aria-busy={saving}
             disabled={!canSave}
           >
@@ -536,6 +662,19 @@ function ComposerDialog({
                 : 'Add to backlog'}
             <span aria-hidden="true">↗</span>
           </button>
+          {!task && (
+            <button
+              type="submit"
+              value="start"
+              className="button button-primary"
+              title={
+                !project ? 'Select a Git project to start planning' : undefined
+              }
+              disabled={!canSave || !project || !branches?.ready}
+            >
+              Create &amp; start planning <span aria-hidden="true">→</span>
+            </button>
+          )}
         </div>
       </form>
     </dialog>

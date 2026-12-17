@@ -29,6 +29,7 @@ async function start(page: Page, title: string, description: string) {
 test('streams, steers, answers a question and runs two task worktrees', async ({
   page,
 }, testInfo) => {
+  test.setTimeout(60000)
   test.skip(
     process.env.TORCHBEARER_TEST_NATIVE !== '1',
     'Uses the native App Server fixture.',
@@ -47,8 +48,9 @@ test('streams, steers, answers a question and runs two task worktrees', async ({
     'Check the onboarding workflow in a separate worktree.',
   )
   await page.goto(`/tasks/${first}/workspace`)
-  const question = page.getByRole('region', { name: 'Codex has a question' })
+  const question = page.getByRole('form', { name: 'Codex has a question' })
   await expect(question).toBeVisible()
+  await page.getByRole('tab', { name: 'Conversation', exact: true }).click()
   await expect(page.getByText('I’m checking the workspace.')).toBeVisible()
   const composer = page.getByRole('textbox', {
     name: 'Message your planning agent',
@@ -74,10 +76,10 @@ test('streams, steers, answers a question and runs two task worktrees', async ({
   await expect(
     page.getByRole('list', { name: 'Conversation follow-ups' }),
   ).toContainText('List the checks for a clean install.')
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Workflow$/ })
-    .click()
+  await expect(
+    page.getByRole('button', { name: 'Workflow stages' }),
+  ).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.locator('.workspace-flow')).toBeVisible()
   await page.screenshot({
     path: testInfo.outputPath('interactive-workspace.png'),
   })
@@ -85,29 +87,39 @@ test('streams, steers, answers a question and runs two task worktrees', async ({
   const board = await page.context().newPage()
   await board.setViewportSize({ width: 1440, height: 1000 })
   await board.goto('/')
-  const active = board.getByRole('region', { name: 'Active', exact: true })
-  await expect(active.getByRole('article', { name: firstTitle })).toContainText(
-    'Running',
-  )
+  const waiting = board.getByRole('region', { name: 'Needs you', exact: true })
   await expect(
-    active.getByRole('article', { name: secondTitle }),
-  ).toContainText('Running')
+    waiting.getByRole('article', { name: firstTitle }),
+  ).toContainText('Answer question')
+  await expect(
+    waiting.getByRole('article', { name: secondTitle }),
+  ).toContainText('Answer question')
   await board.screenshot({
     path: testInfo.outputPath('parallel-active-tasks.png'),
   })
   await board.close()
 
-  await question.getByRole('combobox').selectOption('Windows and macOS')
-  await question.getByRole('button', { name: 'Send answer' }).click()
+  await page.getByRole('tab', { name: 'Question', exact: true }).click()
+  await question.getByRole('radio', { name: 'Windows and macOS' }).check()
+  await page.getByRole('button', { name: 'Send answer & resume' }).click()
+  await expect(
+    page.getByRole('tab', { name: 'Question', exact: true }),
+  ).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Conversation', exact: true }).click()
   await expect(
     page
       .getByRole('listitem', { name: 'Plan · Codex · Run 2' })
       .getByText('Turn 2 is ready for review'),
-  ).toBeVisible()
+  ).toBeVisible({ timeout: 20000 })
   await page.goto(`/tasks/${second}/workspace`)
   await expect(
-    page.getByRole('region', { name: 'Codex has a question' }),
+    page.getByRole('form', { name: 'Codex has a question' }),
   ).toBeVisible()
+  await page.getByRole('tab', { name: 'Conversation', exact: true }).click()
   await page.getByRole('button', { name: 'Stop reply' }).click()
+  await expect(
+    page.getByRole('tab', { name: 'Checks', exact: true }),
+  ).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('tab', { name: 'Conversation', exact: true }).click()
   await expect(page.getByText('Reply stopped.')).toBeVisible()
 })

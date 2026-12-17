@@ -204,11 +204,18 @@ async function openPlanning(
     document.documentElement.dataset.theme = value
   }, theme)
   await expect(page.locator('html')).toHaveCSS('color-scheme', theme)
+  const column = page.getByRole('button', {
+    name: completed ? /^Done/ : /^Needs you/,
+  })
+  if ((page.viewportSize()?.width ?? 0) <= 760) await column.click()
   await page
-    .getByRole('button', { name: `Open ${task.title}`, exact: true })
+    .getByRole('link', { name: `Open ${task.title}`, exact: true })
     .click()
   const workspace = page.getByRole('region', { name: task.title, exact: true })
   await expect(workspace).toBeVisible()
+  await workspace
+    .getByRole('tab', { name: 'Conversation', exact: true })
+    .click()
   return workspace
 }
 
@@ -245,6 +252,7 @@ test('keeps settled attempts when a refresh only sends the latest reply', async 
     })
   })
   await page.goto(`/tasks/${task.id}/workspace/`)
+  await page.getByRole('tab', { name: 'Conversation', exact: true }).click()
   const thread = page.getByRole('list', { name: 'Planning conversation' })
   await expect(thread.getByText('Earlier reply', { exact: true })).toBeVisible()
   await expect(
@@ -373,30 +381,15 @@ for (const status of ['backlog', 'retro']) {
         status === 'retro',
       )
       if (width === 320) {
-        const navigation = page.getByRole('navigation', {
-          name: 'Main navigation',
-        })
-        await expect(navigation).toBeVisible()
-        const navBounds = (await navigation.boundingBox())!
-        const workspaceBounds = (await workspace.boundingBox())!
-        expect(navBounds.y + navBounds.height).toBeLessThanOrEqual(
-          workspaceBounds.y,
-        )
-        const projects = page.getByRole('navigation', { name: 'Projects' })
-        const toggle = page.getByRole('button', {
-          name: 'Projects',
-          exact: true,
-        })
-        await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-        const allProjects = projects.getByRole('link', { name: 'All projects' })
-        await expect(allProjects).toBeHidden()
-        await toggle.click()
-        await expect(allProjects).toBeVisible()
-        await toggle.click()
-        await expect(allProjects).toBeHidden()
+        await expect(
+          page.getByRole('navigation', { name: 'Main navigation' }),
+        ).toBeHidden()
+        await expect(
+          workspace.getByRole('button', { name: 'Back to Board' }),
+        ).toBeInViewport()
         expect(
           (await workspace.locator('.workspace-heading').boundingBox())!.height,
-        ).toBeLessThan(160)
+        ).toBeLessThan(210)
         await expect(
           workspace.getByRole('button', { name: 'Browser', exact: true }),
         ).toBeVisible()
@@ -561,7 +554,7 @@ for (const width of [1280, 390, 320]) {
       }
       await workspace.getByRole('button', { name: 'Back to Board' }).click()
       await expect(
-        page.getByRole('button', { name: `Open ${task.title}`, exact: true }),
+        page.getByRole('link', { name: `Open ${task.title}`, exact: true }),
       ).toBeFocused()
       expect(pageErrors).toEqual([])
     })
@@ -572,7 +565,7 @@ const reviewStages = [
   {
     status: 'integrate',
     count: 2,
-    approve: 'Approve implementation & start Code Review',
+    approve: 'Approve & start review',
   },
   {
     status: 'code_review',
@@ -601,9 +594,15 @@ for (const stage of reviewStages) {
       ).toContainText(
         `${stage.status === 'final_approval' ? 'code_review' : stage.status} result`,
       )
+      if (width === 320)
+        await workspace
+          .getByRole('button', { name: /^Review decision/ })
+          .click()
       await expect(
-        workspace.getByRole('button', { name: stage.approve, exact: true }),
+        page.getByRole('button', { name: stage.approve, exact: true }),
       ).toBeEnabled()
+      if (width === 320)
+        await page.getByRole('button', { name: 'Close decision' }).click()
       await expect(composer).toBeInViewport()
       if (width === 1280 && stage.status === 'integrate') {
         const inspector = workspace.getByRole('complementary', {
@@ -695,7 +694,7 @@ for (const width of [1280, 320]) {
     ).toHaveCount(0)
     await workspace.getByRole('button', { name: 'Back to Board' }).click()
     await expect(
-      page.getByRole('button', { name: `Open ${task.title}`, exact: true }),
+      page.getByRole('link', { name: `Open ${task.title}`, exact: true }),
     ).toBeFocused()
   })
 }
@@ -795,9 +794,10 @@ test.describe('agent chat settings', () => {
     await expect(trigger).toBeEnabled()
     await workspace.getByRole('button', { name: 'Back to Board' }).click()
     await page
-      .getByRole('button', { name: `Open ${task.title}`, exact: true })
+      .getByRole('link', { name: `Open ${task.title}`, exact: true })
       .click()
     workspace = page.getByRole('region', { name: task.title, exact: true })
+    await workspace.getByRole('tab', { name: 'Conversation' }).click()
     await expect(
       workspace.getByRole('button', { name: /^Model and thinking:/ }),
     ).toContainText('Example Sol')
@@ -897,6 +897,10 @@ test.describe('agent chat settings', () => {
       expect((await request).postDataJSON().action).toBe(
         action === 'send' ? 'plan_message' : 'retry',
       )
+      await expect(
+        workspace.getByRole('tab', { name: 'Activity' }),
+      ).toHaveAttribute('aria-selected', 'true')
+      await workspace.getByRole('tab', { name: 'Conversation' }).click()
       await expect(
         workspace.getByRole('button', { name: 'Stop reply' }),
       ).toBeVisible()

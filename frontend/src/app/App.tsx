@@ -1,4 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import QuickSwitch from './QuickSwitch'
+import '../features/tasks/taskRedesign.css'
+import {
+  loadWaitingTasks,
+  waitingCount,
+  waitingTasks,
+} from '../features/tasks/waiting'
 import AppUpdates from './AppUpdates'
 import type { MouseEvent } from 'react'
 import { locationChanged, navigateTo } from '../lib/navigation'
@@ -7,13 +14,22 @@ import ProjectSidebar from '../features/projects/ProjectSidebar'
 import { projectUrl } from '../features/projects/projectUrl'
 import { TaskDraftProvider } from '../features/tasks/taskDraft'
 import Board from '../features/tasks/Board'
-import { workspacePath } from '../features/tasks/workspaceUrl'
-import { AgentActivity } from '../features/tasks/OperationsContext'
+import { workspacePath, workspaceUrl } from '../features/tasks/workspaceUrl'
+import {
+  usePreferences,
+  updatePreferences,
+  canUseShortcut,
+} from './preferences'
+import './navigation.css'
 import { OperationsSummaryContext } from '../features/tasks/operationsSummary'
 import {
+  getOperations,
   getOperationsSummary,
+  reconcileOperations,
   watchOperations,
   type OperationsSummary,
+  type OperationsOverview,
+  type TaskCard,
 } from '../features/tasks/api'
 
 const WorkflowsPage = lazy(() => import('../features/workflows/WorkflowsPage'))
@@ -67,14 +83,27 @@ export default function App() {
 }
 
 function AppShell() {
-  const [summary, setSummary] = useState<OperationsSummary | null>(null)
+  const prefs = usePreferences()
+  const [createRequested, requestCreate] = useState(false)
+  const [overview, setOverview] = useState<OperationsSummary | null>(null)
+  const [board, setBoard] = useState<OperationsOverview | null>(null)
+  const [review, setReview] = useState<{
+    project: string
+    tasks: TaskCard[]
+  } | null>(null)
+  const [notice, setNotice] = useState<{ id: string; text: string } | null>(
+    null,
+  )
+  const [monitored, setMonitored] = useState<OperationsOverview | null>(null)
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(null), 8000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
   const [{ location, previousPath }, setLocation] = useState(() => ({
     location: new URL(window.location.href),
     previousPath: window.location.pathname,
   }))
-  const [expandedTasks, setExpandedTasks] = useState<Set<string>>(
-    () => new Set(),
-  )
   const pathname = location.pathname
   const project = location.searchParams.get('project') ?? ''
   const main = useRef<HTMLElement>(null)
@@ -85,6 +114,44 @@ function AppShell() {
   const workspaceId = workspacePath.exec(pathname)?.[1]
   const inWorkspace = Boolean(workspaceId)
   const inOperations = Page === Board || inWorkspace
+  const summary = (Page === Board && !project ? board : overview) ?? board
+  const observed = Page === Board && !project ? board : monitored
+  const previousTasks = useRef<TaskCard[]>([])
+  useEffect(() => {
+    if (!observed) return
+    const previous = previousTasks.current
+    previousTasks.current = observed.tasks
+    if (observed.read_only) return
+    const active = new Set(
+      previous
+        .filter((task) => task.operations?.group === 'active')
+        .map((task) => task.id),
+    )
+    const update = observed.tasks.find(
+      (task) => active.has(task.id) && task.operations?.group === 'needs_you',
+    )
+    if (update) {
+      const reason =
+        update.operations?.request_id || update.latest_run?.state === 'blocked'
+          ? 'Needs an answer'
+          : update.latest_run?.state === 'succeeded'
+            ? 'Ready for review'
+            : 'Needs attention'
+      setNotice({ id: update.id, text: `${reason} · ${update.title}` })
+    }
+  }, [observed])
+  const waiting = waitingCount(
+    summary?.counts.needs_you ?? 0,
+    board?.tasks ?? [],
+  )
+  const reviewing = inWorkspace && location.searchParams.get('review') === '1'
+  const reviewQueue = reviewing
+    ? review?.project === project
+      ? waitingTasks(review.tasks)
+      : waitingTasks(board?.tasks ?? []).filter(
+          (task) => !project || (task.project?.id ?? 'none') === project,
+        )
+    : []
   const selectedRunId = location.searchParams.get('run')
   const pageLabel = workspaceId
     ? 'Task workspace'
@@ -117,12 +184,13 @@ function AppShell() {
   }, [pathname, previousPath, pageLabel])
 
   useEffect(() => {
-    if (!inWorkspace) return
+    if (Page === Board && !project) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
     let stream: EventSource | undefined
     let refreshing = false
     let pending = false
+    let monitoredBoard: OperationsOverview | undefined
     function onChange() {
       if (controller.signal.aborted) return
       if (refreshing) pending = true
@@ -134,15 +202,37 @@ function AppShell() {
     async function refreshSummary() {
       refreshing = true
       try {
-        const updated = await getOperationsSummary(controller.signal, project)
+        const updated = await getOperationsSummary(controller.signal, '')
         if (!controller.signal.aborted) {
-          setSummary(updated)
+          setOverview(updated)
           if (
             !stream &&
             !updated.read_only &&
             updated.change_cursor !== undefined
           )
             stream = watchOperations(updated.change_cursor, onChange)
+        }
+        // Other pages only need enough cards to recognize active work asking for attention.
+        if (
+          !updated.read_only &&
+          (updated.counts.active ||
+            monitoredBoard?.counts.active ||
+            previousTasks.current.some(
+              (task) => task.operations?.group === 'active',
+            ))
+        ) {
+          const response = await getOperations(
+            controller.signal,
+            '',
+            { backlog: 1, done: 1 },
+            undefined,
+            undefined,
+            monitoredBoard,
+          )
+          if (!controller.signal.aborted) {
+            monitoredBoard = reconcileOperations(monitoredBoard, response)
+            setMonitored(monitoredBoard)
+          }
         }
       } catch {
         // Keep the sidebar's last known activity during a temporary failure.
@@ -159,16 +249,45 @@ function AppShell() {
       clearTimeout(timer)
       stream?.close()
     }
-  }, [inWorkspace, project])
+  }, [Page, project])
 
-  function toggleTask(id: string) {
-    setExpandedTasks((current) => {
-      const next = new Set(current)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
+  useEffect(() => {
+    if (!reviewing) return
+    const controller = new AbortController()
+    void loadWaitingTasks(controller.signal, project).then(
+      (tasks) => {
+        if (!controller.signal.aborted) setReview({ project, tasks })
+      },
+      () => {},
+    )
+    return () => controller.abort()
+  }, [reviewing, project, summary?.change_cursor])
+
+  const createTask = useCallback(() => {
+    if (summary?.read_only) return
+    navigateTo(projectUrl(inOperations ? project : ''))
+    requestCreate(true)
+  }, [summary?.read_only, inOperations, project])
+  useEffect(() => {
+    let prefix = 0
+    function handle(event: KeyboardEvent) {
+      const key = event.key.toLowerCase()
+      const go = prefix
+      prefix = 0
+      if (!canUseShortcut(event) || event.altKey || event.repeat) return
+      if (key === 'g') {
+        prefix = Date.now()
+        return
+      }
+      if (key === 'o' && Date.now() - go < 1000) navigateTo('/')
+      else if (key === '?') navigateTo('/settings?section=shortcuts')
+      else if (key === 'n' && !event.shiftKey) createTask()
+      else return
+      event.preventDefault()
+    }
+    window.addEventListener('keydown', handle)
+    return () => window.removeEventListener('keydown', handle)
+  }, [createTask])
 
   function navigate(event: MouseEvent<HTMLAnchorElement>) {
     if (
@@ -188,8 +307,15 @@ function AppShell() {
   }
 
   return (
-    <OperationsSummaryContext.Provider value={setSummary}>
-      <div className="app-shell" data-page={pageKind}>
+    <OperationsSummaryContext.Provider value={project ? null : setBoard}>
+      <div
+        className="app-shell"
+        data-page={pageKind}
+        data-compact={prefs.sidebarCollapsed}
+        data-contrast={prefs.contrast}
+        data-reduce-motion={prefs.reduceMotion}
+        data-focus-outlines={prefs.focusOutlines}
+      >
         <header className="app-header">
           <a
             href="/"
@@ -203,10 +329,73 @@ function AppShell() {
                 <path d="M6.5 15h11l-2.7 4.1h-1.3v3.4h-3v-3.4H9.2L6.5 15Z" />
               </svg>
             </span>
-            Torchbearer
+            <span className="brand-name">Torchbearer</span>
           </a>
-          <AppUpdates />
+          <button
+            type="button"
+            className="button button-quiet sidebar-switch"
+            aria-expanded={!prefs.sidebarCollapsed}
+            aria-label={
+              prefs.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'
+            }
+            onClick={() =>
+              updatePreferences({ sidebarCollapsed: !prefs.sidebarCollapsed })
+            }
+          >
+            <svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              aria-hidden="true"
+            >
+              <rect x="2" y="3" width="20" height="18" rx="2" />
+              <path d="M9 3v18" />
+            </svg>
+          </button>
+          <QuickSwitch
+            project={inOperations ? project : ''}
+            summary={summary}
+            recentTasks={board?.tasks ?? []}
+            onCreate={createTask}
+          />
+          <div className="header-status">
+            {summary && (
+              <span data-online={summary.worker.available}>
+                ●{' '}
+                {summary.read_only
+                  ? 'Demo'
+                  : summary.worker.available
+                    ? 'Worker online'
+                    : 'Worker offline'}
+              </span>
+            )}
+            <AppUpdates />
+          </div>
         </header>
+        {notice && (
+          <div className="task-update-notice surface">
+            <span role="status">{notice.text}</span>
+            <button
+              className="button button-secondary"
+              onClick={() => {
+                navigateTo(workspaceUrl(notice.id, ''))
+                setNotice(null)
+              }}
+            >
+              Open task
+            </button>
+            <button
+              className="button button-quiet"
+              aria-label="Dismiss task update"
+              onClick={() => setNotice(null)}
+            >
+              ×
+            </button>
+          </div>
+        )}
         <div
           className="app-layout"
           data-page={inOperations ? 'operations' : undefined}
@@ -218,6 +407,13 @@ function AppShell() {
                   key={item.href}
                   href={item.href}
                   className="nav-link"
+                  title={item.label}
+                  aria-label={item.label}
+                  aria-description={
+                    item.Component === Board && waiting
+                      ? `${waiting} tasks need you`
+                      : undefined
+                  }
                   aria-current={
                     page === item
                       ? 'page'
@@ -239,15 +435,30 @@ function AppShell() {
                   >
                     {item.icon}
                   </svg>
-                  <span>{item.label}</span>
+                  <span className="desktop-nav-label">{item.label}</span>
+                  {item.Component === Board && (
+                    <span className="mobile-nav-label" aria-hidden="true">
+                      Board
+                    </span>
+                  )}
+                  {item.Component === Board && waiting > 0 && (
+                    <span
+                      className="waiting-count"
+                      aria-label={`${waiting} need you`}
+                    >
+                      {waiting}
+                    </span>
+                  )}
                 </a>
               ))}
             </nav>
             <ProjectSidebar
-              scope={inOperations ? project : 'settings'}
+              scope={
+                inOperations || Page === SettingsPage ? project : 'settings'
+              }
+              settings={Page === SettingsPage}
               summary={summary}
             />
-            {inOperations && <AgentActivity summary={summary} />}
           </aside>
           <div className="app-content">
             <main ref={main} tabIndex={-1} aria-label={pageLabel}>
@@ -262,16 +473,24 @@ function AppShell() {
                     taskId={workspaceId}
                     boardUrl={projectUrl(project)}
                     selectedRunId={selectedRunId}
+                    reviewQueue={reviewQueue}
+                    scope={project}
+                    summary={summary}
                   />
                 ) : Page === Board ? (
                   <Board
+                    createRequested={createRequested}
+                    onCreateHandled={() => requestCreate(false)}
                     scope={project}
-                    expandedTasks={expandedTasks}
-                    onToggleTask={toggleTask}
                     returningTaskId={returningTaskId}
+                    globalSummary={summary}
                   />
                 ) : Page === SettingsPage ? (
-                  <SettingsPage projectId={project} />
+                  <SettingsPage
+                    projectId={project}
+                    summary={summary}
+                    section={location.searchParams.get('section') ?? ''}
+                  />
                 ) : Page ? (
                   <WorkflowsPage />
                 ) : (

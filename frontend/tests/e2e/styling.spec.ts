@@ -33,6 +33,8 @@ async function seedBoard(page: Page) {
     route.fulfill({ json: operationsFixture([sampleTask]) }),
   )
   await page.goto('/')
+  if ((page.viewportSize()?.width ?? 0) <= 760)
+    await page.getByRole('button', { name: /^Backlog/ }).click()
   await expect(
     page.getByRole('article', { name: sampleTask.title }),
   ).toBeVisible()
@@ -146,7 +148,7 @@ test('renders Neutral Dark before JavaScript runs', async ({ browser }) => {
 })
 
 test('restores a saved palette before the app starts', async ({ page }) => {
-  await page.route('**/src/main.tsx', (route) => route.abort())
+  await page.route(/\/src\/main\.tsx(?:\?.*)?$/, (route) => route.abort())
   await page.addInitScript(() => {
     localStorage.setItem(
       'torchbearer:theme',
@@ -274,10 +276,6 @@ for (const { theme, palette } of themeVariants) {
       },
       { theme, palette },
     )
-    await page
-      .getByRole('article', { name: sampleTask.title })
-      .getByRole('button', { name: `Expand ${sampleTask.title}`, exact: true })
-      .click()
     await expect(page.locator('html')).toHaveCSS('color-scheme', theme)
     const canvas = await page.evaluate(() =>
       getComputedStyle(document.documentElement)
@@ -292,9 +290,8 @@ for (const { theme, palette } of themeVariants) {
       '.brand',
       '.column-heading h2',
       '.task-count',
-      '.task-card h3',
-      '.task-description',
-      '.task-footer > span',
+      '.task-tile h3',
+      '.tile-state time',
       '.column-empty-state',
       '.app-footer',
     ]) {
@@ -396,7 +393,7 @@ for (const { theme, palette } of themeVariants) {
   })
 }
 
-test('places the title above a wider description and a details column', async ({
+test('places full-width title and description above project and routing controls', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
@@ -410,11 +407,10 @@ test('places the title above a wider description and a details column', async ({
     dialog.getByRole('combobox', { name: 'Work type' }),
   ).toBeEnabled()
   const collapsed = await composerBounds(dialog)
-  expect(collapsed.title.width).toBeLessThanOrEqual(collapsed.form.width / 2)
-  expect(collapsed.title.bottom).toBeLessThan(collapsed.details.top)
+  expect(collapsed.title.width).toBeCloseTo(collapsed.form.width, 0)
   expect(collapsed.title.bottom).toBeLessThan(collapsed.description.top)
-  expect(collapsed.description.right).toBeLessThan(collapsed.details.left)
-  expect(collapsed.description.width).toBeGreaterThan(collapsed.details.width)
+  expect(collapsed.description.bottom).toBeLessThan(collapsed.details.top)
+  expect(collapsed.description.width).toBeCloseTo(collapsed.details.width, 0)
 
   await page.keyboard.press('Tab')
   await expect(description).toBeFocused()
@@ -427,12 +423,7 @@ test('places the title above a wider description and a details column', async ({
   ).toBeVisible()
   const expanded = await composerBounds(dialog)
   expect(expanded.details.height).toBeGreaterThan(collapsed.details.height)
-  expect(expanded.description.height).toBeGreaterThan(
-    collapsed.description.height,
-  )
-  expect(
-    Math.abs(expanded.details.bottom - expanded.description.bottom),
-  ).toBeLessThanOrEqual(1)
+  expect(expanded.description.height).toEqual(collapsed.description.height)
 })
 
 test('stacks the dialog and keeps long content and error actions reachable at 320px', async ({

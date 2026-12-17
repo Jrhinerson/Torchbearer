@@ -79,8 +79,14 @@ async function checkPlanning(
     })
   }, repositoryPath)
   const card = board.getByRole('article', { name: task.title, exact: true })
-  await card.getByRole('button', { name: `Expand ${task.title}` }).click()
   await card
+    .getByRole('link', { name: `Open ${task.title}`, exact: true })
+    .click()
+  const workspace = board.getByRole('region', {
+    name: task.title,
+    exact: true,
+  })
+  await workspace
     .getByRole('button', { name: 'Start planning', exact: true })
     .click()
   try {

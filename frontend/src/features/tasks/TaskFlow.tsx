@@ -1,6 +1,10 @@
-import { agentLabel } from './api'
-import { useId, useLayoutEffect, useRef, useState } from 'react'
-import type { Routing, TaskFlowData } from './api'
+import { useLayoutEffect, useRef, useState } from 'react'
+import {
+  agentLabel,
+  type FlowNode,
+  type Routing,
+  type TaskFlowData,
+} from './api'
 import { AgentLogo } from './TaskAgent'
 import { taskStageLabel } from './workflowLabels'
 
@@ -12,165 +16,181 @@ const stateLabel = (state: string) =>
     planned: 'Planned',
   })[state] ?? state.replaceAll('_', ' ')
 
+// Let long names reserve space for two balanced lines in the horizontal row.
+function stepName(label: string) {
+  const words = label.split(' ')
+  if (words.length < 3) return label
+  const distance = (at: number) =>
+    Math.abs(
+      words.slice(0, at).join(' ').length - words.slice(at).join(' ').length,
+    )
+  let split = 1
+  for (let i = 2; i < words.length; i++) {
+    if (distance(i) < distance(split)) split = i
+  }
+  return (
+    words.slice(0, split).join('\u00a0') +
+    ' ' +
+    words.slice(split).join('\u00a0')
+  )
+}
+function Step({
+  node,
+  index,
+  current,
+  active,
+  selected,
+  routing,
+  onInspect,
+}: {
+  node: FlowNode
+  index: number
+  current: boolean
+  active: boolean
+  selected: boolean
+  routing: Routing | null
+  onInspect: (node: FlowNode) => void
+}) {
+  const [anchor, setAnchor] = useState<{ left: number; top: number }>()
+  const owner =
+    node.agent === 'human'
+      ? 'You'
+      : node.agent
+        ? agentLabel(node.agent, routing)
+        : 'Unassigned'
+  const complete = node.state === 'accepted' || node.state === 'succeeded'
+  const status = stateLabel(node.state)
+  const show = (el: HTMLElement) => {
+    const rect = el.getBoundingClientRect()
+    setAnchor({
+      left: Math.max(8, Math.min(window.innerWidth - 238, rect.left)),
+      top: rect.bottom + 4,
+    })
+  }
+  const inspectable = !!node.run_id && node.state !== 'planned'
+  return (
+    <li
+      data-flow-id={node.id}
+      data-current={active || undefined}
+      data-complete={complete}
+      data-state={node.state}
+      data-inspected={selected}
+    >
+      <button
+        type="button"
+        aria-label={node.label + ': ' + status}
+        aria-description={'Responsible: ' + owner}
+        aria-current={current ? 'step' : undefined}
+        aria-disabled={!inspectable}
+        onClick={() => {
+          if (inspectable) {
+            setAnchor(undefined)
+            onInspect(node)
+          }
+        }}
+        onPointerEnter={(e) => {
+          if (e.pointerType === 'mouse') show(e.currentTarget)
+        }}
+        onPointerLeave={() => setAnchor(undefined)}
+        onFocus={(e) => show(e.currentTarget)}
+        onBlur={() => setAnchor(undefined)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && anchor) {
+            e.stopPropagation()
+            setAnchor(undefined)
+          }
+        }}
+      >
+        <span className="step-dot" aria-hidden="true">
+          {complete
+            ? '✓'
+            : node.state === 'waiting'
+              ? 'Ⅱ'
+              : node.state === 'failed'
+                ? '!'
+                : index + 1}
+        </span>
+        <span className="step-name">{stepName(node.label)}</span>
+        <span
+          className="step-owner"
+          aria-hidden="true"
+          data-tip={!!anchor}
+          style={anchor}
+        >
+          <span className="step-tip-title">{node.label}</span>
+          <span className="flow-node-owner">
+            {node.agent && node.agent !== 'human' && (
+              <AgentLogo agent={node.agent} />
+            )}
+            {owner}
+          </span>{' '}
+          · {status}
+        </span>
+      </button>
+    </li>
+  )
+}
+
 export function TaskFlow({
   flow,
   currentStep,
   routing,
-  onRun,
+  onInspect,
+  selectedId,
 }: {
   flow: TaskFlowData
   currentStep: TaskFlowData['current_step']
   routing: Routing | null
-  onRun: (id: string | null) => void
+  onInspect: (node: FlowNode) => void
+  selectedId?: string
 }) {
   const list = useRef<HTMLOListElement>(null)
-  const marker = `flow-arrow-${useId().replaceAll(':', '')}`
-  const [paths, setPaths] = useState<
-    { id: string; d: string; planned: boolean; rework: boolean }[]
-  >([])
   useLayoutEffect(() => {
-    const element = list.current
-    if (!element) return
-    function measure() {
-      if (!element) return
-      const origin = element.parentElement!.getBoundingClientRect()
-      const boxes = new Map(
-        [...element.querySelectorAll<HTMLElement>('[data-flow-id]')].map(
-          (item) => [item.dataset.flowId!, item.getBoundingClientRect()],
-        ),
-      )
-      const bottom = Math.max(
-        0,
-        ...[...boxes.values()].map((box) => box.bottom - origin.top),
-      )
-      const tops = [...boxes.values()].map((box) => box.top)
-      const oneRow = !tops.length || Math.max(...tops) - Math.min(...tops) < 8
-      const next = flow.edges.flatMap((edge, index) => {
-        const source = boxes.get(edge.source),
-          target = boxes.get(edge.target)
-        if (!source || !target) return []
-        const rework = edge.kind !== 'forward'
-        if (rework && !oneRow) return []
-        const x1 = source.right - origin.left,
-          x2 = target.left - origin.left
-        const y1 = source.top + source.height / 2 - origin.top,
-          y2 = target.top + target.height / 2 - origin.top
-        const d = rework
-          ? `M ${x1 - source.width / 2} ${source.bottom - origin.top} V ${bottom + 20} H ${x2 + target.width / 2} V ${target.bottom - origin.top + 2}`
-          : Math.abs(y1 - y2) < 8
-            ? `M ${x1} ${y1} L ${x2 - 2} ${y2}`
-            : `M ${x1} ${y1} H ${x1 + 5} V ${source.bottom - origin.top + 6} H ${x2 - 5} V ${y2} H ${x2 - 2}`
-        const sourceNode = flow.nodes.find((node) => node.id === edge.source)
-        return [
-          {
-            id: `${edge.kind}-${index}`,
-            d,
-            rework,
-            planned:
-              edge.kind === 'possible_rework' ||
-              !['accepted', 'succeeded'].includes(sourceNode?.state ?? ''),
-          },
-        ]
-      })
-      setPaths((previous) =>
-        JSON.stringify(previous) === JSON.stringify(next) ? previous : next,
-      )
+    const el = list.current
+    if (!el) return
+    function center() {
+      const current = el?.querySelector<HTMLElement>('[data-current]')
+      if (!current || !el || !el.clientWidth) return
+      const box = current.getBoundingClientRect(),
+        parent = el.getBoundingClientRect()
+      el.scrollLeft += box.left - parent.left + (box.width - el.clientWidth) / 2
+      el.scrollTop += box.top - parent.top + (box.height - el.clientHeight) / 2
     }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    element
-      .querySelectorAll<HTMLElement>('[data-flow-id]')
-      .forEach((node) => observer.observe(node))
+    center()
+    const observer = new ResizeObserver(center)
+    observer.observe(el)
     return () => observer.disconnect()
-  }, [flow.nodes, flow.edges])
+  }, [currentStep?.node_id, currentStep?.stage, flow.nodes.length])
   return (
-    <div className="task-flow" aria-label="Execution flow">
-      {currentStep && currentStep.node_id === null && (
-        <p className="flow-current-stage" aria-current="step">
-          Current · {taskStageLabel(flow.task, currentStep.stage)}
-        </p>
-      )}
-      <div className="flow-map">
-        <ol className="flow-nodes" ref={list}>
-          {flow.nodes.map((node) => {
-            const current = currentStep?.node_id === node.id
-            const inCurrentStage =
-              currentStep?.node_id === null && currentStep.stage === node.stage
-            const agent = node.agent === 'human' ? null : node.agent
-            const owner = agent
-              ? agentLabel(agent, routing)
-              : node.agent === 'human'
-                ? 'You'
-                : 'Unassigned'
-            return (
-              <li
-                key={node.id}
-                className="flow-node"
-                data-state={node.state}
-                data-kind={node.kind}
-                data-current={current || inCurrentStage || undefined}
-                data-flow-id={node.id}
-              >
-                <button
-                  type="button"
-                  className="button button-quiet"
-                  onClick={() => onRun(node.run_id)}
-                  aria-label={`${node.label}: ${stateLabel(node.state)}`}
-                  aria-description={`Responsible: ${owner}`}
-                  aria-current={current ? 'step' : undefined}
-                >
-                  {current && (
-                    <span className="flow-current-label">Current</span>
-                  )}
-                  <span className="flow-node-title">
-                    {node.state === 'accepted' || node.state === 'succeeded'
-                      ? '✓ '
-                      : node.state === 'waiting'
-                        ? '◇ '
-                        : ''}
-                    {node.label}
-                  </span>
-                  <span className="flow-node-details">
-                    <span className="flow-node-state">
-                      {stateLabel(node.state)}
-                    </span>
-                    <span className="flow-node-owner" title={owner}>
-                      {agent ? <AgentLogo agent={agent} /> : owner}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            )
-          })}
-        </ol>
-        <svg className="flow-connectors" aria-hidden="true">
-          <defs>
-            <marker
-              id={marker}
-              viewBox="0 0 8 8"
-              refX="7"
-              refY="4"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto"
-            >
-              <path d="M0 0 L8 4 L0 8" fill="currentColor" />
-            </marker>
-          </defs>
-          {paths.map((path) => (
-            <path
-              key={path.id}
-              d={path.d}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.25"
-              strokeDasharray={path.planned ? '4 4' : undefined}
-              markerEnd={`url(#${marker})`}
+    <div className="task-flow">
+      <ol className="execution-steps" ref={list} aria-label="Execution flow">
+        {currentStep &&
+          currentStep.node_id === null &&
+          !flow.nodes.some((node) => node.stage === currentStep.stage) && (
+            <li className="step-context" aria-current="step">
+              Current · {taskStageLabel(flow.task, currentStep.stage)}
+            </li>
+          )}
+        {flow.nodes.map((node, i) => {
+          const current = currentStep?.node_id === node.id
+          return (
+            <Step
+              key={node.id}
+              node={node}
+              index={i}
+              current={current}
+              active={
+                current ||
+                (currentStep?.node_id === null &&
+                  currentStep.stage === node.stage)
+              }
+              selected={selectedId === node.id}
+              routing={routing}
+              onInspect={onInspect}
             />
-          ))}
-        </svg>
-      </div>
+          )
+        })}
+      </ol>
     </div>
   )
 }

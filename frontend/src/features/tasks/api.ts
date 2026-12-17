@@ -56,6 +56,7 @@ export interface Routing {
     available: boolean
     heartbeat: string | null
     active_run: string | null
+    capacity?: number
   }
 }
 
@@ -82,6 +83,7 @@ export interface RunActivityItem {
   target: string
   status: 'running' | 'complete' | 'failed'
   duration_ms: number | null
+  started_at?: string | null
 }
 type TokenMetric =
   'input_tokens' | 'output_tokens' | 'cache_read_tokens' | 'cache_write_tokens'
@@ -204,6 +206,10 @@ export interface Task {
     running: boolean
     stage_label: string
     workflow_name: string
+    since?: string
+    queue_position?: number | null
+    request_id?: string | null
+    live_status?: string
   }
 }
 
@@ -219,17 +225,25 @@ export type TaskCard = Pick<
   | 'revision'
   | 'completed_at'
   | 'created_at'
+  | 'updated_at'
   | 'operations'
 > & {
-  project: Pick<Project, 'id' | 'name' | 'path' | 'removed'> | null
-  workflow_snapshot: Pick<WorkflowSnapshot, 'name' | 'steps'>
+  project: Pick<
+    Project,
+    'id' | 'name' | 'path' | 'removed' | 'icon' | 'color' | 'emblem'
+  > | null
+  workflow_snapshot: Pick<
+    WorkflowSnapshot,
+    'name' | 'steps' | 'execution_mode' | 'stage_labels'
+  >
   latest_run: Pick<RunSummary, 'id' | 'stage' | 'agent' | 'state'> | null
 }
 
 export interface OperationsSummary {
+  next_queued?: string | null
   read_only?: boolean
   change_cursor?: number
-  project_activity?: Record<string, { active?: number; needs_you?: number }>
+  project_activity?: Record<string, Partial<Record<OperationsGroup, number>>>
   counts: Record<'backlog' | 'active' | 'needs_you' | 'done', number>
   agents: (Routing['agents'][number] & { queued: number; running: number })[]
   worker: Routing['worker']
@@ -252,17 +266,18 @@ export function getOperations(
   project = '',
   limits: Partial<Record<OperationsGroup, number>> = {},
   anchor?: string,
-  page?: { group: OperationsGroup; cursor: string },
+  page?: { group: OperationsGroup; cursor?: string },
   previous?: OperationsOverview,
+  query = '',
 ) {
-  const params = new URLSearchParams({ q: '', project, view: 'board' })
+  const params = new URLSearchParams({ q: query, project, view: 'board' })
   for (const [group, limit] of Object.entries(limits)) {
     params.set(`limit_${group}`, String(limit))
   }
   if (anchor) params.set('anchor', anchor)
   if (page) {
     params.set('group', page.group)
-    params.set('cursor', page.cursor)
+    if (page.cursor) params.set('cursor', page.cursor)
   }
   if (previous?.change_cursor !== undefined && previous.tasks.length <= 128) {
     params.set('since', String(previous.change_cursor))
@@ -443,7 +458,12 @@ export interface ConversationRequest {
     id: string
     label: string
     free_text?: boolean
-    options?: { id: string; label: string }[]
+    options?: {
+      id: string
+      label: string
+      description?: string
+      recommended?: boolean
+    }[]
   }[]
   expired: boolean
   answered: boolean
@@ -456,9 +476,11 @@ export const answerConversationRequest = (
   taskId: string,
   id: string,
   answers: Record<string, string>,
+  instructions = '',
 ) =>
   writeJson<ConversationRequest>(`tasks/${taskId}/requests/${id}/`, 'POST', {
     answers,
+    instructions,
   })
 
 export const getConversationInputs = (taskId: string, signal?: AbortSignal) =>
@@ -587,6 +609,7 @@ export type TaskAction =
   | 'plan_message'
   | 'approve'
   | 'retry'
+  | 'retry_checks'
   | 'revise'
   | 'send_back'
   | 'final_approve'

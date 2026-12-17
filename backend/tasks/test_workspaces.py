@@ -42,7 +42,11 @@ def test_fingerprint_covers_index_untracked_files_and_changes(repository, settin
     untracked = fingerprint(task)
     assert original != untracked
     assert "new content" in changes(task)["diff"]
+    assert changes(task)["files"] == [
+        {"name": "new.txt", "untracked": True, "patch": "new content", "added": 1}
+    ]
     git(path, "add", "new.txt")
+    assert changes(task)["files"] == [{"name": "new.txt", "added": 1, "removed": 0}]
     assert fingerprint(task) != untracked
     new.write_text("changed again", encoding="utf-8")
     assert fingerprint(task) not in {untracked, original}

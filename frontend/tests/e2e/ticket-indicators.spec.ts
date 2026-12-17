@@ -1,6 +1,6 @@
 import { operationsFixture } from './fixtures/operations'
 import { expect, test } from '@playwright/test'
-import type { Locator, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import type {
   Agent,
   Routing,
@@ -86,7 +86,9 @@ async function seedBoard(page: Page, initialTasks: Task[]) {
     route.fulfill({ json: [] }),
   )
   await page.goto('/')
-  await expect(page.getByRole('article')).toHaveCount(tasks.length)
+  await expect(page.getByRole('article', { includeHidden: true })).toHaveCount(
+    tasks.length,
+  )
   await page.evaluate(() => document.fonts.ready)
   return (updated: Task[]) => {
     tasks = updated
@@ -95,19 +97,6 @@ async function seedBoard(page: Page, initialTasks: Task[]) {
 
 function cardFor(page: Page, title: string) {
   return page.getByRole('article', { name: title, exact: true })
-}
-
-async function pulseStyle(card: Locator) {
-  return card.evaluate((element) => {
-    const style = getComputedStyle(element, '::after')
-    return {
-      animation: style.animationName,
-      duration: style.animationDuration,
-      shadow: style.boxShadow,
-      opacity: style.opacity,
-      pointerEvents: style.pointerEvents,
-    }
-  })
 }
 
 test('shows the responsible agent for each policy, recorded run, and handoff', async ({
@@ -177,7 +166,6 @@ test('shows the responsible agent for each policy, recorded run, and handoff', a
     ).toBe(true)
   }
   const handoff = cardFor(page, 'Stage handoff')
-  await expect(handoff).toHaveAttribute('data-activity', 'idle')
   await expect(handoff.locator('.task-agent-spinner')).toBeHidden()
   const unassigned = cardFor(page, 'Unassigned agent')
   await expect(unassigned.getByRole('img')).toHaveAccessibleName(
@@ -221,48 +209,21 @@ test('switches between queued, running, human input, and completed without reloa
   })
   expect(rotation.halfway).not.toBe(rotation.start)
 
-  const expand = card.getByRole('button', { name: `Expand ${current.title}` })
-  await expand.press('Enter')
-  await expect(
-    card.getByText(current.description, { exact: true }),
-  ).toBeVisible()
   await refresh({ ...current, latest_run: run({ state: 'succeeded' }) })
   await expect(card.getByRole('img')).toHaveAccessibleName(
     'Codex · Awaiting review',
   )
   await expect(spinner).toBeHidden()
-  await expect(
-    card.getByRole('button', { name: `Collapse ${current.title}` }),
-  ).toHaveAttribute('aria-expanded', 'true')
-  expect(await pulseStyle(card)).toMatchObject({
-    animation: 'task-attention-pulse',
-    duration: '4s',
-    pointerEvents: 'none',
-  })
-  const glow = await card.evaluate((element) => {
-    const animation = element
-      .getAnimations({ subtree: true })
-      .find(
-        (item) =>
-          (item as CSSAnimation).animationName === 'task-attention-pulse',
-      )!
-    animation.pause()
-    animation.currentTime = 0
-    const start = Number(getComputedStyle(element, '::after').opacity)
-    animation.currentTime = 2000
-    return { start, peak: Number(getComputedStyle(element, '::after').opacity) }
-  })
-  expect(glow.peak).toBeGreaterThan(glow.start)
-
+  await expect(card).toHaveAttribute('data-attention', 'waiting')
   await refresh({ ...current, latest_run: run({ sequence: 2 }) })
   await expect(spinner).toBeVisible()
-  expect((await pulseStyle(card)).animation).toBe('none')
+  await expect(card).toHaveAttribute('data-attention', '')
   await refresh({ ...current, latest_run: run({ state: 'blocked' }) })
   await expect(card.getByRole('img')).toHaveAccessibleName(
     'Codex · Blocked — human input needed',
   )
   await expect(spinner).toBeHidden()
-  expect((await pulseStyle(card)).animation).toBe('task-attention-pulse')
+  await expect(card).toHaveAttribute('data-attention', 'waiting')
 
   const final = {
     ...current,
@@ -273,11 +234,11 @@ test('switches between queued, running, human input, and completed without reloa
   await expect(card.getByRole('img')).toHaveAccessibleName(
     'Codex · Awaiting final approval',
   )
-  expect((await pulseStyle(card)).animation).toBe('task-attention-pulse')
+  await expect(card).toHaveAttribute('data-attention', 'waiting')
   await refresh({ ...final, completed_at: '2026-11-21T13:00:00Z' })
   await expect(card.getByRole('img')).toHaveAccessibleName('Codex · Approved')
   await expect(spinner).toBeHidden()
-  expect((await pulseStyle(card)).animation).toBe('none')
+  await expect(card).toHaveAttribute('data-attention', '')
 })
 
 test('keeps inactive and unsuccessful attempts still', async ({ page }) => {
@@ -288,9 +249,7 @@ test('keeps inactive and unsuccessful attempts still', async ({ page }) => {
   await seedBoard(page, tasks)
   for (const item of tasks) {
     const card = cardFor(page, item.title)
-    await expect(card).toHaveAttribute('data-activity', 'idle')
     await expect(card.locator('.task-agent-spinner')).toBeHidden()
-    expect((await pulseStyle(card)).animation).toBe('none')
   }
 })
 
@@ -311,8 +270,8 @@ for (const theme of ['dark', 'light'] as const) {
       const running = task('Running task')
       await seedBoard(page, [running, long])
       await expect(
-        cardFor(page, long.title).locator('.task-project'),
-      ).toHaveText(`${long.github_repository} #42`)
+        cardFor(page, long.title).locator('.tile-project'),
+      ).toHaveText(`${long.github_repository}#42`)
       await page.evaluate((value) => {
         document.documentElement.dataset.theme = value
       }, theme)
@@ -322,69 +281,21 @@ for (const theme of ['dark', 'light'] as const) {
           document.documentElement.style.fontSize = value
         }, size)
         for (const item of [running, long]) {
+          if (width === 320)
+            await page
+              .getByRole('button', {
+                name: item === running ? /^Active/ : /^Needs you/,
+              })
+              .click()
           const card = cardFor(page, item.title)
           await card.scrollIntoViewIfNeeded()
-          const layout = await card.evaluate((element) => {
-            const metadata = element.querySelector('.task-project')!
-            const title = element.querySelector('.task-title-button')!
-            const route = element.querySelector('.task-mini-route')!
-            const metadataBounds = metadata.getBoundingClientRect()
-            const titleBounds = title.getBoundingClientRect()
-            const logo = element
-              .querySelector('.task-agent-logo')!
-              .getBoundingClientRect()
-            const spinner = element
-              .querySelector('.task-agent-spinner')!
-              .getBoundingClientRect()
-            const control = element
-              .querySelector('.task-collapse-button')!
-              .getBoundingClientRect()
-            return {
-              fits: element.scrollWidth <= element.clientWidth,
-              heading: getComputedStyle(
-                element.querySelector('.task-card-heading')!,
-              ).gridTemplateColumns,
-              sizes: [...element.children].map((child) => ({
-                class: child.className,
-                width: child.clientWidth,
-                scroll: child.scrollWidth,
-                right: child.getBoundingClientRect().right,
-              })),
-              overflow: [...element.querySelectorAll('*')]
-                .filter(
-                  (child) =>
-                    child.getBoundingClientRect().right >
-                    element.getBoundingClientRect().right,
-                )
-                .map((child) => child.className),
-              metadataRight: metadataBounds.right,
-              metadataBottom: metadataBounds.bottom,
-              metadataFontSize: parseFloat(getComputedStyle(metadata).fontSize),
-              titleTop: titleBounds.top,
-              titleBottom: titleBounds.bottom,
-              titleFontSize: parseFloat(getComputedStyle(title).fontSize),
-              routeTop: route.getBoundingClientRect().top,
-              spinnerLeft: spinner.left,
-              spinnerRight: spinner.right,
-              logoLeft: logo.left,
-              logoRight: logo.right,
-              logoBottom: logo.bottom,
-              cardRight: element.getBoundingClientRect().right,
-              controlWidth: control.width,
-              controlHeight: control.height,
-            }
-          })
-          expect(layout.fits, JSON.stringify(layout)).toBe(true)
-          expect(layout.metadataRight).toBeLessThanOrEqual(layout.spinnerLeft)
-          expect(layout.titleTop).toBeGreaterThanOrEqual(layout.metadataBottom)
-          expect(layout.titleTop).toBeGreaterThanOrEqual(layout.logoBottom)
-          expect(layout.titleFontSize).toBeGreaterThan(layout.metadataFontSize)
-          expect(layout.routeTop).toBeGreaterThanOrEqual(layout.titleBottom)
-          expect(layout.spinnerRight).toBeLessThan(layout.logoLeft)
-          expect(layout.logoLeft - layout.spinnerRight).toBeLessThanOrEqual(8)
-          expect(layout.cardRight - layout.logoRight).toBeLessThanOrEqual(26)
-          expect(layout.controlWidth).toBeGreaterThanOrEqual(44)
-          expect(layout.controlHeight).toBeGreaterThanOrEqual(44)
+          const fits = await card.evaluate(
+            (element) => element.scrollWidth <= element.clientWidth,
+          )
+          expect(fits).toBe(true)
+          const box = (await card.boundingBox())!
+          expect(box.width).toBeGreaterThanOrEqual(44)
+          expect(box.height).toBeGreaterThanOrEqual(44)
         }
         expect(
           await page.evaluate(
@@ -396,25 +307,20 @@ for (const theme of ['dark', 'light'] as const) {
       await page.evaluate(() => {
         document.documentElement.style.fontSize = ''
       })
+      if (width === 320)
+        await page.getByRole('button', { name: /^Active/ }).click()
       const runningCard = cardFor(page, running.title)
       await runningCard.scrollIntoViewIfNeeded()
       await expect(runningCard.locator('.task-agent-logo')).toHaveCSS(
         'filter',
         theme === 'dark' ? 'brightness(0) invert(1)' : 'brightness(0)',
       )
-      const shadow = (await pulseStyle(cardFor(page, long.title))).shadow
-      expect(shadow).not.toBe('none')
-      const navigationGold = await page
-        .getByRole('link', { name: 'Operations', exact: true })
-        .evaluate((element) => getComputedStyle(element).borderTopColor)
-      expect(shadow).toContain(navigationGold)
-      // Preserve a repeatable frame for visual review without fading the text.
-      await page.evaluate(() => {
-        for (const animation of document.getAnimations()) {
-          animation.pause()
-          animation.currentTime = 2000
-        }
-      })
+      if (width === 320)
+        await page.getByRole('button', { name: /^Needs you/ }).click()
+      await expect(cardFor(page, long.title)).toHaveAttribute(
+        'data-attention',
+        'waiting',
+      )
       await page.screenshot({
         path: testInfo.outputPath(`ticket-indicators-${theme}-${width}.png`),
         fullPage: true,
@@ -443,11 +349,7 @@ test('replaces motion with steady indicators when reduced motion is requested', 
     'Codex · Running',
   )
   await expect(waitingCard.locator('.task-agent-spinner')).toBeHidden()
-  expect(await pulseStyle(waitingCard)).toMatchObject({
-    animation: 'none',
-    opacity: '0.55',
-  })
-  expect((await pulseStyle(waitingCard)).shadow).not.toBe('none')
+  await expect(waitingCard).toHaveAttribute('data-attention', 'waiting')
   await expect(waitingCard.getByRole('img')).toHaveAccessibleName(
     'Codex · Awaiting review',
   )

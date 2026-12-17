@@ -21,6 +21,12 @@ import type {
 } from './browserApi'
 import './browserPanel.css'
 
+const viewports = [
+  ['Phone', 390, 844],
+  ['Tablet', 768, 1024],
+  ['Laptop', 1280, 720],
+  ['Desktop', 1920, 1080],
+] as const
 const iconPaths = {
   Back: 'M19 12H5m7-7-7 7 7 7',
   Forward: 'M5 12h14m-7-7 7 7-7 7',
@@ -116,6 +122,7 @@ export function BrowserPanel({
   const [frame, setFrame] = useState<BrowserFrame | null>(null)
   const [session, setSession] = useState<string | null>(null)
   const [opening, setOpening] = useState(false)
+  const [customSize, setCustomSize] = useState(false)
   const [resolution, setResolution] = useState<BrowserSize | null>(null)
   const [sizeDraft, setSizeDraft] = useState<{
     width?: string
@@ -607,6 +614,18 @@ export function BrowserPanel({
             aria-label="Annotation tools"
           >
             <button
+              type="button"
+              className="button button-quiet"
+              aria-pressed={!mode}
+              disabled={opening}
+              onClick={() => {
+                cancelPick()
+                viewport.current?.focus()
+              }}
+            >
+              Browse
+            </button>
+            <button
               className="button button-quiet"
               type="button"
               disabled={opening}
@@ -626,6 +645,14 @@ export function BrowserPanel({
               <BrowserIcon name="region" />
               Select region
             </button>
+            {target && (
+              <code
+                className="picked-selector"
+                title={browserTargetLabel(target)}
+              >
+                Selected · {browserTargetLabel(target)}
+              </code>
+            )}
           </div>
         )}
       </div>
@@ -654,70 +681,107 @@ export function BrowserPanel({
             <span className="browser-page-title" title={frame.title}>
               {frame.title || frame.url}
             </span>
-            <form
-              className="browser-resolution"
-              aria-label="Browser viewport size"
-              onSubmit={(event) => {
-                event.preventDefault()
+            <select
+              className="field viewport-select"
+              aria-label="Viewport preset"
+              value={
+                customSize
+                  ? 'custom'
+                  : resolution
+                    ? String(resolution.width)
+                    : 'fit'
+              }
+              onChange={(event) => {
+                const value = event.currentTarget.value
+                setCustomSize(value === 'custom')
+                if (value === 'custom') return
                 cancelPick()
-                setResolution({
-                  width: Number(
-                    sizeDraft.width ?? resolution?.width ?? frame.width,
-                  ),
-                  height: Number(
-                    sizeDraft.height ?? resolution?.height ?? frame.height,
-                  ),
-                })
                 setSizeDraft({})
+                const preset = viewports.find(
+                  ([, width]) => String(width) === value,
+                )
+                setResolution(
+                  preset ? { width: preset[1], height: preset[2] } : null,
+                )
               }}
             >
-              <input
-                aria-label="Viewport width in pixels"
-                className="field"
-                type="number"
-                required
-                min={160}
-                max={3840}
-                value={sizeDraft.width ?? resolution?.width ?? frame.width}
-                onChange={(event) =>
-                  setSizeDraft({
-                    ...sizeDraft,
-                    width: event.currentTarget.value,
-                  })
-                }
-              />
-              <span aria-hidden="true">×</span>
-              <input
-                aria-label="Viewport height in pixels"
-                className="field"
-                type="number"
-                required
-                min={160}
-                max={2160}
-                value={sizeDraft.height ?? resolution?.height ?? frame.height}
-                onChange={(event) =>
-                  setSizeDraft({
-                    ...sizeDraft,
-                    height: event.currentTarget.value,
-                  })
-                }
-              />
-              <button className="button button-quiet" type="submit">
-                Set size
-              </button>
-              <button
-                className="button button-quiet"
-                type="button"
-                aria-pressed={!resolution}
-                onClick={() => {
+              <option value="fit">
+                Fit pane · {frame.width} × {frame.height}
+              </option>
+              {viewports.map(([name, width, height]) => (
+                <option value={width} key={name}>
+                  {name} · {width} × {height}
+                </option>
+              ))}
+              <option value="custom">Custom size…</option>
+            </select>
+            {customSize && (
+              <form
+                className="browser-resolution"
+                aria-label="Browser viewport size"
+                onSubmit={(event) => {
+                  event.preventDefault()
                   cancelPick()
+                  setResolution({
+                    width: Number(
+                      sizeDraft.width ?? resolution?.width ?? frame.width,
+                    ),
+                    height: Number(
+                      sizeDraft.height ?? resolution?.height ?? frame.height,
+                    ),
+                  })
                   setSizeDraft({})
-                  setResolution(null)
                 }}
               >
-                Fit pane
-              </button>
-            </form>
+                <input
+                  aria-label="Viewport width in pixels"
+                  className="field"
+                  type="number"
+                  required
+                  min={160}
+                  max={3840}
+                  value={sizeDraft.width ?? resolution?.width ?? frame.width}
+                  onChange={(event) =>
+                    setSizeDraft({
+                      ...sizeDraft,
+                      width: event.currentTarget.value,
+                    })
+                  }
+                />
+                <span aria-hidden="true">×</span>
+                <input
+                  aria-label="Viewport height in pixels"
+                  className="field"
+                  type="number"
+                  required
+                  min={160}
+                  max={2160}
+                  value={sizeDraft.height ?? resolution?.height ?? frame.height}
+                  onChange={(event) =>
+                    setSizeDraft({
+                      ...sizeDraft,
+                      height: event.currentTarget.value,
+                    })
+                  }
+                />
+                <button className="button button-quiet" type="submit">
+                  Set size
+                </button>
+                <button
+                  className="button button-quiet"
+                  type="button"
+                  aria-pressed={!resolution}
+                  onClick={() => {
+                    cancelPick()
+                    setSizeDraft({})
+                    setCustomSize(false)
+                    setResolution(null)
+                  }}
+                >
+                  Fit pane
+                </button>
+              </form>
+            )}
             {mode && (
               <div className="browser-pick-instructions">
                 <span role="status">
@@ -926,7 +990,9 @@ export function BrowserPanel({
                 <div className="browser-note-heading">
                   <BrowserIcon name={target.kind} />
                   <div>
-                    <div className="browser-note-title">Add a note</div>
+                    <div className="browser-note-title">
+                      Add a note · {target.rect.width} × {target.rect.height}
+                    </div>
                     <p
                       className="browser-annotation-target"
                       title={browserTargetLabel(target)}

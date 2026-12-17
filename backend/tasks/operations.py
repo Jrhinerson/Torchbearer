@@ -10,14 +10,16 @@ from uuid import UUID
 from django.conf import settings
 from django.core import signing
 from django.db import connections
-from django.db.models import Count, OuterRef, Prefetch, Q, Subquery
+from django.db.models import Case, Count, OuterRef, Prefetch, Q, Subquery, When
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from projects.readiness import MESSAGES, project_readiness
+from projects.serializers import ProjectSerializer
 from rest_framework.exceptions import ValidationError
 from workflows.profiles import workflow_snapshot
 
 from .cli import agent_catalog
-from .models import AgentRun, BoardPosition, Task
+from .models import AgentRun, BoardPosition, ConversationRequest, Task
 from .operations_events import changed_tasks
 from .operations_events import version as operations_version
 from .routing import NEXT_STAGE, Stage, agent_for
@@ -54,7 +56,30 @@ CARD_FIELDS = (
     "revision",
     "completed_at",
     "created_at",
+    "updated_at",
+    "project__icon",
+    "project__color",
 )
+
+
+def pending_requests():
+    return ConversationRequest.objects.filter(
+        run_id=OuterRef("pk"), expired=False, answer__isnull=True
+    )
+
+
+def preceding_queued_runs():
+    return (
+        AgentRun.objects.filter(state="queued")
+        .filter(
+            Q(created_at__lt=OuterRef("created_at"))
+            | Q(created_at=OuterRef("created_at"), pk__lt=OuterRef("pk"))
+        )
+        .order_by()
+        .values("state")
+        .annotate(total=Count("pk"))
+        .values("total")
+    )
 
 
 def task_queryset(queryset=None):
@@ -63,7 +88,14 @@ def task_queryset(queryset=None):
     return queryset.prefetch_related(
         Prefetch(
             "runs",
-            queryset=AgentRun.objects.only(
+            queryset=AgentRun.objects.annotate(
+                pending_request=Subquery(pending_requests().values("id")[:1]),
+                pending_since=Subquery(pending_requests().values("created_at")[:1]),
+                queue_position=Case(
+                    When(state="queued", then=Coalesce(Subquery(preceding_queued_runs()), 0) + 1)
+                ),
+            )
+            .only(
                 "task_id",
                 "stage",
                 "agent",
@@ -72,7 +104,12 @@ def task_queryset(queryset=None):
                 "error",
                 "cancel_requested",
                 "worker_id",
-            ).order_by("-sequence")[:1],
+                "created_at",
+                "started_at",
+                "finished_at",
+                "activity",
+            )
+            .order_by("-sequence")[:1],
             to_attr="operation_runs",
         )
     )
@@ -90,7 +127,12 @@ def filtered(queryset, params):
             raise ValidationError({"project": "Choose a valid project."}) from error
         queryset = queryset.filter(project_id=project)
     if query:
-        queryset = queryset.filter(Q(title__icontains=query) | Q(description__icontains=query))
+        match = Q(title__icontains=query) | Q(description__icontains=query)
+        match |= Q(project__name__icontains=query) | Q(github_repository__icontains=query)
+        number = query.removeprefix("#")
+        if number.isascii() and number.isdecimal() and len(number) <= 16:
+            match |= Q(github_issue_number=int(number))
+        queryset = queryset.filter(match)
     return queryset, {"project": project, "q": query}
 
 
@@ -122,6 +164,13 @@ def is_worker_run(run, worker):
 def operation_group(task, run):
     if task.completed_at:
         return "done"
+    if (
+        run
+        and run.state == "running"
+        and not run.cancel_requested
+        and getattr(run, "pending_request", None)
+    ):
+        return "needs_you"
     if run and run.state in {"queued", "running"}:
         return "active"
     if task.routing_mode and task.status == "backlog" and not run:
@@ -143,9 +192,12 @@ def projection(task, worker):
         else owner_for(task, task.status if task.status in Stage.values else "plan")
     )
     state = run.state if run else "ready"
+    pending = getattr(run, "pending_request", None)
     group = operation_group(task, run)
     if group == "done":
         reason = "Approved"
+    elif group == "needs_you" and pending and state == "running":
+        reason = "Answer question"
     elif group == "active":
         reason = "Stopping" if run.cancel_requested else state.title()
         if not worker["available"]:
@@ -190,6 +242,23 @@ def projection(task, worker):
         "group": group,
         "reason": reason,
         "state": "approved" if task.completed_at else state,
+        "request_id": str(pending) if pending else None,
+        "queue_position": getattr(run, "queue_position", None),
+        "since": (
+            task.completed_at
+            or getattr(run, "pending_since", None)
+            or (run.finished_at or run.started_at or run.created_at if run else task.updated_at)
+        ),
+        "live_status": next(
+            (
+                item.get("label", "")
+                for item in reversed(run.activity)
+                if item.get("status") == "running"
+            ),
+            "",
+        )
+        if run and state == "running"
+        else "",
         "agent": agent,
         "next_agent": next_agent,
         "stage_label": snapshot.get("stage_labels", {}).get(
@@ -286,12 +355,20 @@ def card(task, worker):
         "title": task.title,
         "github_repository": task.github_repository,
         "github_issue_number": task.github_issue_number,
-        "workflow_snapshot": {"name": snapshot["name"], "steps": snapshot.get("steps", [])},
+        "workflow_snapshot": {
+            "name": snapshot["name"],
+            "steps": snapshot.get("steps", []),
+            "execution_mode": snapshot.get("execution_mode", "legacy"),
+            "stage_labels": snapshot.get("stage_labels", {}),
+        },
         "project": {
             "id": project.id,
             "name": project.name,
             "path": project.path,
             "removed": project.removed,
+            "icon": project.icon,
+            "color": project.color,
+            "emblem": ProjectSerializer().get_emblem(project),
         }
         if project
         else None,
@@ -306,6 +383,7 @@ def card(task, worker):
         if run
         else None,
         "created_at": task.created_at,
+        "updated_at": task.updated_at,
         "operations": projection(task, worker),
     }
 
@@ -327,7 +405,7 @@ def board_summary(positions, tasks, worker, filters):
     for row in positions.values("project_id", "group").annotate(total=Count("pk")):
         group, total, project = row["group"], row["total"], row["project_id"]
         counts[group] += total
-        if project and group in {"active", "needs_you"}:
+        if project:
             activity.setdefault(str(project), {})[group] = total
     active_tasks = tasks.order_by().values("pk")
     # The latest-attempt index keeps this bounded even with deep attempt history.
@@ -338,14 +416,18 @@ def board_summary(positions, tasks, worker, filters):
             state__in=["queued", "running"],
             id=Subquery(latest.values("id")[:1]),
         )
-        .only("id", "agent", "state", "worker_id")
-        .order_by()
+        .select_related("task")
+        .only("id", "agent", "state", "worker_id", "task__title")
+        .order_by("created_at", "id")
     )
     queued = Counter()
     running = Counter()
+    next_queued = None
     for run in runs:
         if run.state == "queued":
             queued[run.agent] += 1
+            if next_queued is None:
+                next_queued = run.task.title
         if is_worker_run(run, worker):
             running[run.agent] += 1
     agents = agent_catalog(discover=False)
@@ -354,6 +436,7 @@ def board_summary(positions, tasks, worker, filters):
     return {
         **({"read_only": True} if settings.DEMO_MODE else {}),
         "counts": counts,
+        "next_queued": next_queued,
         "project_activity": activity,
         "agents": agents,
         "worker": worker,
@@ -404,6 +487,7 @@ def board_page(params, view):
 
     cursors = {}
     selected = {}
+    live_ids = set()
     for key in (group,) if group else GROUPS:
         page = positions.filter(group=key).order_by("-created_at", "-task_id")
         if before is not None:
@@ -422,6 +506,8 @@ def board_page(params, view):
                 salt=BOARD_CURSOR,
             )
         selected.update(rows[:limit])
+        if key == "active":
+            live_ids.update(task_id for task_id, _ in rows[:limit])
     if anchor and anchor not in selected:
         row = positions.filter(task_id=anchor).values_list("task_id", "created_at").first()
         if row:
@@ -435,7 +521,7 @@ def board_page(params, view):
     if changed is not None:
         order = sorted(ids, key=lambda task_id: (selected[task_id], task_id), reverse=True)
         delta["order"] = order
-        ids = (ids - known) | (ids & changed)
+        ids = (ids - known) | (ids & changed) | live_ids
     cards = task_queryset(filtered_tasks.select_related("project").only(*CARD_FIELDS)).filter(
         pk__in=ids
     )
@@ -464,7 +550,7 @@ def overview(params):
         run = latest_run(task)
         group = operation_group(task, run)
         counts[group] += 1
-        if view in {"cards", "summary"} and task.project_id and group in {"active", "needs_you"}:
+        if view == "cards" and task.project_id:
             project_activity.setdefault(str(task.project_id), Counter())[group] += 1
         if run and run.state == "queued":
             queued[run.agent] += 1
@@ -705,6 +791,14 @@ def flow(task, *, recent=False, known_history=None):
         }
     context = getattr(task, "flow_context", None)
     worker, task_data = context if context else (worker_status(), TaskSerializer(task).data)
+    if latest and not hasattr(task, "operation_runs"):
+        pending = (
+            ConversationRequest.objects.filter(run=latest, expired=False, answer__isnull=True)
+            .values_list("id", "created_at")
+            .first()
+        )
+        latest.pending_request, latest.pending_since = pending or (None, None)
+        task.operation_runs = [latest]
     operation_state = projection(task, worker)
     return {
         **({"read_only": True} if settings.DEMO_MODE else {}),
@@ -726,28 +820,37 @@ def flow_etag(task):
     Read only the bounded latest log, not every historical result, context and log.
     Heartbeat timestamps are excluded so an idle worker does not invalidate a view.
     """
-    run = task.runs.only(
-        "task_id",
-        "stage",
-        "agent",
-        "state",
-        "sequence",
-        "error",
-        "cancel_requested",
-        "worker_id",
-        "activity",
-        "live_text",
-        "log",
-        "cli_version",
-        "started_at",
-        "finished_at",
-    ).first()
+    run = (
+        task.runs.annotate(
+            pending_request=Subquery(pending_requests().values("id")[:1]),
+            pending_since=Subquery(pending_requests().values("created_at")[:1]),
+        )
+        .only(
+            "task_id",
+            "stage",
+            "agent",
+            "state",
+            "sequence",
+            "error",
+            "cancel_requested",
+            "worker_id",
+            "activity",
+            "live_text",
+            "log",
+            "cli_version",
+            "started_at",
+            "finished_at",
+            "created_at",
+        )
+        .first()
+    )
     task.operation_runs = [run] if run else []
     worker = worker_status()
     task_data = TaskSerializer(task).data
     task.flow_context = (worker, task_data)
     payload = {
         "task": task_data,
+        "request": getattr(run, "pending_request", None),
         "activity": run.activity if run else [],
         "live_text": run.live_text if run else "",
         "log": run.log if run else "",

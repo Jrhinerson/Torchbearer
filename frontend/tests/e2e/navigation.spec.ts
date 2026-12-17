@@ -17,7 +17,7 @@ test('navigates between application pages with browser history', async ({
     name: 'Settings',
     exact: true,
   })
-  await expect(navigation.getByRole('link')).toHaveText([
+  await expect(navigation.locator('.desktop-nav-label')).toHaveText([
     'Operations',
     'Workflows',
     'Settings',
@@ -108,7 +108,7 @@ test('returns to the board from a direct link to a missing task', async ({
   ).toBeVisible()
 })
 
-test('keeps navigation above the board and keyboard accessible at 320px', async ({
+test('keeps navigation fixed below the board and keyboard accessible at 320px', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 640 })
@@ -120,9 +120,17 @@ test('keeps navigation above the board and keyboard accessible at 320px', async 
     expect(bounds.width).toBeGreaterThanOrEqual(44)
     expect(bounds.height).toBeGreaterThanOrEqual(44)
   }
+  const projects = page.getByRole('navigation', { name: 'Projects' })
+  const toggle = projects.getByRole('button', { name: 'Projects', exact: true })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  const allProjects = projects.getByRole('link', { name: 'All projects' })
+  await expect(allProjects).toBeHidden()
+  await toggle.press('Enter')
+  await expect(allProjects).toBeVisible()
+  await toggle.press('Enter')
+  await expect(allProjects).toBeHidden()
   const navBounds = (await navigation.boundingBox())!
-  const mainBounds = (await page.getByRole('main').boundingBox())!
-  expect(navBounds.y + navBounds.height).toBeLessThanOrEqual(mainBounds.y)
+  expect(navBounds.y + navBounds.height).toBe(640)
 
   const workflows = navigation.getByRole('link', {
     name: 'Workflows',
@@ -140,4 +148,26 @@ test('keeps navigation above the board and keyboard accessible at 320px', async 
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true)
+})
+
+test('persists the compact sidebar and restores preferences without hijacking typed shortcuts', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click()
+  await expect(page.locator('.app-sidebar')).toHaveCSS('width', '64px')
+  await page.reload()
+  await page.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expect(page.locator('.app-sidebar')).toHaveCSS('width', '176px')
+  await page.keyboard.press('?')
+  await expect(
+    page.getByRole('heading', { name: 'Keyboard shortcuts' }),
+  ).toBeVisible()
+  await page.keyboard.press('g')
+  await page.keyboard.press('o')
+  await page.keyboard.press('n')
+  const dialog = page.getByRole('dialog', { name: 'New task', exact: true })
+  await expect(dialog).toBeVisible()
+  await dialog.locator('#task-title').pressSequentially('go?')
+  await expect(dialog.locator('#task-title')).toHaveValue('go?')
 })
