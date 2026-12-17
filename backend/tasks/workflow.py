@@ -14,7 +14,7 @@ from .adapters import RunnerFailure, validate_result
 from .chat_settings import settings_snapshot, validate_chat_settings
 from .cli import resolve_command
 from .git import branch_commit, repository_path
-from .models import AgentRun, Decision, Repository, Task
+from .models import AgentRun, Decision, PullRequestPublication, Repository, Task
 from .routing import NEXT_STAGE, Agent, Approach, agent_for, validate_routing
 from .workspaces import fingerprint as workspace_fingerprint
 from .workspaces import prepare_local_workspace, repository_for_project, validate_base_branch
@@ -331,6 +331,8 @@ def act(
             execution_settings["effective_sandbox"] = "read-only"
 
     with transaction.atomic():
+        if PullRequestPublication.objects.filter(task_id=task_id, active=True).exists():
+            raise Conflict("Wait for the active pull request publication.")
         if queued_input:
             from .models import ConversationInput
 

@@ -148,6 +148,12 @@ class GitHubClient:
         )
         return data
 
+    def repository_post(self, path, token, body):
+        data, _ = self._request_json(
+            f"{API_URL}{path}", token=token, json_body=body, repository=True
+        )
+        return data
+
     def graphql(self, token, query, **variables):
         data, _ = self._request_json(
             f"{API_URL}/graphql", token=token, json_body={"query": query, "variables": variables}

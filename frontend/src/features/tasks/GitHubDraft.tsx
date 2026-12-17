@@ -27,6 +27,26 @@ export interface DraftHandoff extends DraftFields {
   validation: { command?: string; status?: string }[]
   reference: string
   closing_reference: string
+  publication?: Publication | null
+}
+
+interface Publication {
+  step: 'commit' | 'push' | 'pull_request' | 'complete'
+  commit: string
+  pushed: boolean
+  pull_number: number | null
+  repository: string
+  error: string
+}
+
+interface PublicationReview {
+  confirmation: string
+  account: { id: number; login: string }
+  repository: string
+  base: string
+  branch: string
+  commit_message: string
+  title: string
 }
 
 export function draftMarkdown(handoff: DraftHandoff, draft: DraftFields) {
@@ -52,6 +72,7 @@ function DraftEditor({
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const confirmation = useRef<HTMLDialogElement>(null)
   const [draft, setDraft] = useState<DraftFields>({
     commit_message: handoff.commit_message,
     title: handoff.title,
@@ -63,13 +84,19 @@ function DraftEditor({
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [error, setError] = useState('')
+  const [publication, setPublication] = useState(handoff.publication)
+  const [confirmationDetails, setConfirmationDetails] =
+    useState<PublicationReview>()
   const markdown = draftMarkdown(handoff, draft)
 
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
+  useEffect(() => {
+    if (confirmationDetails) confirmation.current?.showModal()
+  }, [confirmationDetails])
 
-  async function save() {
+  async function save(report = true) {
     setBusy(true)
     setFeedback('')
     setError('')
@@ -85,9 +112,60 @@ function DraftEditor({
         },
       )
       onSaved(result)
-      setFeedback('Pull request draft saved.')
+      if (report) setFeedback('Pull request draft saved.')
+      return result
     } catch (cause) {
       setError((cause as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function reviewPublication() {
+    const hasChanges = (Object.keys(draft) as (keyof DraftFields)[]).some(
+      (key) => draft[key] !== handoff[key],
+    )
+    let current = handoff
+    if (!publication && (hasChanges || !handoff.draft_revision)) {
+      const saved = await save(false)
+      if (!saved) return
+      current = saved
+    }
+    setBusy(true)
+    setError('')
+    try {
+      setConfirmationDetails(
+        await writeJson<PublicationReview>(
+          `tasks/${task.id}/github-publish/`,
+          'POST',
+          { draft_revision: current.draft_revision },
+        ),
+      )
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function publish() {
+    if (!confirmationDetails || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await writeJson<Publication>(
+        `tasks/${task.id}/github-publish/`,
+        'POST',
+        {
+          confirmation: confirmationDetails.confirmation,
+        },
+      )
+      setPublication(result)
+      onSaved({ ...handoff, publication: result })
+      setConfirmationDetails(undefined)
+    } catch (cause) {
+      setError((cause as Error).message)
+      setConfirmationDetails(undefined)
     } finally {
       setBusy(false)
     }
@@ -121,11 +199,34 @@ function DraftEditor({
         <span className="badge">Local draft</span>
         <small>Accepted attempt {handoff.attempt}</small>
       </div>
-      {handoff.stale && (
+      {handoff.stale && !publication && (
         <p role="status" className="feedback feedback-warning">
           The worktree has changed since approval. Review the current changes
           before publishing.
         </p>
+      )}
+      {publication && (
+        <div className="github-review" aria-label="Publication progress">
+          <small>
+            Local commit ·{' '}
+            {publication.commit ? publication.commit.slice(0, 8) : 'Pending'} ·
+            Push · {publication.pushed ? 'Complete' : 'Pending'}
+          </small>
+          {publication.error && (
+            <p className="feedback feedback-error" role="alert">
+              {publication.error}
+            </p>
+          )}
+          {publication.pull_number && (
+            <a
+              href={`https://github.com/${publication.repository}/pull/${publication.pull_number}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open pull request #{publication.pull_number} ↗
+            </a>
+          )}
+        </div>
       )}
       <div className="github-draft-grid">
         <div className="github-review">
@@ -250,7 +351,85 @@ function DraftEditor({
         >
           Save draft
         </button>
+        {!publication?.pull_number && (
+          <button
+            className="button button-secondary"
+            disabled={
+              readOnly ||
+              busy ||
+              !draft.base.trim() ||
+              !draft.title.trim() ||
+              !draft.commit_message.trim() ||
+              (!publication && (handoff.stale || !handoff.matches_origin))
+            }
+            onClick={() => void reviewPublication()}
+          >
+            {publication ? 'Review and retry publishing' : 'Review publishing'}
+          </button>
+        )}
       </footer>
+      {confirmationDetails && (
+        <dialog
+          ref={confirmation}
+          className="surface surface-overlay task-dialog github-confirm-publication"
+          aria-label="Confirm publication"
+          onCancel={(event) => {
+            event.preventDefault()
+            if (!busy) setConfirmationDetails(undefined)
+          }}
+        >
+          <header className="dialog-heading">
+            <h2>Confirm publication</h2>
+            <button
+              className="button button-quiet"
+              disabled={busy}
+              aria-label="Close publication confirmation"
+              onClick={() => setConfirmationDetails(undefined)}
+            >
+              ×
+            </button>
+          </header>
+          <div className="github-review">
+            <p>
+              <strong>{confirmationDetails.repository}</strong> · @
+              {confirmationDetails.account.login}
+            </p>
+            <ol className="github-publish-steps">
+              <li>
+                <strong>Create one local commit</strong>
+                <span>{confirmationDetails.commit_message}</span>
+              </li>
+              <li>
+                <strong>Push the task branch</strong>
+                <code>{confirmationDetails.branch}</code>
+              </li>
+              <li>
+                <strong>Open a draft pull request</strong>
+                <span>
+                  {confirmationDetails.title} →{' '}
+                  <code>{confirmationDetails.base}</code>
+                </span>
+              </li>
+            </ol>
+            <div className="dialog-actions">
+              <button
+                className="button button-quiet"
+                disabled={busy}
+                onClick={() => setConfirmationDetails(undefined)}
+              >
+                Keep local
+              </button>
+              <button
+                className="button button-primary"
+                disabled={busy}
+                onClick={() => void publish()}
+              >
+                {busy ? 'Publishing draft…' : 'Commit, push & open draft PR'}
+              </button>
+            </div>
+          </div>
+        </dialog>
+      )}
     </dialog>
   )
 }

@@ -7,7 +7,7 @@ from rest_framework import serializers
 from rest_framework.response import Response
 
 from .git import git
-from .models import AgentRun, PullRequestDraft, Task
+from .models import AgentRun, PullRequestDraft, PullRequestPublication, Task
 from .views import LocalView
 from .workflow import Conflict
 from .workspaces import changes, checked_workspace
@@ -79,6 +79,7 @@ def draft_handoff(task, approval):
     accepted_tests = prior.run.result.get("tests", []) if prior and prior.run else []
     summary = approval.run.result.get("summary") or task.title
     draft = PullRequestDraft.objects.filter(task=task, approval=approval).first()
+    publication = PullRequestPublication.objects.filter(task=task).first()
     body = f"## Summary\n\n{summary}"
     if accepted_tests:
         lines = [
@@ -104,6 +105,16 @@ def draft_handoff(task, approval):
         "branch": task.branch,
         "matches_origin": bool(origin and origin == repository.casefold()),
         "stale": not current,
+        "publication": {
+            "step": publication.step,
+            "commit": publication.commit,
+            "pushed": publication.pushed,
+            "pull_number": publication.pull_number,
+            "repository": publication.intent["repository"],
+            "error": publication.error,
+        }
+        if publication
+        else None,
         "files": files,
         "validation": accepted_tests,
         "reference": issue_reference(task, repository, False),
@@ -141,6 +152,8 @@ class GitHubDraftView(LocalView):
             approval = accepted_review(task)
             if not approval or approval.pk != approval_id or task.revision != task_revision:
                 raise Conflict("The accepted attempt changed. Reload the handoff.")
+            if PullRequestPublication.objects.filter(task=task).exists():
+                raise Conflict("Publication already started with the saved draft.")
             draft = PullRequestDraft.objects.filter(task=task).first()
             revision = draft.revision if draft and draft.approval_id == approval.pk else 0
             if revision != draft_revision:

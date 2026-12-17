@@ -260,6 +260,19 @@ class PullRequestDraft(models.Model):
     close_issue = models.BooleanField(default=False)
 
 
+class PullRequestPublication(models.Model):
+    task = models.OneToOneField(Task, on_delete=models.CASCADE, related_name="publication")
+    intent = models.JSONField()
+    active = models.BooleanField(default=False)
+    step = models.CharField(max_length=20, default="commit")
+    commit = models.CharField(max_length=64, blank=True)
+    tree = models.CharField(max_length=64, blank=True)
+    previous_index = models.CharField(max_length=64, blank=True)
+    pushed = models.BooleanField(default=False)
+    pull_number = models.PositiveBigIntegerField(null=True, blank=True)
+    error = models.CharField(max_length=500, blank=True)
+
+
 class WorkerStatus(models.Model):
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     worker_id = models.UUIDField()

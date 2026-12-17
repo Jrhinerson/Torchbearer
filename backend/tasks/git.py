@@ -3,8 +3,12 @@ import subprocess
 from pathlib import Path
 
 
-def git_bytes(path, *args, timeout=30):
+def git_bytes(path, *args, timeout=30, index_file=None, noninteractive=False):
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    if index_file is not None:
+        env["GIT_INDEX_FILE"] = str(index_file)
+    if noninteractive:
+        env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
     # The Windows desktop backend has no console and uses stdin to watch its launcher.
     options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     try:
@@ -29,8 +33,8 @@ def git_bytes(path, *args, timeout=30):
     return result.stdout
 
 
-def git(path, *args, timeout=30):
-    return git_bytes(path, *args, timeout=timeout).decode("utf-8", errors="replace").strip()
+def git(path, *args, **options):
+    return git_bytes(path, *args, **options).decode("utf-8", errors="replace").strip()
 
 
 def current_branch(path):

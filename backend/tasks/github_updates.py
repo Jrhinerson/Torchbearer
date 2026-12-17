@@ -14,7 +14,7 @@ from rest_framework import serializers
 from rest_framework.response import Response
 
 from .github_imports import _verified_issue
-from .models import Task
+from .models import PullRequestPublication, Task
 from .operations import filtered
 from .serializers import TaskSerializer
 from .views import LocalView
@@ -152,6 +152,11 @@ class GitHubIssueReviewView(LocalView):
             if task.revision != data["revision"] or task.github_issue_version != data["version"]:
                 raise Conflict("The task or GitHub update changed. Reload and review it again.")
             action = data["action"]
+            if (
+                action in {"archive", "relink"}
+                and PullRequestPublication.objects.filter(task=task, active=True).exists()
+            ):
+                raise Conflict("Wait for publication before changing the issue link.")
             if action == "revise":
                 run = task.runs.first()
                 task = act(
