@@ -146,16 +146,17 @@ class CloneWorker:
         self.stop = stop or threading.Event()
         self.paused = paused or threading.Event()
 
-    @transaction.atomic
     def claim(self):
+        queued = ProjectOperation.objects.filter(state=State.QUEUED)
+        if self.paused.is_set() or not queued.exists():
+            return None
+        return self.claim_queued(queued)
+
+    @transaction.atomic
+    def claim_queued(self, queued):
         if self.paused.is_set():
             return None
-        operation = (
-            ProjectOperation.objects.select_related("project")
-            .filter(state=State.QUEUED)
-            .order_by("queued_at", "id")
-            .first()
-        )
+        operation = queued.select_related("project").order_by("queued_at", "id").first()
         if operation:
             now = timezone.now()
             operation.state = State.RUNNING

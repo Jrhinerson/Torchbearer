@@ -1,6 +1,6 @@
-import type { Agent, Task } from './api'
+import type { Agent, TaskCard } from './api'
 
-export function canEditBacklogTask(task: Task) {
+export function canEditBacklogTask(task: TaskCard) {
   return task.status === 'backlog' && !task.latest_run && !task.completed_at
 }
 
@@ -18,7 +18,7 @@ const labels = {
   approved: 'Approved',
 }
 
-function responsibleAgent(task: Task): Agent | null {
+function responsibleAgent(task: TaskCard): Agent | null {
   if (task.status === 'backlog' && task.latest_run?.stage === 'refine')
     return task.latest_run.agent
   if (task.status === 'backlog') return task.stage_agents.plan ?? null
@@ -28,7 +28,7 @@ function responsibleAgent(task: Task): Agent | null {
   return task.stage_agents[task.status] ?? null
 }
 
-export function taskCardStatus(task: Task) {
+export function taskCardStatus(task: TaskCard) {
   // A previous stage's result must not animate the stage receiving the handoff.
   const run =
     task.latest_run?.stage === task.status ||

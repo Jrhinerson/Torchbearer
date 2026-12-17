@@ -35,6 +35,7 @@ export default defineConfig({
       url: `http://127.0.0.1:${backendPort}/api/v1/health/`,
       env: testEnvironment,
       reuseExistingServer: false,
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 15000 },
       timeout: 30000,
     },
     {

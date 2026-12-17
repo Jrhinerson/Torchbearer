@@ -3,23 +3,26 @@ import { useWorkspaceLayout } from './useWorkspaceLayout'
 import ProjectIcon from '../projects/ProjectIcon'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { ApiError, ApiTimeoutError } from '../../lib/api'
+import { ApiError } from '../../lib/api'
 import { navigateTo } from '../../lib/navigation'
 import {
   agentLabel,
   cancelRun,
+  getHistoricalRun,
+  getOlderRuns,
   getRouting,
   githubIssueUrl,
   getConversationRequests,
-  getTask,
   getTaskFlowUpdate,
   getWorkspaceFingerprint,
   performAction,
   updateTaskSettings,
 } from './api'
 import type {
-  OperationsOverview,
+  OperationsSummary,
+  TaskCard,
   ConversationRequest,
+  Run,
   Routing,
   TaskFlowData,
   Task,
@@ -50,24 +53,7 @@ import {
 import { TaskBrowserPane } from './TaskBrowserPane'
 import { BrowserDivider } from './BrowserDivider'
 import type { BrowserAnnotation } from './browserApi'
-
-const isActive = (task: Task) =>
-  task.latest_run?.state === 'queued' || task.latest_run?.state === 'running'
-
-async function taskUpdateError(
-  cause: unknown,
-  task: Task,
-  onTask: (task: Task) => void,
-) {
-  if (!(cause instanceof ApiTimeoutError))
-    return cause instanceof Error ? cause.message : 'Could not update the task.'
-  try {
-    onTask(await getTask(task.id, AbortSignal.timeout(5_000)))
-    return 'The update timed out. Check the refreshed task before retrying.'
-  } catch {
-    return 'The update timed out and its status could not be checked. Refresh the task before retrying.'
-  }
-}
+import { isActive, taskUpdateError } from './taskUpdate'
 
 export function TaskWorkspacePage({
   taskId,
@@ -80,14 +66,19 @@ export function TaskWorkspacePage({
   taskId: string
   boardUrl: string
   selectedRunId: string | null
-  reviewQueue: Task[]
+  reviewQueue: TaskCard[]
   scope: string
-  summary: OperationsOverview | null
+  summary: OperationsSummary | null
 }) {
   const [history, setHistory] = useState<TaskFlowData | null>(null)
+  const archiveLoaded = useRef(false)
+  const archiveRequest = useRef<AbortController | null>(null)
+  const [archiveBusy, setArchiveBusy] = useState(false)
+  const [archiveError, setArchiveError] = useState('')
   const [taskUpdate, setTaskUpdate] = useState<Task | null>(null)
   const [routing, setRouting] = useState<Routing | null>(null)
   const flowEtag = useRef<string | undefined>(undefined)
+  const flowHistoryToken = useRef<string | undefined>(undefined)
   const [workspaceResult, setWorkspaceResult] = useState<{
     revision: number
     fingerprint: string | null
@@ -136,6 +127,11 @@ export function TaskWorkspacePage({
   const [inspectedRunId, setInspectedRunId] = useState(selectedRunId)
   const [choice, setChoice] = useState<{ for: string; tab: string }>()
   const [changeRequest, setChangeRequest] = useState<string | null>(null)
+  const [inspectedRun, setInspectedRun] = useState<Run>()
+  const [inspectError, setInspectError] = useState('')
+  const selectedAttempt = history?.runs.find(
+    (attempt) => attempt.id === inspectedRunId,
+  )
   const acting = useRef(false)
   const task =
     taskUpdate && taskUpdate.revision > (history?.revision ?? -1)
@@ -174,6 +170,72 @@ export function TaskWorkspacePage({
   const workspaceFingerprint = currentWorkspace?.fingerprint
   const workspaceError = currentWorkspace?.error ?? ''
 
+  useEffect(() => () => archiveRequest.current?.abort(), [taskId])
+
+  useEffect(() => {
+    setInspectError('')
+    if (!inspectedRunId || selectedAttempt) return
+    const controller = new AbortController()
+    void getHistoricalRun(taskId, inspectedRunId, controller.signal).then(
+      (attempt) => {
+        if (!controller.signal.aborted) setInspectedRun(attempt)
+      },
+      (cause) => {
+        if (!controller.signal.aborted)
+          setInspectError(
+            cause instanceof Error
+              ? cause.message
+              : 'Could not load the attempt.',
+          )
+      },
+    )
+    return () => controller.abort()
+  }, [taskId, inspectedRunId, selectedAttempt])
+
+  async function loadOlderRuns() {
+    const before = history?.older_before
+    if (!before || archiveRequest.current) return false
+    const previouslyVisible = history.runs
+    const controller = new AbortController()
+    archiveRequest.current = controller
+    setArchiveBusy(true)
+    setArchiveError('')
+    try {
+      const page = await getOlderRuns(taskId, before, controller.signal)
+      if (controller.signal.aborted) return false
+      archiveLoaded.current = true
+      setHistory((current) => {
+        if (!current) return current
+        const byId = new Map(
+          [...page.runs, ...previouslyVisible, ...current.runs].map(
+            (attempt) => [attempt.id, attempt],
+          ),
+        )
+        return {
+          ...current,
+          runs: [...byId.values()].sort(
+            (left, right) => right.sequence - left.sequence,
+          ),
+          older_before: page.older_before,
+        }
+      })
+      return page.runs.length > 0
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        setArchiveError(
+          cause instanceof Error
+            ? cause.message
+            : 'Could not load older attempts.',
+        )
+      return false
+    } finally {
+      if (archiveRequest.current === controller) {
+        archiveRequest.current = null
+        if (!controller.signal.aborted) setArchiveBusy(false)
+      }
+    }
+  }
+
   useEffect(() => {
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
@@ -190,16 +252,50 @@ export function TaskWorkspacePage({
           taskId,
           controller.signal,
           flowEtag.current,
+          flowHistoryToken.current,
         )
         if (controller.signal.aborted) return
         flowEtag.current = update.etag ?? undefined
-        if (update.data) setHistory(update.data)
+        const fresh = update.data
+        if (fresh) {
+          flowHistoryToken.current = fresh.history_token
+          setHistory((current) => {
+            if (!current) return fresh
+            const previous = new Map(
+              current.runs.map((attempt) => [attempt.id, attempt]),
+            )
+            const runs = fresh.runs.map((attempt) => {
+              const prior = previous.get(attempt.id)
+              previous.delete(attempt.id)
+              return prior &&
+                attempt.id !== fresh.latest_run_id &&
+                prior.state === attempt.state &&
+                prior.finished_at === attempt.finished_at
+                ? prior
+                : attempt
+            })
+            if (fresh.history_unchanged)
+              return {
+                ...fresh,
+                runs: [...runs, ...previous.values()],
+                decisions: current.decisions,
+                older_before: current.older_before,
+              }
+            if (!archiveLoaded.current) return { ...fresh, runs }
+            return {
+              ...fresh,
+              runs: [...runs, ...previous.values()],
+              older_before: current.older_before,
+            }
+          })
+        }
         setLoadError('')
       } catch (cause) {
         if (controller.signal.aborted) return
         missing = cause instanceof ApiError && cause.status === 404
         if (missing) {
           flowEtag.current = undefined
+          flowHistoryToken.current = undefined
           setHistory(null)
           setTaskUpdate(null)
         }
@@ -235,11 +331,13 @@ export function TaskWorkspacePage({
           controller.signal,
         )
         if (controller.signal.aborted) return
-        setWorkspaceResult({
-          revision: checkedRevision,
-          fingerprint,
-          error: '',
-        })
+        setWorkspaceResult((current) =>
+          current?.revision === checkedRevision &&
+          current.fingerprint === fingerprint &&
+          !current.error
+            ? current
+            : { revision: checkedRevision, fingerprint, error: '' },
+        )
       } catch (cause) {
         if (!controller.signal.aborted) {
           setWorkspaceResult({
@@ -877,7 +975,10 @@ export function TaskWorkspacePage({
                 ':' +
                 (task.latest_run?.stage === 'retro' ? 'retro' : 'workflow')
               }
-              showApproval={task.status === 'backlog'}
+              showApproval={
+                task.status === 'backlog' || (browserDocked && !historical)
+              }
+              approvalInThread={browserDocked}
               externalRequestId={requestId}
               focusRequest={focusComposer}
               browserAnnotations={browserAnnotations}
@@ -889,6 +990,9 @@ export function TaskWorkspacePage({
               onClearBrowserAnnotations={() => setBrowserAnnotations([])}
               task={task}
               history={liveHistory ?? history}
+              archiveBusy={archiveBusy}
+              archiveError={archiveError}
+              onLoadOlder={loadOlderRuns}
               conversationRevision={reload}
               run={run}
               routing={routing}
@@ -984,10 +1088,17 @@ export function TaskWorkspacePage({
                       history={history}
                       routing={routing}
                       run={
-                        history.runs.find(
-                          (item) => item.id === inspectedRunId,
-                        ) ?? run
+                        inspectedRunId
+                          ? (selectedAttempt ??
+                            (inspectedRun?.id === inspectedRunId
+                              ? inspectedRun
+                              : undefined))
+                          : run
                       }
+                      inspectError={inspectError}
+                      loadOlder={loadOlderRuns}
+                      loadingOlder={archiveBusy}
+                      olderError={archiveError}
                       onRun={(id) => {
                         setSelectedStep(undefined)
                         setInspectedRunId(id)

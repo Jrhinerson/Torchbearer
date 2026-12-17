@@ -40,10 +40,13 @@ class RoutingView(LocalView):
         return Response(
             {
                 **({"read_only": True} if settings.DEMO_MODE else {}),
-                "agents": agent_catalog(),
+                "agents": agent_catalog(
+                    discover=request.headers.get("X-Torchbearer-Routing") != "availability"
+                ),
                 "approaches": [{"id": mode, "label": mode.label} for mode in Approach],
                 "worker": worker_status(),
-            }
+            },
+            headers={"Vary": "X-Torchbearer-Routing"},
         )
 
 
@@ -52,6 +55,22 @@ class OperationsView(LocalView):
         from .operations import overview
 
         return Response(overview(request.query_params))
+
+
+class OperationsEventsView(View):
+    def get(self, request):
+        from .operations_events import stream
+
+        raw = request.headers.get("Last-Event-ID") or request.GET.get("after", "0")
+        try:
+            after = max(0, min(int(raw), 2**63 - 1))
+        except ValueError:
+            after = 0
+        return StreamingHttpResponse(
+            stream(after),
+            content_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
 
 
 class ActivityView(LocalView):
@@ -65,14 +84,29 @@ class TaskFlowView(LocalView):
     def get(self, request, pk):
         from .operations import flow, flow_etag
 
-        task = get_object_or_404(Task.objects.select_related("project"), pk=pk)
-        etag = flow_etag(task)
+        recent = request.headers.get("X-Torchbearer-History") == "recent"
+        known_history = request.headers.get("X-Torchbearer-History-Token")
         candidates = parse_etags(request.headers.get("If-None-Match", ""))
-        unchanged = any(value == "*" or value.removeprefix("W/") == etag for value in candidates)
+        for _ in range(3):
+            task = get_object_or_404(Task.objects.select_related("project"), pk=pk)
+            etag = flow_etag(task)
+            if recent:
+                etag = '"recent-' + etag[1:]
+            headers = {
+                "ETag": etag,
+                "Cache-Control": "no-store",
+                "Vary": "X-Torchbearer-History, X-Torchbearer-History-Token",
+            }
+            if any(value == "*" or value.removeprefix("W/") == etag for value in candidates):
+                return Response(status=304, headers=headers)
+            data = flow(task, recent=recent, known_history=known_history)
+            # Keep reads off SQLite's writer lock while checking for a concurrent transition.
+            if Task.objects.filter(pk=pk, revision=task.revision).exists():
+                return Response(data, headers=headers)
         return Response(
-            None if unchanged else flow(task),
-            status=304 if unchanged else 200,
-            headers={"ETag": etag, "Cache-Control": "no-store"},
+            {"detail": "The task is updating. Refresh the workspace in a moment."},
+            status=503,
+            headers={"Cache-Control": "no-store", "Retry-After": "1"},
         )
 
 
@@ -249,7 +283,24 @@ class TaskActionView(LocalView):
 
 class TaskRunsView(LocalView):
     def get(self, request, pk):
+        from .operations import HISTORY_PAGE_SIZE
+
         task = get_object_or_404(Task, pk=pk)
+        if identifier := request.query_params.get("run"):
+            selected = fields.UUIDField().run_validation(identifier)
+            return Response(RunSerializer(get_object_or_404(task.runs.all(), pk=selected)).data)
+        if "before" in request.query_params:
+            before = fields.IntegerField(min_value=1, max_value=2**31 - 1).run_validation(
+                request.query_params["before"]
+            )
+            runs = list(task.runs.filter(sequence__lt=before)[: HISTORY_PAGE_SIZE + 1])
+            visible = runs[:HISTORY_PAGE_SIZE]
+            return Response(
+                {
+                    "runs": RunSerializer(visible, many=True).data,
+                    "older_before": visible[-1].sequence if len(runs) > len(visible) else None,
+                }
+            )
         return Response(
             {
                 "runs": RunSerializer(task.runs.all(), many=True).data,
@@ -278,8 +329,10 @@ class WorkspaceView(LocalView):
                     headers={"Cache-Control": "no-store"},
                 )
             if request.query_params.get("fingerprint") == "1":
+                reuse = request.query_params.get("reuse") == "1"
                 return Response(
-                    {"fingerprint": fingerprint(task)}, headers={"Cache-Control": "no-store"}
+                    {"fingerprint": fingerprint(task, reuse=reuse)},
+                    headers={"Cache-Control": "no-store"},
                 )
             return Response(changes(task), headers={"Cache-Control": "no-store"})
         except (OSError, ValueError) as error:

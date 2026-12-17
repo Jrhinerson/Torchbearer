@@ -1,13 +1,41 @@
 import { usePreferences } from '../../app/preferences'
 import { useBoardOrder } from './useBoardOrder'
 import './boardLayout.css'
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { getOperations, getRouting, listRepositories } from './api'
-import type { OperationsOverview, Repository, Routing, Task } from './api'
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
+import {
+  getOperations,
+  getRouting,
+  listRepositories,
+  operationsPageSize,
+  reconcileOperations,
+  watchOperations,
+} from './api'
+import type {
+  OperationsGroup,
+  OperationsOverview,
+  OperationsSummary,
+  Repository,
+  Routing,
+  Task,
+  TaskCard,
+} from './api'
 import { OperationsSummaryContext } from './operationsSummary'
 import TaskRoute from './TaskRoute'
 import ProjectIcon from '../projects/ProjectIcon'
-import { elapsedSince, isSnoozed, waitingTasks } from './waiting'
+import {
+  elapsedSince,
+  isSnoozed,
+  loadWaitingTasks,
+  waitingCount,
+  waitingTasks,
+} from './waiting'
 import { taskStageLabel } from './workflowLabels'
 import { TaskAgent } from './TaskAgent'
 import { taskCardStatus } from './taskCardStatus'
@@ -45,7 +73,7 @@ const columns = [
   },
 ] as const
 
-function nextAction(task: Task) {
+function nextAction(task: TaskCard) {
   const state = task.operations
   const stage = state?.stage_label || taskStageLabel(task, task.status)
   if (isSnoozed(task)) return 'Question snoozed · ' + stage
@@ -82,6 +110,9 @@ function nextAction(task: Task) {
   return (state?.reason ?? taskCardStatus(task).label) + ' · ' + stage
 }
 
+// Keep loaded columns when returning from a task workspace.
+const boardLimits = new Map<string, Partial<Record<OperationsGroup, number>>>()
+
 export default function Board({
   scope,
   createRequested,
@@ -93,7 +124,7 @@ export default function Board({
   createRequested: boolean
   onCreateHandled: () => void
   returningTaskId?: string
-  globalSummary: OperationsOverview | null
+  globalSummary: OperationsSummary | null
 }) {
   const {
     projects,
@@ -120,13 +151,20 @@ export default function Board({
   const { draft, prefill } = useTaskDraft()
   const publishSummary = useContext(OperationsSummaryContext)
   const [overview, setOverview] = useState<OperationsOverview | null>(null)
-  const [tasks, setTasks] = useState<Task[]>([])
+  const [tasks, setTasks] = useState<TaskCard[]>([])
+  const [loadingMore, setLoadingMore] = useState<OperationsGroup | null>(null)
+  const paging = useRef<AbortController | null>(null)
+  const reviewRequest = useRef<AbortController | null>(null)
   const [view, setView] = useState<'board' | 'list'>('board')
   const { collapseDone } = usePreferences()
   const [folded, setFolded] = useState(collapseDone)
   const [mobileColumn, setMobileColumn] =
     useState<(typeof columns)[number]['id']>('needs_you')
   const waiting = waitingTasks(tasks)
+  const waitingTotal = waitingCount(
+    overview?.counts.needs_you ?? waiting.length,
+    tasks,
+  )
   const running =
     overview?.agents.reduce((total, agent) => total + agent.running, 0) ?? 0
   const queued =
@@ -137,9 +175,10 @@ export default function Board({
     0
   const capacity = workerOverview?.worker.capacity
   const restoreTaskFocus = useRef(returningTaskId)
+  const loadedTaskFocus = useRef<string>(undefined)
   const [routing, setRouting] = useState<Routing | null>(null)
   const [repositories, setRepositories] = useState<Repository[]>([])
-  const composerTrigger = useRef<HTMLElement | null>(null)
+  const composerTrigger = useRef<HTMLElement | null | undefined>(undefined)
   const [syncError, setSyncError] = useState('')
   const mutation = useRef(0)
   const [loading, setLoading] = useState(true)
@@ -178,24 +217,70 @@ export default function Board({
     [scope],
   )
 
+  useEffect(
+    () => () => {
+      paging.current?.abort()
+      reviewRequest.current?.abort()
+    },
+    [scope],
+  )
+
   useEffect(() => {
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
+    let stream: EventSource | undefined
+    let refreshing = false
+    let pending = false
     let initial = true
+    let snapshot: OperationsOverview | undefined
+    function onChange() {
+      if (controller.signal.aborted) return
+      if (refreshing) pending = true
+      else {
+        clearTimeout(timer)
+        void refresh()
+      }
+    }
     async function refresh() {
+      refreshing = true
       const version = mutation.current
       try {
-        const [updated, configuration, registered] = await Promise.all([
-          getOperations(controller.signal, '', knownScope ? scope : ''),
-          initial ? getRouting(controller.signal) : Promise.resolve(null),
+        const [response, configuration, registered] = await Promise.all([
+          getOperations(
+            controller.signal,
+            knownScope ? scope : '',
+            boardLimits.get(scope),
+            returningTaskId,
+            undefined,
+            snapshot,
+          ),
+          initial
+            ? getRouting(controller.signal, false)
+            : Promise.resolve(null),
           initial ? listRepositories(controller.signal) : Promise.resolve(null),
         ])
         if (!controller.signal.aborted && version === mutation.current) {
-          setTasks(updated.tasks)
-          setOverview(updated)
-          publishSummary?.(updated)
+          const updated = reconcileOperations(snapshot, response)
+          const changed =
+            !snapshot ||
+            updated.tasks !== snapshot.tasks ||
+            updated.change_cursor !== snapshot.change_cursor ||
+            updated.worker.available !== snapshot.worker.available ||
+            JSON.stringify(updated.agents) !== JSON.stringify(snapshot.agents)
+          snapshot = updated
+          if (changed) {
+            setTasks(updated.tasks)
+            setOverview(updated)
+            publishSummary?.(updated)
+          }
+          if (
+            !stream &&
+            !updated.read_only &&
+            updated.change_cursor !== undefined
+          )
+            stream = watchOperations(updated.change_cursor, onChange)
           if (configuration) setRouting(configuration)
-          else
+          else if (changed)
             setRouting((current) =>
               current
                 ? { ...current, agents: updated.agents, worker: updated.worker }
@@ -207,6 +292,7 @@ export default function Board({
           initial = false
         }
       } catch (cause) {
+        snapshot = undefined
         if (!controller.signal.aborted) {
           const message =
             cause instanceof Error
@@ -216,9 +302,11 @@ export default function Board({
           else setSyncError(message)
         }
       } finally {
+        refreshing = false
         if (!controller.signal.aborted) {
           setLoading(false)
-          timer = setTimeout(() => void refresh(), 2000)
+          timer = setTimeout(() => void refresh(), pending ? 0 : 2000)
+          pending = false
         }
       }
     }
@@ -226,8 +314,69 @@ export default function Board({
     return () => {
       controller.abort()
       clearTimeout(timer)
+      stream?.close()
     }
-  }, [reload, publishSummary, scope, knownScope])
+  }, [reload, publishSummary, scope, knownScope, returningTaskId])
+
+  async function loadMore(group: OperationsGroup, cursor: string) {
+    if (paging.current && !paging.current.signal.aborted) return
+    const controller = new AbortController()
+    paging.current = controller
+    setLoadingMore(group)
+    const version = ++mutation.current
+    try {
+      const page = await getOperations(
+        controller.signal,
+        scope,
+        {},
+        undefined,
+        { group, cursor },
+      )
+      if (controller.signal.aborted) return
+      const limits = boardLimits.get(scope) ?? {}
+      const limit = (limits[group] ?? operationsPageSize) + page.tasks.length
+      boardLimits.set(scope, { ...limits, [group]: limit })
+      if (version === mutation.current) {
+        const visible = new Set(tasks.map((task) => task.id))
+        loadedTaskFocus.current = page.tasks.find(
+          (task) => !visible.has(task.id),
+        )?.id
+        setTasks((current) => {
+          const ids = new Set(current.map((task) => task.id))
+          return [...current, ...page.tasks.filter((task) => !ids.has(task.id))]
+        })
+        setOverview(
+          (current) =>
+            current && {
+              ...current,
+              cursors: { ...current.cursors, [group]: page.cursors?.[group] },
+            },
+        )
+      }
+      setReload((value) => value + 1)
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        setSyncError(
+          cause instanceof Error ? cause.message : 'Could not load more tasks.',
+        )
+    } finally {
+      if (paging.current === controller) {
+        paging.current = null
+        setLoadingMore(null)
+      }
+    }
+  }
+
+  useEffect(() => {
+    const id = loadedTaskFocus.current
+    if (!id) return
+    loadedTaskFocus.current = undefined
+    const focused = document.activeElement
+    if (focused === document.body || focused?.matches('[data-load-more-tasks]'))
+      document
+        .querySelector<HTMLElement>(`.task-title-button[data-task-id="${id}"]`)
+        ?.focus()
+  }, [tasks])
 
   useEffect(() => {
     const id = restoreTaskFocus.current
@@ -277,15 +426,17 @@ export default function Board({
     prefill(projects.find((item) => item.id === target) ?? null)
   }
 
-  function closeComposer() {
+  useLayoutEffect(() => {
+    if (composer || composerTrigger.current === undefined) return
     const trigger = composerTrigger.current
+    composerTrigger.current = undefined
+    if (document.activeElement !== document.body) return
+    if (trigger?.isConnected) trigger.focus()
+    if (document.activeElement === document.body) newTaskButton.current?.focus()
+  }, [composer])
+
+  function closeComposer() {
     setComposer(null)
-    requestAnimationFrame(() => {
-      if (document.activeElement !== document.body) return
-      if (trigger?.isConnected) trigger.focus()
-      if (document.activeElement === document.body)
-        newTaskButton.current?.focus()
-    })
   }
 
   function saveComposer(task: Task) {
@@ -303,6 +454,28 @@ export default function Board({
     }
   }
 
+  async function reviewWaiting() {
+    if (!overview?.cursors?.needs_you) {
+      if (waiting[0]) navigateTo(workspaceUrl(waiting[0].id, scope, null, true))
+      return
+    }
+    reviewRequest.current?.abort()
+    const controller = new AbortController()
+    reviewRequest.current = controller
+    try {
+      const queue = await loadWaitingTasks(controller.signal, scope)
+      if (!controller.signal.aborted && queue[0])
+        navigateTo(workspaceUrl(queue[0].id, scope, null, true))
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        setSyncError(
+          cause instanceof Error
+            ? cause.message
+            : 'Could not load waiting tasks.',
+        )
+    }
+  }
+
   return (
     <>
       <div className="operations-redesign">
@@ -315,7 +488,7 @@ export default function Board({
             {overview && currentScope && (
               <p className="operations-counts" role="status">
                 {running} running · {queued} queued ·{' '}
-                <strong>{waiting.length} need you</strong>
+                <strong>{waitingTotal} need you</strong>
               </p>
             )}
           </div>
@@ -368,15 +541,12 @@ export default function Board({
             >
               <span aria-hidden="true">+</span> New Task
             </button>
-            {waiting[0] && (
+            {currentScope && waitingTotal > 0 && (
               <button
                 className="button button-primary waiting-entry"
-                onClick={() =>
-                  navigateTo(workspaceUrl(waiting[0].id, scope, null, true))
-                }
+                onClick={() => void reviewWaiting()}
               >
-                Review {waiting.length} waiting{' '}
-                <span aria-hidden="true">→</span>
+                Review {waitingTotal} waiting <span aria-hidden="true">→</span>
               </button>
             )}
           </div>
@@ -443,7 +613,7 @@ export default function Board({
                     {column.title}{' '}
                     <span>
                       {column.id === 'needs_you'
-                        ? waiting.length
+                        ? waitingTotal
                         : overview?.counts[column.id]}
                     </span>
                   </button>
@@ -497,6 +667,8 @@ export default function Board({
                           )
                         : group
                 const isBacklog = column.id === 'backlog'
+                const total = overview?.counts[column.id] ?? columnTasks.length
+                const cursor = overview?.cursors?.[column.id]
                 return (
                   <section
                     className="workflow-column"
@@ -512,9 +684,9 @@ export default function Board({
                       </h2>
                       <span
                         className="badge task-count"
-                        aria-label={`${columnTasks.length} ${column.title} tasks`}
+                        aria-label={`${total} ${column.title} tasks`}
                       >
-                        {columnTasks.length}
+                        {total}
                       </span>
                       {column.id === 'done' && view === 'board' && (
                         <button
@@ -640,6 +812,18 @@ export default function Board({
                           </li>
                         ))}
                       </ul>
+                    )}
+                    {cursor && (
+                      <button
+                        type="button"
+                        className="button button-link"
+                        disabled={Boolean(loadingMore)}
+                        data-load-more-tasks
+                        aria-label={`Load more ${column.title} tasks`}
+                        onClick={() => void loadMore(column.id, cursor)}
+                      >
+                        {loadingMore === column.id ? 'Loading…' : 'Load more'}
+                      </button>
                     )}
                     {column.id === 'active' &&
                       capacity &&

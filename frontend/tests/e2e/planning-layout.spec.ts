@@ -219,6 +219,47 @@ async function openPlanning(
   return workspace
 }
 
+test('keeps settled attempts when a refresh only sends the latest reply', async ({
+  page,
+}) => {
+  const earlier = {
+    ...run,
+    id: 'earlier-attempt',
+    result: { summary: 'Earlier reply' },
+  }
+  const latest = { ...run, sequence: 2, result: { summary: 'Latest reply' } }
+  const current = operationsFixture([{ ...task, latest_run: latest }]).tasks[0]
+  await page.route(`**/api/v1/tasks/${task.id}/flow/`, (route) => {
+    const reused =
+      route.request().headers()['x-torchbearer-history-token'] === 'settled'
+    return route.fulfill({
+      json: {
+        task: current,
+        task_id: current.id,
+        revision: current.revision,
+        latest_run_id: latest.id,
+        actions: [],
+        decisions: [],
+        edges: [],
+        nodes: [],
+        operations: current.operations,
+        history_token: 'settled',
+        history_unchanged: reused,
+        runs: reused
+          ? [{ ...latest, result: { summary: 'Updated latest reply' } }]
+          : [latest, earlier],
+      },
+    })
+  })
+  await page.goto(`/tasks/${task.id}/workspace/`)
+  const thread = page.getByRole('list', { name: 'Planning conversation' })
+  await expect(thread.getByText('Earlier reply', { exact: true })).toBeVisible()
+  await expect(
+    thread.getByText('Updated latest reply', { exact: true }),
+  ).toBeVisible()
+  await expect(thread.getByText('Earlier reply', { exact: true })).toBeVisible()
+})
+
 test('copies original message Markdown and code, with accessible failure feedback', async ({
   page,
 }) => {

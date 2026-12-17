@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { KeyboardEvent, DragEvent } from 'react'
-import type { Task } from './api'
+import type { TaskCard } from './api'
 
 const storageKey = 'torchbearer:backlog-order'
 function loadOrder(): string[] {
@@ -41,7 +41,7 @@ function moveFocus(link: HTMLElement, key: string) {
 
 // Reorder only the visible backlog. Preserve other projects' relative positions.
 export function useBoardOrder(
-  tasks: Task[],
+  tasks: TaskCard[],
   scope: string,
   announce: (value: string) => void,
 ) {
@@ -70,7 +70,7 @@ export function useBoardOrder(
     const sorted = ids.filter((id) => id !== picked.id)
     sorted.splice(pos, 0, picked.id)
     const visible = new Set(ids)
-    const all = scope ? [...ids.filter((id) => !rank.has(id)), ...order] : ids
+    const all = [...ids.filter((id) => !rank.has(id)), ...order]
     let i = 0
     const updated = all.map((id) => (visible.has(id) ? sorted[i++]! : id))
     setOrder(updated)
@@ -91,7 +91,7 @@ export function useBoardOrder(
     )
   }
 
-  function cardProps(task: Task) {
+  function cardProps(task: TaskCard) {
     const canMove = movable.has(task.id) && ids.length > 1
     return {
       draggable: canMove,

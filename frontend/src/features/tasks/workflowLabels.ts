@@ -19,10 +19,10 @@ export const approvalLabels: Partial<Record<Task['status'], string>> = {
   final_approval: 'Give final approval',
 }
 
-export function taskStageLabel(task: Task, stage: string): string {
+export function taskStageLabel(task: { workflow_snapshot?: Pick<WorkflowSnapshot, 'stage_labels'> }, stage: string): string {
   return (
     task.workflow_snapshot?.stage_labels?.[
-      stage as keyof typeof task.workflow_snapshot.stage_labels
+      stage as keyof WorkflowSnapshot['stage_labels']
     ] ??
     stageLabels[stage as keyof typeof stageLabels] ??
     stage

@@ -53,7 +53,7 @@ def resolve_command(agent):
     return [str(path)]
 
 
-def agent_catalog():
+def agent_catalog(*, discover=True):
     from .capabilities import capabilities
     from .provider_turns import images_enabled, session_enabled, steering_enabled
 
@@ -74,7 +74,7 @@ def agent_catalog():
                 "interactive": session_enabled(agent),
                 "steering": steering_enabled(agent),
                 "images": images_enabled(agent),
-                **capabilities(agent, command),
+                **(capabilities(agent, command) if discover else {}),
             }
         )
     return catalog

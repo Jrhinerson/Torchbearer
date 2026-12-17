@@ -159,6 +159,10 @@ export function TaskHistory({
   routing,
   run,
   onRun,
+  inspectError,
+  loadOlder,
+  loadingOlder,
+  olderError,
 }: {
   task: Task
   history: TaskFlowData
@@ -167,6 +171,10 @@ export function TaskHistory({
   onRun: (id: string | null) => void
   selectedStep?: string
   onReturn: () => void
+  inspectError: string
+  loadOlder: () => Promise<boolean>
+  loadingOlder: boolean
+  olderError: string
 }) {
   const step = history.nodes.find((node) => node.id === selectedStep)
   const report = run?.result.workflow_steps?.find(
@@ -218,6 +226,17 @@ export function TaskHistory({
           {agentLabel(attempt.agent, routing)} · {attempt.state}
         </button>
       ))}
+      {history.older_before && (
+        <button
+          className="button button-secondary"
+          disabled={loadingOlder}
+          onClick={() => void loadOlder()}
+        >
+          {loadingOlder ? 'Loading older attempts…' : 'Load older attempts'}
+        </button>
+      )}
+      {olderError && <p role="alert">{olderError}</p>}
+      {inspectError && <p role="alert">{inspectError}</p>}
       {run && (
         <>
           <h3>Attempt {run.sequence} result</h3>

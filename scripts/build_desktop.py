@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote
 from urllib.request import urlopen
 
-from common import PYTHON, ROOT, require_environment, require_tools, run
+from common import ROOT, require_tools, run
 
 RELEASE = "20261124"
 PYTHON_VERSION = "3.14.10"
@@ -52,7 +52,6 @@ def install_python(stage, target, digest):
 
 def main():
     _, npm = require_tools()
-    require_environment()
     runtime = RUNTIMES.get((sys.platform, platform.machine().lower()))
     if not runtime:
         raise SystemExit("Build on x64 Windows, Apple Silicon macOS, or Intel macOS.")
@@ -69,7 +68,7 @@ def main():
         python = stage / ("python/python.exe" if sys.platform == "win32" else "python/bin/python3")
         run([str(python), "-m", "pip", "install", "--no-compile", "-r", "backend/requirements.txt"])
         run(
-            [str(PYTHON), "-m", "playwright", "install", "chromium", "--only-shell"],
+            [str(python), "-m", "playwright", "install", "chromium", "--only-shell"],
             env={**os.environ, "PLAYWRIGHT_BROWSERS_PATH": str(stage / "browsers")},
         )
         shutil.copytree(

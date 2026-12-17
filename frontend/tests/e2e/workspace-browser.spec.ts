@@ -59,7 +59,7 @@ test('browses and annotates a dev server from the workspace page', async ({
     const repositories = await (
       await page.request.get('/api/v1/repositories/')
     ).json()
-    const title = 'Workspace browser fixture'
+    const title = `Workspace browser fixture ${Date.now()}`
     const created = await (
       await page.request.post('/api/v1/tasks/', {
         headers,
@@ -103,6 +103,12 @@ test('browses and annotates a dev server from the workspace page', async ({
     const viewport = browser.getByRole('img', { name: 'Browser viewport' })
     await expect(viewport).toBeVisible()
     await expect(viewport).not.toHaveAttribute('width', '1100')
+    await expect(
+      workspace.getByRole('button', {
+        name: 'Approve plan & start Integrate',
+        exact: true,
+      }),
+    ).toBeVisible()
     const initialWidth = Number(await viewport.getAttribute('width'))
     const divider = workspace.getByRole('separator', {
       name: 'Resize chat and browser panes',

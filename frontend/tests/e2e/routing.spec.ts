@@ -69,7 +69,12 @@ test('defaults to Frontier and Codex and edits only the chosen Backlog task', as
   ).toHaveValue('codex')
   await expect(
     composer.getByLabel('Frontier agent').locator('option'),
-  ).toHaveText(['Codex', 'Claude Code', 'Antigravity', 'OpenCode'])
+  ).toHaveText([
+    'Codex',
+    'Claude Code',
+    /^Antigravity(?: — Not installed)?$/,
+    /^OpenCode(?: — Not installed)?$/,
+  ])
   await composer.getByRole('button', { name: 'Cancel', exact: true }).click()
   const title = `Editable routing ${Date.now()}`
   const card = await backlog(page, title, 'frontier')

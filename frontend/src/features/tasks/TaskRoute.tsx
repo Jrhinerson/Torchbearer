@@ -1,7 +1,7 @@
-import type { Task } from './api'
+import type { TaskCard } from './api'
 import { executionRoute } from './workflowLabels'
 
-export default function TaskRoute({ task }: { task: Task }) {
+export default function TaskRoute({ task }: { task: TaskCard }) {
   const route = executionRoute(task.workflow_snapshot)
   const run = task.latest_run
   const waiting =
