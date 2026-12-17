@@ -2,7 +2,13 @@ import { usePreferences } from '../../app/preferences'
 import { useBoardOrder } from './useBoardOrder'
 import './boardLayout.css'
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { getOperations, getRouting, listRepositories } from './api'
+import {
+  getOperations,
+  getRouting,
+  hasGitHubPullEvent,
+  hasGitHubUpdate,
+  listRepositories,
+} from './api'
 import type { OperationsOverview, Repository, Routing, Task } from './api'
 import { OperationsSummaryContext } from './operationsSummary'
 import TaskRoute from './TaskRoute'
@@ -16,7 +22,7 @@ import type { TaskComposerMode } from './TaskComposer'
 import { workspaceUrl } from './workspaceUrl'
 import CloneStatus from '../projects/CloneStatus'
 import GitHubIssuePicker from './GitHubIssuePicker'
-import GitHubMenu, { GitHubTaskLinks, hasGitHubUpdate } from './GitHubUpdates'
+import GitHubMenu, { GitHubTaskLinks } from './GitHubUpdates'
 import type { GitHubIssue } from './GitHubIssuePicker'
 import { isActiveProject } from '../projects/api'
 import { useProjects } from '../projects/projectState'
@@ -53,6 +59,8 @@ function nextAction(task: Task) {
   if (state?.request_id || state?.state === 'blocked')
     return 'Answer question · ' + stage
   if (state?.state === 'failed') return 'Check failed · ' + stage
+  if (task.github_pull?.failed && hasGitHubPullEvent(task) && task.completed_at)
+    return 'GitHub check failed'
   if (state?.group === 'active') {
     if (state.state === 'queued') {
       const position = state.queue_position
@@ -70,7 +78,7 @@ function nextAction(task: Task) {
       ? (state.live_status || state.reason) + ' · ' + stage
       : state.reason
   }
-  if (state?.group === 'done') return 'Approved'
+  if (state?.group === 'done') return state.reason
   if (state?.group === 'backlog') return 'Plan task'
   if (state?.state === 'succeeded' && task.status === 'integrate')
     return (
@@ -348,7 +356,11 @@ export default function Board({
               repository={scopedProject?.github_repository}
               trigger={githubPickerButton}
               disabled={Boolean(taskCreationDisabled)}
-              count={tasks.filter(hasGitHubUpdate).length}
+              count={
+                tasks.filter(
+                  (task) => hasGitHubUpdate(task) || hasGitHubPullEvent(task),
+                ).length
+              }
               onImport={() => setGitHubPickerOpen(true)}
               onRefresh={() => setReload((value) => value + 1)}
             />

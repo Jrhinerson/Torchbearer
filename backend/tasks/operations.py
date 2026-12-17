@@ -35,29 +35,33 @@ def pending_requests():
 
 
 def task_queryset():
-    return Task.objects.filter(archived_at__isnull=True).select_related("project").prefetch_related(
-        Prefetch(
-            "runs",
-            queryset=AgentRun.objects.annotate(
-                pending_request=Subquery(pending_requests().values("id")[:1]),
-                pending_since=Subquery(pending_requests().values("created_at")[:1]),
+    return (
+        Task.objects.filter(archived_at__isnull=True)
+        .select_related("project", "github_pull")
+        .prefetch_related(
+            Prefetch(
+                "runs",
+                queryset=AgentRun.objects.annotate(
+                    pending_request=Subquery(pending_requests().values("id")[:1]),
+                    pending_since=Subquery(pending_requests().values("created_at")[:1]),
+                )
+                .only(
+                    "task_id",
+                    "stage",
+                    "agent",
+                    "state",
+                    "sequence",
+                    "error",
+                    "cancel_requested",
+                    "worker_id",
+                    "created_at",
+                    "started_at",
+                    "finished_at",
+                    "activity",
+                )
+                .order_by("-sequence")[:1],
+                to_attr="operation_runs",
             )
-            .only(
-                "task_id",
-                "stage",
-                "agent",
-                "state",
-                "sequence",
-                "error",
-                "cancel_requested",
-                "worker_id",
-                "created_at",
-                "started_at",
-                "finished_at",
-                "activity",
-            )
-            .order_by("-sequence")[:1],
-            to_attr="operation_runs",
         )
     )
 
@@ -122,8 +126,14 @@ def projection(task, worker):
     )
     state = run.state if run else "ready"
     pending = getattr(run, "pending_request", None)
-    if task.completed_at:
-        group, reason = "done", "Approved"
+    pull = getattr(task, "github_pull", None)
+    if task.completed_at and pull and pull.failed and pull.version != pull.reviewed:
+        group, reason = "needs_you", "GitHub check failed"
+    elif task.completed_at:
+        group, reason = (
+            "done",
+            "Merged on GitHub" if pull and pull.completed_from_merge else "Approved",
+        )
     elif pending and state == "running" and not run.cancel_requested:
         group, reason = "needs_you", "Answer question"
     elif run and state in {"queued", "running"}:

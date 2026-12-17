@@ -18,7 +18,7 @@ from rest_framework.response import Response
 
 from .git import git
 from .github_drafts import accepted_review, issue_reference
-from .models import PullRequestDraft, PullRequestPublication, Task
+from .models import GitHubPullRequest, PullRequestDraft, PullRequestPublication, Task
 from .views import LocalView
 from .worker import WorkerLock
 from .workflow import ACTIVE, Conflict
@@ -321,6 +321,18 @@ def _publish(task, draft, intent, client, token, connection):
                 raise Conflict("The published branch is unavailable. Check GitHub before retrying.")
             journal.step = "complete"
             journal.save(update_fields=["pull_number", "step"])
+        GitHubPullRequest.objects.get_or_create(
+            task=task,
+            defaults={
+                "repository": intent["repository"],
+                "repository_id": intent["repository_id"],
+                "number": journal.pull_number,
+                "base": intent["base"],
+                "head": intent["branch"],
+                "head_sha": journal.commit,
+                "state": "draft",
+            },
+        )
     except (Conflict, GitHubRequestError) as error:
         journal.error = str(error)[:500]
     except OSError, ValueError:

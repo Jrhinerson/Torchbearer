@@ -81,6 +81,7 @@ class RepositorySerializer(serializers.ModelSerializer):
 
 class TaskSerializer(serializers.ModelSerializer):
     workflow_snapshot = serializers.SerializerMethodField()
+    github_pull = serializers.SerializerMethodField()
     github_repository = serializers.RegexField(
         REPOSITORY_PATTERN, max_length=140, allow_blank=True, required=False
     )
@@ -91,6 +92,27 @@ class TaskSerializer(serializers.ModelSerializer):
 
     def get_workflow_snapshot(self, obj):
         return workflow_snapshot(obj)
+
+    def get_github_pull(self, obj):
+        pull = getattr(obj, "github_pull", None)
+        if pull is None:
+            return None
+        return {
+            key: getattr(pull, key)
+            for key in (
+                "repository",
+                "number",
+                "base",
+                "head_sha",
+                "state",
+                "failed",
+                "version",
+                "reviewed",
+                "refreshed_at",
+                "cleanup_at",
+                "completed_from_merge",
+            )
+        }
 
     project = ProjectSerializer(read_only=True)
     project_id = serializers.PrimaryKeyRelatedField(
@@ -148,6 +170,7 @@ class TaskSerializer(serializers.ModelSerializer):
             "github_issue_version",
             "github_issue_reviewed",
             "github_refreshed_at",
+            "github_pull",
             "archived_at",
             "work_type",
             "workflow_snapshot",

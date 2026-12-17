@@ -225,6 +225,35 @@
   color: var(--color-text-muted);
 }
 
+.github-pull-checks {
+  padding: var(--space-4);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.github-check {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.github-check[data-result='failed'] {
+  border-color: var(--color-error);
+  background: var(--color-error-surface);
+}
+
+.github-check pre {
+  margin: 0;
+  padding: var(--space-2);
+  background: var(--color-canvas);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 16rem;
+  overflow: auto;
+}
+
 @media (max-width: 680px) {
   .github-draft-grid {
     grid-template-columns: 1fr;

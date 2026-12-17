@@ -4,6 +4,7 @@ import ProjectIcon from '../projects/ProjectIcon'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { TaskGitHubSection } from './GitHubUpdates'
 import GitHubDraft from './GitHubDraft'
+import { GitHubChecks } from './GitHubChecks'
 import type { CSSProperties } from 'react'
 import { ApiError, ApiTimeoutError } from '../../lib/api'
 import { navigateTo } from '../../lib/navigation'
@@ -389,7 +390,9 @@ export function TaskWorkspacePage({
     ? 'History'
     : question
       ? 'Question'
-      : failed
+      : failed ||
+          (task.github_pull?.failed &&
+            task.github_pull.version !== task.github_pull.reviewed)
         ? 'Checks'
         : review && task.status !== 'plan' && !isDecision
           ? 'Changes'
@@ -493,7 +496,9 @@ export function TaskWorkspacePage({
         <>
           <h2>
             {task.completed_at
-              ? 'Accepted'
+              ? task.github_pull?.completed_from_merge
+                ? 'Merged on GitHub'
+                : 'Accepted'
               : task.operations?.reason || taskStageLabel(task, task.status)}
           </h2>
           {run?.result.summary && <p>{run.result.summary}</p>}
@@ -976,7 +981,15 @@ export function TaskWorkspacePage({
                       }
                     />
                   ) : name === 'Checks' ? (
-                    <TaskChecks run={run} history={history} />
+                    <>
+                      <GitHubChecks
+                        task={task}
+                        readOnly={history.read_only}
+                        scope={scope}
+                        onUpdated={() => setReload((value) => value + 1)}
+                      />
+                      <TaskChecks run={run} history={history} />
+                    </>
                   ) : name === 'Activity' ? (
                     <TaskActivity
                       run={

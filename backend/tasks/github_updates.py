@@ -7,14 +7,15 @@ from connections.api import GitHubRequestError
 from connections.connection import github
 from connections.issues import parse_issue_url, read_issue
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import F, Max, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.response import Response
 
+from .github_checks import refresh_pull
 from .github_imports import _verified_issue
-from .models import PullRequestPublication, Task
+from .models import GitHubPullRequest, PullRequestPublication, Task
 from .operations import filtered
 from .serializers import TaskSerializer
 from .views import LocalView
@@ -55,37 +56,58 @@ def _latest_issue(client, token, task):
 
 def _linked(params):
     return filtered(
-        Task.objects.filter(archived_at__isnull=True, github_issue_number__isnull=False)
-        .exclude(github_repository="")
-        .select_related("project"),
+        Task.objects.filter(archived_at__isnull=True)
+        .filter(
+            Q(github_issue_number__isnull=False) & ~Q(github_repository="")
+            | Q(github_pull__isnull=False)
+        )
+        .select_related("project", "github_pull"),
         params,
     )[0]
 
 
 def _updates(queryset):
-    return queryset.exclude(github_issue_version="").exclude(
-        github_issue_version=F("github_issue_reviewed")
+    return queryset.filter(
+        (~Q(github_issue_version="") & ~Q(github_issue_version=F("github_issue_reviewed")))
+        | (
+            Q(github_pull__isnull=False)
+            & ~Q(github_pull__version="")
+            & ~Q(github_pull__version=F("github_pull__reviewed"))
+        )
     )
 
 
 def _refresh(queryset):
-    tasks = list(queryset.exclude(project__github_refresh_issues=False))
+    tasks = list(queryset)
 
     def fetch(client, token, connection):
         results = []
+        pull_results = []
         errors = []
         for task in tasks:
-            try:
-                results.append((task, _latest_issue(client, token, task)))
-            except GitHubRequestError as error:
-                if error.code == "unauthorized":
-                    raise
-                errors.append(f"{task.github_repository}#{task.github_issue_number}: {error}")
-                if error.code == "rate_limited":
-                    break
-        return results, errors, connection
+            if task.github_issue_number and (
+                not task.project or task.project.github_refresh_issues
+            ):
+                try:
+                    results.append((task, _latest_issue(client, token, task)))
+                except GitHubRequestError as error:
+                    if error.code == "unauthorized":
+                        raise
+                    errors.append(f"{task.github_repository}#{task.github_issue_number}: {error}")
+                    if error.code == "rate_limited":
+                        break
+            if pull := getattr(task, "github_pull", None):
+                try:
+                    pull_results.append((pull, refresh_pull(client, token, pull)))
+                except GitHubRequestError as error:
+                    if error.code == "unauthorized":
+                        raise
+                    errors.append(f"{pull.repository} PR #{pull.number}: {error}")
+                    if error.code == "rate_limited":
+                        break
+        return results, pull_results, errors, connection
 
-    results, errors, connection = github.repository_query(fetch)
+    results, pull_results, errors, connection = github.repository_query(fetch)
     with transaction.atomic():
         github._check_current(connection)
         for task, issue in results:
@@ -103,18 +125,23 @@ def _refresh(queryset):
                 github_issue_reviewed=task.github_issue_reviewed or digest(baseline),
                 github_refreshed_at=timezone.now(),
             )
+        for pull, values in pull_results:
+            GitHubPullRequest.objects.filter(
+                pk=pull.pk, refreshed_at=pull.refreshed_at, task__archived_at__isnull=True
+            ).update(**values)
     return errors
 
 
 class GitHubUpdatesView(LocalView):
     @staticmethod
     def payload(queryset, errors=()):
+        dates = queryset.aggregate(
+            issue=Max("github_refreshed_at"), pull=Max("github_pull__refreshed_at")
+        )
         return {
             "tasks": TaskSerializer(_updates(queryset), many=True).data,
             "linked": queryset.count(),
-            "refreshed_at": queryset.order_by("-github_refreshed_at")
-            .values_list("github_refreshed_at", flat=True)
-            .first(),
+            "refreshed_at": max((value for value in dates.values() if value), default=None),
             "errors": errors,
         }
 

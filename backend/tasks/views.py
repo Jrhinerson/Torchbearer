@@ -65,7 +65,7 @@ class TaskFlowView(LocalView):
     def get(self, request, pk):
         from .operations import flow, flow_etag
 
-        task = get_object_or_404(Task.objects.select_related("project"), pk=pk)
+        task = get_object_or_404(Task.objects.select_related("project", "github_pull"), pk=pk)
         etag = flow_etag(task)
         candidates = parse_etags(request.headers.get("If-None-Match", ""))
         unchanged = any(value == "*" or value.removeprefix("W/") == etag for value in candidates)
@@ -207,7 +207,9 @@ class TaskListCreateView(generics.ListCreateAPIView):
 
     authentication_classes = []
     permission_classes = [AllowAny]
-    queryset = Task.objects.filter(archived_at__isnull=True).select_related("project")
+    queryset = Task.objects.filter(archived_at__isnull=True).select_related(
+        "project", "github_pull"
+    )
     serializer_class = TaskSerializer
 
 

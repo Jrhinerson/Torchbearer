@@ -49,7 +49,7 @@ interface PublicationReview {
   title: string
 }
 
-export function draftMarkdown(handoff: DraftHandoff, draft: DraftFields) {
+function draftMarkdown(handoff: DraftHandoff, draft: DraftFields) {
   return [
     draft.body,
     draft.close_issue ? handoff.closing_reference : handoff.reference,

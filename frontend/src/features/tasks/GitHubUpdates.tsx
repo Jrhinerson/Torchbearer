@@ -2,9 +2,17 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { requestJson } from '../../lib/api'
 import { navigateTo } from '../../lib/navigation'
 import { getGitHubConnection } from '../settings/api'
-import { githubIssueUrl, writeJson, type Task } from './api'
+import {
+  githubIssueUrl,
+  hasGitHubPullEvent,
+  hasGitHubUpdate,
+  writeJson,
+  type Task,
+} from './api'
+import { MergedPullReview, PullLink } from './GitHubChecks'
 import { CopyButton } from './MessageActions'
 import { PlanningMessage } from './PlanningMessage'
+import { workspaceUrl } from './workspaceUrl'
 import './github.css'
 
 interface Updates {
@@ -12,13 +20,6 @@ interface Updates {
   linked: number
   refreshed_at: string | null
   errors: string[]
-}
-
-export function hasGitHubUpdate(task: Task) {
-  return Boolean(
-    task.github_issue_version &&
-    task.github_issue_version !== task.github_issue_reviewed,
-  )
 }
 
 function IssueLink({ task }: { task: Task }) {
@@ -34,11 +35,12 @@ function IssueLink({ task }: { task: Task }) {
 }
 
 export function GitHubTaskLinks({ task }: { task: Task }) {
-  if (!task.github_issue_number) return null
+  if (!task.github_issue_number && !task.github_pull) return null
   return (
     <div className="github-card-links">
       <IssueLink task={task} />
-      {hasGitHubUpdate(task) && (
+      {task.github_pull && <PullLink pull={task.github_pull} compact />}
+      {(hasGitHubUpdate(task) || hasGitHubPullEvent(task)) && (
         <span className="github-update-badge">GitHub update</span>
       )}
     </div>
@@ -223,12 +225,12 @@ export function TaskGitHubSection({
   useEffect(() => {
     if (review) dialog.current?.showModal()
   }, [review])
-  if (!task.github_issue_number) return null
+  if (!task.github_issue_number && !task.github_pull) return null
 
   return (
     <details
       className="task-github-section"
-      open={hasGitHubUpdate(task) || undefined}
+      open={hasGitHubUpdate(task) || hasGitHubPullEvent(task) || undefined}
     >
       <summary>
         GitHub{' '}
@@ -243,6 +245,20 @@ export function TaskGitHubSection({
             <span className="badge">{task.github_issue_current.state}</span>
           )}
         </div>
+        {task.github_pull && (
+          <div className="github-preview-meta">
+            <PullLink pull={task.github_pull} />
+            <span className="badge">{task.github_pull.state}</span>
+            {task.github_pull.failed && (
+              <span className="github-update-badge">Check failed</span>
+            )}
+          </div>
+        )}
+        <MergedPullReview
+          task={task}
+          readOnly={readOnly}
+          onUpdated={onUpdated}
+        />
         {task.branch && (
           <div className="github-preview-meta">
             <code>{task.branch}</code>
@@ -440,15 +456,45 @@ export default function GitHubMenu({
           </p>
         )}
         {review ? (
-          <ReviewIssue
-            key={review.id}
-            task={review}
-            readOnly={disabled}
-            onUpdated={() => {
-              onRefresh()
-              void load(false)
-            }}
-          />
+          review.github_pull?.state === 'merged' &&
+          hasGitHubPullEvent(review) ? (
+            <MergedPullReview
+              task={review}
+              inline
+              readOnly={disabled}
+              onUpdated={() => {
+                onRefresh()
+                void load(false)
+              }}
+            />
+          ) : review.github_pull?.failed &&
+            hasGitHubPullEvent(review) &&
+            !hasGitHubUpdate(review) ? (
+            <div className="github-review">
+              <p>
+                GitHub reported a failure on commit{' '}
+                <code>{review.github_pull.head_sha.slice(0, 8)}</code>.
+              </p>
+              <button
+                className="button button-primary"
+                onClick={() =>
+                  navigateTo(workspaceUrl(review.id, scope, null, true))
+                }
+              >
+                Review GitHub checks
+              </button>
+            </div>
+          ) : (
+            <ReviewIssue
+              key={review.id}
+              task={review}
+              readOnly={disabled}
+              onUpdated={() => {
+                onRefresh()
+                void load(false)
+              }}
+            />
+          )
         ) : (
           updates && (
             <div className="github-review">
@@ -476,12 +522,18 @@ export default function GitHubMenu({
                 <article className="github-update-row" key={task.id}>
                   <div>
                     <small>
-                      {task.github_issue_current?.state === 'closed'
-                        ? 'Issue closed'
-                        : 'Issue updated'}
+                      {hasGitHubPullEvent(task) &&
+                      task.github_pull?.state === 'merged'
+                        ? 'Pull request merged'
+                        : hasGitHubPullEvent(task) && task.github_pull?.failed
+                          ? 'GitHub check failed'
+                          : task.github_issue_current?.state === 'closed'
+                            ? 'Issue closed'
+                            : 'Issue updated'}
                     </small>
                     <h3>{task.title}</h3>
                     <IssueLink task={task} />
+                    {task.github_pull && <PullLink pull={task.github_pull} />}
                   </div>
                   <button
                     className="button button-secondary"

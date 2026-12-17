@@ -273,6 +273,42 @@ class PullRequestPublication(models.Model):
     error = models.CharField(max_length=500, blank=True)
 
 
+class GitHubPullRequest(models.Model):
+    task = models.OneToOneField(Task, on_delete=models.CASCADE, related_name="github_pull")
+    repository = models.CharField(max_length=140)
+    repository_id = models.PositiveBigIntegerField()
+    number = models.PositiveBigIntegerField()
+    base = models.CharField(max_length=250)
+    head = models.CharField(max_length=250)
+    head_sha = models.CharField(max_length=64)
+    state = models.CharField(max_length=12)
+    checks = models.JSONField(default=list, blank=True)
+    failed = models.BooleanField(default=False)
+    version = models.CharField(max_length=64, blank=True)
+    reviewed = models.CharField(max_length=64, blank=True)
+    refreshed_at = models.DateTimeField(null=True, blank=True)
+    cleanup_at = models.DateTimeField(null=True, blank=True)
+    completed_from_merge = models.BooleanField(default=False)
+
+
+class GitHubCheckFollowup(models.Model):
+    pull_request = models.ForeignKey(GitHubPullRequest, on_delete=models.CASCADE)
+    task = models.OneToOneField(
+        Task, on_delete=models.CASCADE, related_name="github_check_followup"
+    )
+    head_sha = models.CharField(max_length=64)
+    check_id = models.CharField(max_length=24)
+    evidence = models.JSONField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["pull_request", "head_sha", "check_id"],
+                name="one_followup_per_github_check",
+            )
+        ]
+
+
 class WorkerStatus(models.Model):
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     worker_id = models.UUIDField()

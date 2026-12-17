@@ -176,6 +176,7 @@ export interface Task {
   github_issue_version?: string
   github_issue_reviewed?: string
   github_refreshed_at?: string | null
+  github_pull?: GitHubPull | null
   archived_at?: string | null
   chat_settings?: Partial<Record<Stage | SupportStage, ChatSettings>>
   id: string
@@ -224,6 +225,32 @@ export interface GitHubIssueSnapshot {
   body?: string
   state?: 'open' | 'closed'
   comments?: { id: string; author: string; body: string }[]
+}
+
+export interface GitHubPull {
+  repository: string
+  number: number
+  base: string
+  head_sha: string
+  state: 'open' | 'closed' | 'draft' | 'merged'
+  failed: boolean
+  version: string
+  reviewed: string
+  refreshed_at: string | null
+  cleanup_at: string | null
+  completed_from_merge: boolean
+}
+
+export function hasGitHubUpdate(task: Task) {
+  return Boolean(
+    task.github_issue_version &&
+    task.github_issue_version !== task.github_issue_reviewed,
+  )
+}
+
+export function hasGitHubPullEvent(task: Task) {
+  const pull = task.github_pull
+  return Boolean(pull?.version && pull.version !== pull.reviewed)
 }
 
 export interface OperationsOverview {
