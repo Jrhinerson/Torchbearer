@@ -385,26 +385,34 @@ test('ignores delayed flow responses after selecting another task', async ({
   page,
 }) => {
   await page.goto('/')
-  const csrf = (await (await page.request.get('/api/v1/csrf/')).json())
-    .csrfToken
-  const repositories = await (
-    await page.request.get('/api/v1/repositories/')
-  ).json()
+  const tokenResponse = await page.request.get('/api/v1/csrf/')
+  await expect(tokenResponse).toBeOK()
+  const { csrfToken } = await tokenResponse.json()
+  // The Windows CI proxy can briefly refuse a connection during board loading.
+  let repositoryId: string | undefined
+  await expect(async () => {
+    const response = await page.request.get('/api/v1/repositories/')
+    await expect(response).toBeOK()
+    const [repository] = await response.json()
+    repositoryId = repository?.id
+    expect(repositoryId).toBeTruthy()
+  }).toPass({ timeout: 5000 })
   const tasks: Task[] = []
   for (const name of ['Delayed selection', 'Current selection']) {
-    const task = await (
-      await page.request.post('/api/v1/tasks/', {
-        headers: { 'X-CSRFToken': csrf },
-        data: {
-          title: `${name} ${Date.now()}`,
-          repository: repositories[0].id,
-        },
-      })
-    ).json()
-    await page.request.post(`/api/v1/tasks/${task.id}/actions/`, {
-      headers: { 'X-CSRFToken': csrf },
-      data: { action: 'start', revision: task.revision },
+    const created = await page.request.post('/api/v1/tasks/', {
+      headers: { 'X-CSRFToken': csrfToken },
+      data: { title: `${name} ${Date.now()}`, repository: repositoryId },
     })
+    await expect(created).toBeOK()
+    const task = await created.json()
+    const started = await page.request.post(
+      `/api/v1/tasks/${task.id}/actions/`,
+      {
+        headers: { 'X-CSRFToken': csrfToken },
+        data: { action: 'start', revision: task.revision },
+      },
+    )
+    await expect(started).toBeOK()
     tasks.push(task)
   }
   let release!: () => void
