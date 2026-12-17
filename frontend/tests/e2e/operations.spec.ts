@@ -225,8 +225,13 @@ test('uses a selected discovery workflow through decision acceptance', async ({
     name: /^Approve investigation plan:/,
   })
   await expect(plan).toHaveAccessibleDescription('Responsible: Codex')
-  await plan.hover()
-  await expect(plan.locator('[data-agent="codex"]')).toBeVisible()
+  const planEmblem = plan.locator('[data-agent="codex"]')
+  // Workflow updates can move the stage under the pointer while it opens.
+  await expect(async () => {
+    await page.mouse.move(0, 0)
+    await plan.hover({ timeout: 1000 })
+    await expect(planEmblem).toBeVisible({ timeout: 1000 })
+  }).toPass({ timeout: 5000 })
   await expect(investigation).toHaveAccessibleDescription('Responsible: Pi')
   const investigationEmblem = investigation.locator('[data-agent="pi"]')
   await investigation.focus()
