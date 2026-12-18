@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from tasks.routing import FRONTIER_AGENTS, Approach
-from workflows.models import WorkType
+from workflows.models import WorkflowDefinition, WorkType
 
 from .emblems import project_emblem
 from .identity import path_key
@@ -36,6 +36,14 @@ class ProjectSerializer(serializers.ModelSerializer):
             "default_routing_mode",
             "default_frontier_agent",
             "default_work_type",
+            "github_repository",
+            "github_repository_id",
+            "github_project_node",
+            "github_base_branch",
+            "github_workflow",
+            "github_branch_pattern",
+            "github_refresh_issues",
+            "github_default_source",
             "icon",
             "color",
             "emblem",
@@ -65,6 +73,17 @@ class ProjectUpdateSerializer(serializers.Serializer):
     )
     icon = serializers.ChoiceField(choices=PROJECT_ICONS, required=False)
     color = serializers.ChoiceField(choices=PROJECT_COLORS, required=False)
+    github_repository = serializers.CharField(max_length=512, allow_blank=True, required=False)
+    github_project_node = serializers.RegexField(
+        r"\A[A-Za-z0-9_+=/-]{1,255}\Z", allow_blank=True, required=False
+    )
+    github_base_branch = serializers.CharField(max_length=250, allow_blank=True, required=False)
+    github_workflow = serializers.PrimaryKeyRelatedField(
+        queryset=WorkflowDefinition.objects.all(), allow_null=True, required=False
+    )
+    github_branch_pattern = serializers.CharField(max_length=180, allow_blank=True, required=False)
+    github_refresh_issues = serializers.BooleanField(required=False)
+    github_default_source = serializers.BooleanField(required=False)
 
 
 class AddProjectSerializer(serializers.Serializer):

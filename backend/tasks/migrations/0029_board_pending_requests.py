@@ -20,11 +20,11 @@ def update_positions(where):
 task_fields = ("project_id", "completed_at", "status", "routing_mode", "created_at")
 
 
-def position_triggers(update, *, pending):
+def position_triggers(update, *, pending, task_update=None, fields=task_fields):
     return [
         positions.maintain_position("tasks_task", "INSERT", update("task.id = NEW.id")),
         positions.maintain_position(
-            "tasks_task", "UPDATE", update("task.id = NEW.id"), fields=task_fields
+            "tasks_task", "UPDATE", task_update or update("task.id = NEW.id"), fields=fields
         ),
         positions.maintain_position("tasks_agentrun", "INSERT", update("task.id = NEW.task_id")),
         positions.maintain_position("tasks_agentrun", "DELETE", update("task.id = OLD.task_id")),
@@ -37,12 +37,12 @@ def position_triggers(update, *, pending):
     ]
 
 
-def request_trigger(event, row, fields=()):
+def request_trigger(event, row, fields=(), *, update=update_positions):
     task_id = f"(SELECT task_id FROM tasks_agentrun WHERE id = {row}.run_id)"
     return positions.maintain_position(
         "tasks_conversationrequest",
         event,
-        update_positions(f"task.id = {task_id}")
+        update(f"task.id = {task_id}")
         + f"; INSERT INTO tasks_operationschange (task_id, deleted) SELECT {task_id}, 0",
         fields=fields,
     )

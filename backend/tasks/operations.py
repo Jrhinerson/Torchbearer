@@ -10,7 +10,7 @@ from uuid import UUID
 from django.conf import settings
 from django.core import signing
 from django.db import connections
-from django.db.models import Case, Count, OuterRef, Prefetch, Q, Subquery, When
+from django.db.models import Case, Count, F, OuterRef, Prefetch, Q, Subquery, When
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from projects.readiness import MESSAGES, project_readiness
@@ -44,6 +44,14 @@ CARD_FIELDS = (
     "title",
     "github_repository",
     "github_issue_number",
+    "github_issue_version",
+    "github_issue_reviewed",
+    "github_pull__repository",
+    "github_pull__number",
+    "github_pull__failed",
+    "github_pull__version",
+    "github_pull__reviewed",
+    "github_pull__completed_from_merge",
     "workflow_snapshot",
     "project__id",
     "project__name",
@@ -84,8 +92,8 @@ def preceding_queued_runs():
 
 def task_queryset(queryset=None):
     if queryset is None:
-        queryset = Task.objects.select_related("project")
-    return queryset.prefetch_related(
+        queryset = Task.objects.all()
+    return queryset.select_related("project", "github_pull").prefetch_related(
         Prefetch(
             "runs",
             queryset=AgentRun.objects.annotate(
@@ -136,6 +144,17 @@ def filtered(queryset, params):
     return queryset, {"project": project, "q": query}
 
 
+def with_github_updates(queryset):
+    return queryset.filter(
+        (~Q(github_issue_version="") & ~Q(github_issue_version=F("github_issue_reviewed")))
+        | (
+            Q(github_pull__isnull=False)
+            & ~Q(github_pull__version="")
+            & ~Q(github_pull__version=F("github_pull__reviewed"))
+        )
+    )
+
+
 def latest_run(task):
     if hasattr(task, "operation_runs"):
         return next(iter(task.operation_runs), None)
@@ -163,6 +182,9 @@ def is_worker_run(run, worker):
 
 def operation_group(task, run):
     if task.completed_at:
+        pull = getattr(task, "github_pull", None)
+        if pull and pull.failed and pull.version != pull.reviewed:
+            return "needs_you"
         return "done"
     if (
         run
@@ -195,7 +217,10 @@ def projection(task, worker):
     pending = getattr(run, "pending_request", None)
     group = operation_group(task, run)
     if group == "done":
-        reason = "Approved"
+        pull = getattr(task, "github_pull", None)
+        reason = "Merged on GitHub" if pull and pull.completed_from_merge else "Approved"
+    elif task.completed_at:
+        reason = "GitHub check failed"
     elif group == "needs_you" and pending and state == "running":
         reason = "Answer question"
     elif group == "active":
@@ -349,12 +374,24 @@ def action_descriptors(task, run):
 def card(task, worker):
     run = latest_run(task)
     project = task.project
+    pull = getattr(task, "github_pull", None)
     snapshot = workflow_snapshot(task)
     return {
         "id": task.id,
         "title": task.title,
         "github_repository": task.github_repository,
         "github_issue_number": task.github_issue_number,
+        "github_issue_version": task.github_issue_version,
+        "github_issue_reviewed": task.github_issue_reviewed,
+        "github_pull": {
+            "repository": pull.repository,
+            "number": pull.number,
+            "failed": pull.failed,
+            "version": pull.version,
+            "reviewed": pull.reviewed,
+        }
+        if pull
+        else None,
         "workflow_snapshot": {
             "name": snapshot["name"],
             "steps": snapshot.get("steps", []),
@@ -399,12 +436,18 @@ def board_positions(tasks, filters):
     return positions
 
 
-def board_summary(positions, tasks, worker, filters):
+def board_summary(positions, tasks, worker, filters, *, include_github=False):
     counts = dict.fromkeys(GROUPS, 0)
     activity = {}
-    for row in positions.values("project_id", "group").annotate(total=Count("pk")):
+    github_update_count = 0
+    totals = positions.values("project_id", "group").annotate(total=Count("pk"))
+    if include_github:
+        updating = with_github_updates(tasks).order_by().values("pk")
+        totals = totals.annotate(github_updates=Count("pk", filter=Q(task_id__in=updating)))
+    for row in totals:
         group, total, project = row["group"], row["total"], row["project_id"]
         counts[group] += total
+        github_update_count += row.get("github_updates", 0)
         if project:
             activity.setdefault(str(project), {})[group] = total
     active_tasks = tasks.order_by().values("pk")
@@ -436,6 +479,7 @@ def board_summary(positions, tasks, worker, filters):
     return {
         **({"read_only": True} if settings.DEMO_MODE else {}),
         "counts": counts,
+        **({"github_update_count": github_update_count} if include_github else {}),
         "next_queued": next_queued,
         "project_activity": activity,
         "agents": agents,
@@ -447,7 +491,7 @@ def board_summary(positions, tasks, worker, filters):
 
 def board_page(params, view):
     change_cursor = operations_version()
-    filtered_tasks, filters = filtered(Task.objects.all(), params)
+    filtered_tasks, filters = filtered(Task.objects.filter(archived_at__isnull=True), params)
     positions = board_positions(filtered_tasks, filters)
     worker = worker_status()
     if view == "summary":
@@ -522,11 +566,9 @@ def board_page(params, view):
         order = sorted(ids, key=lambda task_id: (selected[task_id], task_id), reverse=True)
         delta["order"] = order
         ids = (ids - known) | (ids & changed) | live_ids
-    cards = task_queryset(filtered_tasks.select_related("project").only(*CARD_FIELDS)).filter(
-        pk__in=ids
-    )
+    cards = task_queryset(filtered_tasks.only(*CARD_FIELDS)).filter(pk__in=ids)
     return {
-        **board_summary(positions, filtered_tasks, worker, filters),
+        **board_summary(positions, filtered_tasks, worker, filters, include_github=True),
         "tasks": [card(task, worker) for task in cards],
         "cursors": cursors,
         "change_cursor": change_cursor,
@@ -538,7 +580,9 @@ def overview(params):
     view = params.get("view")
     if view in {"board", "summary"}:
         return board_page(params, view)
-    base = Task.objects.select_related("project").only(*CARD_FIELDS) if view == "cards" else None
+    base = Task.objects.filter(archived_at__isnull=True)
+    if view == "cards":
+        base = base.only(*CARD_FIELDS)
     queryset, filters = filtered(task_queryset(base), params)
     tasks = list(queryset)
     worker = worker_status()

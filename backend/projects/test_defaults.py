@@ -1,6 +1,8 @@
 import pytest
 from django.urls import reverse
+from tasks.git import git
 
+from .github import canonical_origin, github
 from .test_api import client as client
 from .test_api import write
 
@@ -67,3 +69,57 @@ def test_project_defaults_are_inherited_with_explicit_overrides_and_legacy_suppo
         client, "post", task_url, {"title": "Legacy", "project_id": project["id"]}
     ).json()
     assert legacy["work_type"] is None
+
+
+def test_github_defaults_are_verified_and_apply_to_new_issue_tasks(client, tmp_path, monkeypatch):
+    git(tmp_path, "init", "-b", "main")
+    git(
+        tmp_path,
+        "-c",
+        "user.name=Tests",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "Initial commit",
+    )
+    git(tmp_path, "remote", "add", "origin", "git@github.com:Acme/Tools.git")
+
+    class Client:
+        def repository_json(self, path, token):
+            assert path == "/repos/acme/tools"
+            return {"id": 42, "full_name": "Acme/Tools"}
+
+    monkeypatch.setattr(github, "read", lambda callback: callback(Client(), "fixture"))
+    project = write(client, "post", reverse("project-list"), {"path": str(tmp_path)}).json()
+    detail = reverse("project-detail", kwargs={"pk": project["id"]})
+    data = {
+        "revision": project["revision"],
+        "github_repository": "acme/tools",
+        "github_base_branch": "main",
+        "github_branch_pattern": "issues/{issue}-{slug}",
+        "github_workflow": "diagnose-regression",
+    }
+    assert canonical_origin("ssh://git@github.com/ACME/Tools.git") == "acme/tools"
+    assert canonical_origin("https://github.com.evil.invalid/acme/tools") == ""
+    invalid = write(client, "patch", detail, {**data, "github_branch_pattern": "no-placeholder"})
+    assert invalid.status_code == 400
+    updated = write(client, "patch", detail, data)
+    assert updated.status_code == 200
+    assert updated.json()["github_repository_id"] == 42
+    assert write(client, "patch", detail, data).status_code == 409
+    task = write(
+        client,
+        "post",
+        reverse("task-list"),
+        {
+            "title": "Retry a job",
+            "project_id": project["id"],
+            "github_repository": "ACME/tools",
+            "github_issue_number": 15,
+        },
+    ).json()
+    assert task["base_branch"] == "main"
+    assert task["branch"] == "issues/15-retry-a-job"
+    assert task["workflow_snapshot"]["key"] == "diagnose-regression"

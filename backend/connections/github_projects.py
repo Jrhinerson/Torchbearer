@@ -36,6 +36,8 @@ query TorchbearerProjectIssues($id: ID!, $after: String, $filter: String!) {
             ... on Issue {
               number title body state createdAt repository { nameWithOwner }
               assignees(first: 100) { nodes { login name avatarUrl } }
+              labels(first: 20) { nodes { name } }
+              milestone { title }
             }
           }
         }
@@ -179,7 +181,12 @@ def project_issues(client, token, connection, project, repository, state, cursor
             and issue.get("state") == state.upper()
             and (
                 item := issue_summary(
-                    name, {**issue, "assignees": issue.get("assignees", {}).get("nodes", [])}
+                    name,
+                    {
+                        **issue,
+                        "assignees": (issue.get("assignees") or {}).get("nodes", []),
+                        "labels": (issue.get("labels") or {}).get("nodes"),
+                    },
                 )
             )
         ):

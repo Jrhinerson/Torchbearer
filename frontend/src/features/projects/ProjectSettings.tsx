@@ -19,6 +19,7 @@ import ProjectIcon from './ProjectIcon'
 import { projectUrl } from './projectUrl'
 import { useProjects } from './projectState'
 import { useProjectReadiness } from './useProjectReadiness'
+import GitHubProjectSettings from './GitHubProjectSettings'
 
 function Defaults({ project }: { project: Project }) {
   const { upsert, refresh } = useProjects()
@@ -269,6 +270,9 @@ export default function ProjectSettings({ projectId }: { projectId: string }) {
   const { projects, clones, loading, error, refresh } = useProjects()
   const project = projects.find((item) => item.id === projectId)
   const readiness = useProjectReadiness(project?.id)
+  const [section, setSection] = useState<'general' | 'defaults' | 'github'>(
+    'general',
+  )
   if (!project)
     return (
       <section className="connections-section" aria-label="Project settings">
@@ -323,9 +327,36 @@ export default function ProjectSettings({ projectId }: { projectId: string }) {
         <CloneStatus
           clone={clones.find((clone) => clone.project_id === project.id)}
         />
-        <ManageProjects projectId={project.id} />
         {isActiveProject(project) && (
+          <nav
+            className="project-row-actions"
+            aria-label="Project settings sections"
+          >
+            {(
+              [
+                ['general', 'General'],
+                ['defaults', 'Task defaults'],
+                ['github', 'GitHub'],
+              ] as const
+            ).map(([key, title]) => (
+              <button
+                type="button"
+                className={`button ${section === key ? 'button-secondary' : 'button-quiet'}`}
+                aria-pressed={section === key}
+                key={key}
+                onClick={() => setSection(key)}
+              >
+                {title}
+              </button>
+            ))}
+          </nav>
+        )}
+        {section === 'general' && <ManageProjects projectId={project.id} />}
+        {isActiveProject(project) && section !== 'github' && (
           <Defaults key={project.id} project={project} />
+        )}
+        {isActiveProject(project) && section === 'github' && (
+          <GitHubProjectSettings key={project.id} project={project} />
         )}
       </div>
     </section>

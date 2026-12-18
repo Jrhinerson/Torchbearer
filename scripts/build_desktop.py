@@ -79,15 +79,24 @@ def main():
             ),
         )
         shutil.copytree(ROOT / "frontend/dist", stage / "frontend")
-        destination = output / "runtime"
-        if destination.exists():
-            if destination.resolve() != destination:
-                raise RuntimeError("The desktop staging directory must be inside this worktree.")
-            shutil.rmtree(destination)
-        stage.rename(destination)
-    extra_args = sys.argv[1:]
-    env = {"ELECTRON_BUILDER_COMPRESSION_LEVEL": "5", **os.environ}
-    run([npm, "--prefix", "desktop", "run", "package", "--", *extra_args], env=env)
+        # Windows can deny renaming a directory containing recently used executables.
+        # Keep the runtime in its staging directory until electron-builder has copied it.
+        runtime_source = stage.relative_to(DESKTOP).as_posix()
+        env = {"ELECTRON_BUILDER_COMPRESSION_LEVEL": "5", **os.environ}
+        run(
+            [
+                npm,
+                "--prefix",
+                "desktop",
+                "run",
+                "package",
+                "--",
+                *sys.argv[1:],
+                f"--config.extraResources.from={runtime_source}",
+                "--config.extraResources.to=runtime",
+            ],
+            env=env,
+        )
 
 
 if __name__ == "__main__":

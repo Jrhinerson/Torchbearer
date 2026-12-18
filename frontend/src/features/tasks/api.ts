@@ -172,6 +172,13 @@ export interface WorkflowSnapshot {
 }
 
 export interface Task {
+  github_issue_snapshot?: GitHubIssueSnapshot
+  github_issue_current?: GitHubIssueSnapshot
+  github_issue_version?: string
+  github_issue_reviewed?: string
+  github_refreshed_at?: string | null
+  github_pull?: GitHubPull | null
+  archived_at?: string | null
   chat_settings?: Partial<Record<Stage | SupportStage, ChatSettings>>
   id: string
   title: string
@@ -213,12 +220,50 @@ export interface Task {
   }
 }
 
+export interface GitHubIssueSnapshot {
+  id?: string
+  title?: string
+  body?: string
+  state?: 'open' | 'closed'
+  comments?: { id: string; author: string; body: string }[]
+}
+
+export interface GitHubPull {
+  repository: string
+  number: number
+  base: string
+  head_sha: string
+  state: 'open' | 'closed' | 'draft' | 'merged'
+  failed: boolean
+  version: string
+  reviewed: string
+  refreshed_at: string | null
+  cleanup_at: string | null
+  completed_from_merge: boolean
+}
+
+export function hasGitHubUpdate(
+  task: Pick<Task, 'github_issue_version' | 'github_issue_reviewed'>,
+) {
+  return Boolean(
+    task.github_issue_version &&
+    task.github_issue_version !== task.github_issue_reviewed,
+  )
+}
+
+export function hasGitHubPullEvent(task: Pick<TaskCard, 'github_pull'>) {
+  const pull = task.github_pull
+  return Boolean(pull?.version && pull.version !== pull.reviewed)
+}
+
 export type TaskCard = Pick<
   Task,
   | 'id'
   | 'title'
   | 'github_repository'
   | 'github_issue_number'
+  | 'github_issue_version'
+  | 'github_issue_reviewed'
   | 'routing_mode'
   | 'stage_agents'
   | 'status'
@@ -228,6 +273,10 @@ export type TaskCard = Pick<
   | 'updated_at'
   | 'operations'
 > & {
+  github_pull?: Pick<
+    GitHubPull,
+    'repository' | 'number' | 'failed' | 'version' | 'reviewed'
+  > | null
   project: Pick<
     Project,
     'id' | 'name' | 'path' | 'removed' | 'icon' | 'color' | 'emblem'
@@ -255,6 +304,7 @@ export type OperationsGroup = keyof OperationsSummary['counts']
 
 export interface OperationsOverview extends OperationsSummary {
   tasks: TaskCard[]
+  github_update_count?: number
   cursors?: Partial<Record<OperationsGroup, string>>
   order?: string[]
 }
@@ -406,8 +456,14 @@ export const getWorkspaceFingerprint = (id: string, signal: AbortSignal) =>
     },
   )
 
-export function listTasks(signal?: AbortSignal) {
-  return requestJson<Task[]>('tasks/', { signal })
+export function listTasks(
+  signal?: AbortSignal,
+  { includeArchived = false } = {},
+) {
+  return requestJson<Task[]>(
+    includeArchived ? 'tasks/?include_archived=1' : 'tasks/',
+    { signal },
+  )
 }
 
 export function getTask(id: string, signal?: AbortSignal) {

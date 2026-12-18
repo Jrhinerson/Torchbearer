@@ -1,0 +1,51 @@
+.github-account-avatar {
+  border-radius: 50%;
+  background: var(--color-surface-active);
+}
+
+.github-account-initials {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  font-weight: 600;
+}
+
+.github-health {
+  margin-block-start: var(--space-4);
+}
+
+.github-health dl {
+  margin-block: var(--space-3) 0;
+}
+
+.github-capability {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1fr) 2fr;
+  gap: var(--space-2) var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+  padding-block: var(--space-3);
+}
+
+.github-capability dt {
+  font-weight: 600;
+}
+
+.github-capability dd {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.github-capability dd[data-status='available'] {
+  color: var(--color-success);
+}
+
+.github-capability dd[data-status='unavailable'] {
+  color: var(--color-warning);
+}
+
+@media (max-width: 520px) {
+  .github-capability {
+    grid-template-columns: 1fr;
+  }
+}

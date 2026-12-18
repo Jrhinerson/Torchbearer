@@ -1,6 +1,11 @@
 from django.urls import path
 
 from .browser_views import BrowserOpenView, BrowserPickView, BrowserSessionView
+from .github_checks import GitHubPullRequestView
+from .github_drafts import GitHubDraftView
+from .github_imports import IssueImportView
+from .github_publication import GitHubPublicationView
+from .github_updates import GitHubIssueReviewView, GitHubUpdatesView
 from .views import (
     CancelRunView,
     ConversationAttachmentsView,
@@ -20,6 +25,12 @@ from .views import (
 
 urlpatterns = [
     path("", TaskListCreateView.as_view(), name="task-list"),
+    path("github-import/", IssueImportView.as_view(), name="task-github-import"),
+    path("github-updates/", GitHubUpdatesView.as_view(), name="task-github-updates"),
+    path("<uuid:pk>/github-review/", GitHubIssueReviewView.as_view(), name="task-github-review"),
+    path("<uuid:pk>/github-draft/", GitHubDraftView.as_view(), name="task-github-draft"),
+    path("<uuid:pk>/github-publish/", GitHubPublicationView.as_view(), name="task-github-publish"),
+    path("<uuid:pk>/github-pull/", GitHubPullRequestView.as_view(), name="task-github-pull"),
     path("<uuid:pk>/", TaskDeleteView.as_view(), name="task-detail"),
     path("<uuid:pk>/actions/", TaskActionView.as_view(), name="task-action"),
     path("<uuid:pk>/runs/", TaskRunsView.as_view(), name="task-runs"),

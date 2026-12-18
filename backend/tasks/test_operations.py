@@ -6,7 +6,15 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from workflows.profiles import built_in_profile
 
-from .models import AgentRun, ConversationRequest, Decision, OperationsChange, Task, WorkerStatus
+from .models import (
+    AgentRun,
+    ConversationRequest,
+    Decision,
+    GitHubPullRequest,
+    OperationsChange,
+    Task,
+    WorkerStatus,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -179,6 +187,50 @@ def test_pending_question_moves_card_and_updates_board_delta():
     assert resumed["counts"]["active"] == 1
     assert resumed["counts"]["needs_you"] == 0
     assert resumed["tasks"][0]["operations"]["request_id"] is None
+
+
+def test_github_changes_update_paged_board_and_archives_remove_cards():
+    task = Task.objects.create(
+        title="Merged work",
+        completed_at=timezone.now(),
+        github_repository="acme/tools",
+        github_issue_number=1,
+    )
+    client = APIClient()
+    endpoint = "/api/v1/operations/"
+    params = {"view": "board", "known": str(task.pk), "worker_available": "0"}
+    initial = client.get(endpoint, {"view": "board"}).json()
+    assert initial["counts"]["done"] == 1
+
+    Task.objects.filter(pk=task.pk).update(github_issue_version="issue")
+    issue_update = client.get(endpoint, {**params, "since": initial["change_cursor"]}).json()
+    assert issue_update["github_update_count"] == 1
+    assert issue_update["tasks"][0]["github_issue_version"] == "issue"
+
+    pull = GitHubPullRequest.objects.create(
+        task=task, repository="acme/tools", repository_id=1, number=2, state="merged"
+    )
+    GitHubPullRequest.objects.filter(pk=pull.pk).update(
+        failed=True, version="check", completed_from_merge=True
+    )
+    failure = client.get(endpoint, {**params, "since": issue_update["change_cursor"]}).json()
+    assert failure["counts"]["needs_you"] == 1
+    assert failure["counts"]["done"] == 0
+    assert failure["github_update_count"] == 1
+    assert failure["tasks"][0]["operations"]["reason"] == "GitHub check failed"
+    assert failure["tasks"][0]["github_pull"]["version"] == "check"
+    assert "github_issue_current" not in failure["tasks"][0]
+
+    GitHubPullRequest.objects.filter(pk=pull.pk).update(reviewed="check")
+    reviewed = client.get(endpoint, {**params, "since": failure["change_cursor"]}).json()
+    assert reviewed["counts"]["done"] == 1
+    assert reviewed["tasks"][0]["operations"]["reason"] == "Merged on GitHub"
+
+    Task.objects.filter(pk=task.pk).update(archived_at=timezone.now())
+    archived = client.get(endpoint, {**params, "since": reviewed["change_cursor"]}).json()
+    assert archived["order"] == []
+    assert archived["github_update_count"] == 0
+    assert not any(client.get(endpoint, {"view": "summary"}).json()["counts"].values())
 
 
 def test_operations_change_stream_replays_only_committed_changes():

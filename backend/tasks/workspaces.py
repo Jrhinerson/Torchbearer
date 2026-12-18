@@ -9,7 +9,7 @@ from django.conf import settings
 from projects.models import ProjectOperation
 from rest_framework.exceptions import ValidationError
 
-from .git import branch_commit, current_branch, git, git_bytes, repository_path
+from .git import branch_commit, current_branch, git, git_bytes, local_branches, repository_path
 from .models import Repository, Task
 from .workspace_watch import file_stamp, workspace_watch
 
@@ -92,8 +92,12 @@ def ensure_workspace(task):
     root.mkdir(parents=True, exist_ok=True)
     path = root / str(task.id)
     if not task.workspace_path:
+        if task.branch and task.branch in local_branches(source):
+            raise ValueError(
+                "The requested task branch already exists. Choose another branch pattern."
+            )
         task.workspace_path = str(path)
-        task.branch = f"torchbearer/{task.id.hex}"
+        task.branch = task.branch or f"torchbearer/{task.id.hex}"
         task.base_commit = (
             branch_commit(source, task.base_branch)
             if task.base_branch

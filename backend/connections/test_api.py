@@ -75,6 +75,36 @@ def test_link_selected_account_and_unlink_without_using_global_active_account(cl
     assert service.cli.logins == ["chosen"]
 
 
+def test_connection_health_keeps_repository_access_when_projects_scope_is_missing(
+    client, service, monkeypatch
+):
+    write(client, "post", "github-connect", {"login": "chosen"})
+
+    def api_page(path, token, *, page, per_page, **query):
+        assert token == "fixture_chosen"
+        assert page == per_page == 1
+        return ([{"full_name": "team/project"}] if path == "user/repos" else []), False
+
+    def repository_json(path, token):
+        assert token == "fixture_chosen"
+        return {"default_branch": "main"} if path == "/repos/team/project" else {}
+
+    monkeypatch.setattr(service.client, "api_page", api_page, raising=False)
+    monkeypatch.setattr(service.client, "repository_json", repository_json, raising=False)
+    monkeypatch.setattr(
+        service.client,
+        "graphql",
+        lambda *args, **kwargs: {"errors": [{"type": "INSUFFICIENT_SCOPES"}]},
+        raising=False,
+    )
+    response = write(client, "post", "github-health")
+    assert response.status_code == 200
+    assert response.json()["repositories"]["status"] == "available"
+    assert response.json()["checks"]["status"] == "available"
+    assert "read:project" in response.json()["projects"]["detail"]
+    assert response.json()["projects"]["status"] == "unavailable"
+
+
 def test_scan_uses_actionable_errors_and_never_links(client, service, monkeypatch):
     monkeypatch.setattr(service.cli, "accounts", lambda: [])
     assert write(client, "post", "github-scan").json() == {"accounts": [], "guidance": LOGIN_HELP}

@@ -1,12 +1,14 @@
 import { requestJson } from '../../lib/api'
 
 export interface GitHubConnection {
+  last_successful_refresh?: string | null
   available: boolean
   unavailable_reason: string
   account: {
     id: number
     login: string
     name: string
+    avatar_url?: string
     connected_at: string
     reauthorization_required: boolean
   } | null
@@ -16,6 +18,11 @@ export interface GitHubCLIAccount {
   login: string
   active: boolean
 }
+
+export type GitHubHealth = Record<
+  'repositories' | 'projects' | 'pull_requests' | 'checks' | 'git',
+  { status: 'available' | 'unavailable' | 'unknown'; detail: string }
+>
 
 export function getGitHubConnection(signal?: AbortSignal) {
   return requestJson<GitHubConnection>('connections/github/', {
@@ -53,3 +60,5 @@ export const disconnectGitHub = () =>
   connectionRequest<GitHubConnection>('', { method: 'DELETE' })
 export const verifyGitHubConnection = (signal?: AbortSignal) =>
   connectionRequest<GitHubConnection>('verify/', { signal })
+export const getGitHubHealth = (signal?: AbortSignal) =>
+  connectionRequest<GitHubHealth>('health/', { signal })

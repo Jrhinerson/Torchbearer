@@ -14,7 +14,7 @@ from .adapters import RunnerFailure, validate_result
 from .chat_settings import settings_snapshot, validate_chat_settings
 from .cli import resolve_command
 from .git import branch_commit, repository_path
-from .models import AgentRun, Decision, Repository, Task
+from .models import AgentRun, Decision, PullRequestPublication, Repository, Task
 from .routing import NEXT_STAGE, Agent, Approach, agent_for, validate_routing
 from .workspaces import fingerprint as workspace_fingerprint
 from .workspaces import prepare_local_workspace, repository_for_project, validate_base_branch
@@ -223,8 +223,11 @@ def act(
     feedback="",
     queued_input=None,
     attachments=(),
+    github_context=None,
 ):
     task = task_at_revision(task_id, revision)
+    if task.archived_at:
+        raise Conflict("This task is archived.")
     project = task.project
     version = project_version(project)
     if task.completed_at and action != "retro":
@@ -328,6 +331,8 @@ def act(
             execution_settings["effective_sandbox"] = "read-only"
 
     with transaction.atomic():
+        if PullRequestPublication.objects.filter(task_id=task_id, active=True).exists():
+            raise Conflict("Wait for the active pull request publication.")
         if queued_input:
             from .models import ConversationInput
 
@@ -367,6 +372,7 @@ def act(
                 input_context={
                     "workflow": workflow_snapshot(task),
                     "result_contract": workflow_snapshot(task).get("result_contract", 1),
+                    **({"github_update_reference": github_context} if github_context else {}),
                 },
                 agent=agent,
                 execution_settings=execution_settings,

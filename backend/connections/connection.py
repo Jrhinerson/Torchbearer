@@ -58,11 +58,20 @@ class GitHubService:
                 "connected_at": saved.connected_at,
                 "reauthorization_required": reconnect or not saved.cli_login,
             }
-        return {
+        status = {
             "available": enabled(),
             "unavailable_reason": "" if enabled() else DISABLED,
             "account": account,
         }
+        if saved:
+            from tasks.models import Task
+
+            status["last_successful_refresh"] = (
+                Task.objects.order_by("-github_refreshed_at")
+                .values_list("github_refreshed_at", flat=True)
+                .first()
+            )
+        return status
 
     def scan(self):
         self._require_enabled()

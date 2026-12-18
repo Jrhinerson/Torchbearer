@@ -12,6 +12,7 @@ import {
 import {
   getOperations,
   getRouting,
+  hasGitHubPullEvent,
   listRepositories,
   operationsPageSize,
   reconcileOperations,
@@ -44,6 +45,7 @@ import type { TaskComposerMode } from './TaskComposer'
 import { workspaceUrl } from './workspaceUrl'
 import CloneStatus from '../projects/CloneStatus'
 import GitHubIssuePicker from './GitHubIssuePicker'
+import GitHubMenu, { GitHubTaskLinks } from './GitHubUpdates'
 import type { GitHubIssue } from './GitHubIssuePicker'
 import { isActiveProject } from '../projects/api'
 import { useProjects } from '../projects/projectState'
@@ -80,6 +82,8 @@ function nextAction(task: TaskCard) {
   if (state?.request_id || state?.state === 'blocked')
     return 'Answer question · ' + stage
   if (state?.state === 'failed') return 'Check failed · ' + stage
+  if (task.github_pull?.failed && hasGitHubPullEvent(task) && task.completed_at)
+    return 'GitHub check failed'
   if (state?.group === 'active') {
     if (state.state === 'queued') {
       const position = state.queue_position
@@ -97,7 +101,7 @@ function nextAction(task: TaskCard) {
       ? (state.live_status || state.reason) + ' · ' + stage
       : state.reason
   }
-  if (state?.group === 'done') return 'Approved'
+  if (state?.group === 'done') return state.reason
   if (state?.group === 'backlog') return 'Plan task'
   if (state?.state === 'succeeded' && task.status === 'integrate')
     return (
@@ -185,6 +189,7 @@ export default function Board({
   const [loadError, setLoadError] = useState('')
   const [reload, setReload] = useState(0)
   const [githubPickerOpen, setGitHubPickerOpen] = useState(false)
+  const importComposer = useRef<TaskComposerMode | null>(null)
   const [composer, setComposer] = useState<TaskComposerMode | null>(null)
   const [startError, setStartError] = useState('')
   const [announcement, setAnnouncement] = useState('')
@@ -203,7 +208,10 @@ export default function Board({
     (task: Task) => {
       mutation.current++
       setTasks((current) => {
-        if (scope && (task.project?.id ?? 'none') !== scope) {
+        if (
+          task.archived_at ||
+          (scope && (task.project?.id ?? 'none') !== scope)
+        ) {
           return current.filter((item) => item.id !== task.id)
         }
         return current.map((item) =>
@@ -378,28 +386,31 @@ export default function Board({
         ?.focus()
   }, [tasks])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const id = restoreTaskFocus.current
-    if (!id || !currentScope) return
-    const previous = tasks.find((task) => task.id === id)
-    restoreTaskFocus.current = undefined
-    if (!previous) return
-    if (previous.operations?.group === 'done') setFolded(false)
-    if (window.matchMedia('(max-width: 760px)').matches)
-      setMobileColumn(previous.operations?.group ?? 'backlog')
-    requestAnimationFrame(() => {
-      if (
-        document.activeElement === document.body ||
-        document.activeElement?.matches('main')
-      ) {
+    if (!id || !currentScope || loading) return
+    const task = tasks.find((item) => item.id === id)
+    if (task) {
+      const group = task.operations?.group ?? 'backlog'
+      const unfoldDone = group === 'done' && folded
+      const switchColumn =
+        mobileColumn !== group &&
+        window.matchMedia('(max-width: 760px)').matches
+      if (unfoldDone) setFolded(false)
+      if (switchColumn) setMobileColumn(group)
+      // Focus after React commits the visibility changes.
+      if (unfoldDone || switchColumn) return
+      const focused = document.activeElement
+      if (focused === document.body || focused?.matches('main')) {
         document
           .querySelector<HTMLElement>(
             `.task-title-button[data-task-id="${id}"]`,
           )
           ?.focus()
       }
-    })
-  }, [currentScope, tasks])
+    }
+    restoreTaskFocus.current = undefined
+  }, [currentScope, folded, loading, mobileColumn, tasks])
 
   function openComposer(issue?: GitHubIssue) {
     if (draft.fresh) {
@@ -421,6 +432,7 @@ export default function Board({
     }
   }, [createRequested, taskCreationDisabled, composer, onCreateHandled])
   function importIssue(issue: GitHubIssue, target: string) {
+    importComposer.current = null
     setGitHubPickerOpen(false)
     openComposer(issue)
     prefill(projects.find((item) => item.id === target) ?? null)
@@ -446,7 +458,10 @@ export default function Board({
     } else {
       mutation.current++
       if (!scope || (task.project?.id ?? 'none') === scope) {
-        setTasks((current) => [task, ...current])
+        setTasks((current) => [
+          task,
+          ...current.filter((item) => item.id !== task.id),
+        ])
         setMobileColumn('backlog')
       }
       setReload((value) => value + 1)
@@ -510,27 +525,15 @@ export default function Board({
               </button>
             </div>
 
-            <button
-              type="button"
-              className="button button-secondary"
-              aria-label="GitHub"
-              ref={githubPickerButton}
-              onClick={() => {
-                setGitHubPickerOpen(true)
-              }}
-              disabled={taskCreationDisabled}
-            >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <path d="M12 .75a11.25 11.25 0 0 0-3.56 21.92c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.69.08-.69 1.13.08 1.73 1.16 1.73 1.16 1 1.72 2.64 1.22 3.28.93.1-.73.4-1.22.71-1.5-2.5-.29-5.13-1.25-5.13-5.56 0-1.23.44-2.23 1.16-3.02-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.1 1.15a10.8 10.8 0 0 1 5.63 0c2.15-1.46 3.09-1.15 3.09-1.15.61 1.55.23 2.7.11 2.98.72.79 1.16 1.8 1.16 3.02 0 4.32-2.63 5.27-5.14 5.55.4.35.76 1.03.76 2.08v3.1c0 .3.2.65.78.54A11.25 11.25 0 0 0 12 .75Z" />
-              </svg>
-              <span className="github-label">GitHub</span>
-            </button>
+            <GitHubMenu
+              scope={scope}
+              repository={scopedProject?.github_repository}
+              trigger={githubPickerButton}
+              disabled={Boolean(taskCreationDisabled)}
+              count={currentScope ? (overview?.github_update_count ?? 0) : 0}
+              onImport={() => setGitHubPickerOpen(true)}
+              onRefresh={() => setReload((value) => value + 1)}
+            />
             <button
               type="button"
               className="button button-secondary new-task-button"
@@ -776,9 +779,6 @@ export default function Board({
                                       {task.project?.removed &&
                                         ' · Removed project'}
                                     </span>
-                                    {task.github_issue_number && (
-                                      <small>#{task.github_issue_number}</small>
-                                    )}
                                   </div>
                                   <TaskAgent task={task} routing={routing} />
                                 </div>
@@ -808,6 +808,7 @@ export default function Board({
                                   </time>
                                 </div>
                               </a>
+                              <GitHubTaskLinks task={task} />
                             </article>
                           </li>
                         ))}
@@ -858,7 +859,12 @@ export default function Board({
           onAdded={saveComposer}
           onDismiss={() => {
             setGitHubPickerOpen(false)
-            requestAnimationFrame(() => githubPickerButton.current?.focus())
+            if (importComposer.current) {
+              setComposer(importComposer.current)
+              importComposer.current = null
+            } else {
+              requestAnimationFrame(() => githubPickerButton.current?.focus())
+            }
           }}
           onSelect={importIssue}
         />
@@ -868,6 +874,7 @@ export default function Board({
           onStartError={setStartError}
           scope={scope}
           onImport={() => {
+            importComposer.current = composer
             setComposer(null)
             setGitHubPickerOpen(true)
           }}

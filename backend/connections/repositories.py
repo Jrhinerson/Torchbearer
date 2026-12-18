@@ -42,9 +42,9 @@ def parse_repository(value):
     return name
 
 
-def repository_page(client, token, page):
+def repository_page(client, token, page, *, page_size=PAGE_SIZE):
     data, has_next = client.api_page(
-        "user/repos", token, page=page, per_page=PAGE_SIZE, sort="full_name", direction="asc"
+        "user/repos", token, page=page, per_page=page_size, sort="full_name", direction="asc"
     )
     if not isinstance(data, list):
         raise GitHubRequestError("GitHub returned an invalid repository list. Please try again.")

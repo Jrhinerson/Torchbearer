@@ -5,9 +5,11 @@ import {
   connectGitHub,
   disconnectGitHub,
   getGitHubConnection,
+  getGitHubHealth,
   scanGitHub,
   type GitHubCLIAccount,
   type GitHubConnection,
+  type GitHubHealth,
 } from './api'
 import { navigateTo } from '../../lib/navigation'
 import { useProjects } from '../projects/projectState'
@@ -18,6 +20,15 @@ import { AgentLogo } from '../tasks/TaskAgent'
 import ManageProjects from '../projects/ManageProjects'
 import ProjectSettings from '../projects/ProjectSettings'
 import ThemeSettings from './ThemeSettings'
+import './connections.css'
+
+const capabilityLabels = {
+  repositories: 'Repository access',
+  projects: 'GitHub Projects',
+  pull_requests: 'Pull requests',
+  checks: 'GitHub checks',
+  git: 'Local Git',
+} satisfies Record<keyof GitHubHealth, string>
 
 export default function SettingsPage({
   projectId = '',
@@ -44,6 +55,7 @@ export default function SettingsPage({
       : 'appearance'
   const overview = current === 'appearance'
   const [connection, setConnection] = useState<GitHubConnection | null>(null)
+  const [health, setHealth] = useState<GitHubHealth | null>(null)
   const [accounts, setAccounts] = useState<GitHubCLIAccount[] | null>(null)
   const [login, setLogin] = useState('')
   const [guidance, setGuidance] = useState('')
@@ -104,6 +116,7 @@ export default function SettingsPage({
   function link() {
     void run(async () => {
       setConnection(await connectGitHub(login))
+      setHealth(null)
       setAccounts(null)
       setGuidance('')
     })
@@ -112,9 +125,17 @@ export default function SettingsPage({
   function disconnect() {
     void run(async () => {
       setConnection(await disconnectGitHub())
+      setHealth(null)
       setAccounts(null)
       setGuidance('')
       setLogin('')
+    })
+  }
+
+  function testConnection() {
+    void run(async () => {
+      setHealth(null)
+      setHealth(await getGitHubHealth())
     })
   }
 
@@ -146,7 +167,7 @@ export default function SettingsPage({
         </nav>
       </div>
       <div className="settings-body">
-        {projectId && <ProjectSettings projectId={projectId} />}
+        {projectId && <ProjectSettings key={projectId} projectId={projectId} />}
         {overview && (
           <>
             <ThemeSettings />
@@ -233,10 +254,29 @@ export default function SettingsPage({
 
                 {account && (
                   <div className="connection-account">
-                    <span
-                      className="connection-status-dot"
-                      aria-hidden="true"
-                    />
+                    {account.avatar_url === '' ? (
+                      <span
+                        className="github-account-avatar github-account-initials"
+                        aria-hidden="true"
+                      >
+                        {(account.name || account.login)
+                          .split(/[\s-]+/)
+                          .slice(0, 2)
+                          .map((part) => part[0]?.toUpperCase())
+                          .join('')}
+                      </span>
+                    ) : (
+                      <img
+                        className="github-account-avatar"
+                        src={
+                          account.avatar_url ??
+                          `https://avatars.githubusercontent.com/u/${account.id}?s=96`
+                        }
+                        width={44}
+                        height={44}
+                        alt=""
+                      />
+                    )}
                     <div>
                       <a
                         href={`https://github.com/${account.login}`}
@@ -334,6 +374,42 @@ export default function SettingsPage({
                   )}
                 </div>
               </article>
+              {!overview && account && (
+                <article className="surface connection-card github-health">
+                  <div className="connection-header">
+                    <h3 className="connection-heading">Connection health</h3>
+                    <button
+                      className="button button-secondary"
+                      disabled={busy || !canChange}
+                      onClick={testConnection}
+                    >
+                      Test connection
+                    </button>
+                  </div>
+                  <dl>
+                    {Object.entries(capabilityLabels).map(([name, label]) => {
+                      const result = health?.[name as keyof GitHubHealth]
+                      return (
+                        <div className="github-capability" key={name}>
+                          <dt>{label}</dt>
+                          <dd data-status={result?.status}>
+                            {result?.detail ??
+                              'Run a connection test to verify access.'}
+                          </dd>
+                        </div>
+                      )
+                    })}
+                  </dl>
+                  {connection?.last_successful_refresh && (
+                    <small>
+                      Last successful refresh ·{' '}
+                      {new Date(
+                        connection.last_successful_refresh,
+                      ).toLocaleString()}
+                    </small>
+                  )}
+                </article>
+              )}
             </section>
           )}
         </div>

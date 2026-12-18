@@ -1,5 +1,6 @@
 from connections.issues import MAX_ISSUE_NUMBER, REPOSITORY_PATTERN
 from django.db import transaction
+from projects.github import branch_name
 from projects.identity import path_key
 from projects.models import Project
 from projects.serializers import ProjectSerializer
@@ -80,6 +81,7 @@ class RepositorySerializer(serializers.ModelSerializer):
 
 class TaskSerializer(serializers.ModelSerializer):
     workflow_snapshot = serializers.SerializerMethodField()
+    github_pull = serializers.SerializerMethodField()
     github_repository = serializers.RegexField(
         REPOSITORY_PATTERN, max_length=140, allow_blank=True, required=False
     )
@@ -90,6 +92,27 @@ class TaskSerializer(serializers.ModelSerializer):
 
     def get_workflow_snapshot(self, obj):
         return workflow_snapshot(obj)
+
+    def get_github_pull(self, obj):
+        pull = getattr(obj, "github_pull", None)
+        if pull is None:
+            return None
+        return {
+            key: getattr(pull, key)
+            for key in (
+                "repository",
+                "number",
+                "base",
+                "head_sha",
+                "state",
+                "failed",
+                "version",
+                "reviewed",
+                "refreshed_at",
+                "cleanup_at",
+                "completed_from_merge",
+            )
+        }
 
     project = ProjectSerializer(read_only=True)
     project_id = serializers.PrimaryKeyRelatedField(
@@ -142,6 +165,13 @@ class TaskSerializer(serializers.ModelSerializer):
             "description",
             "github_repository",
             "github_issue_number",
+            "github_issue_snapshot",
+            "github_issue_current",
+            "github_issue_version",
+            "github_issue_reviewed",
+            "github_refreshed_at",
+            "github_pull",
+            "archived_at",
             "work_type",
             "workflow_snapshot",
             "chat_settings",
@@ -166,6 +196,12 @@ class TaskSerializer(serializers.ModelSerializer):
             "base_commit",
         ]
         read_only_fields = [
+            "github_issue_snapshot",
+            "github_issue_current",
+            "github_issue_version",
+            "github_issue_reviewed",
+            "github_refreshed_at",
+            "archived_at",
             "chat_settings",
             "workflow_snapshot",
             "id",
@@ -189,22 +225,51 @@ class TaskSerializer(serializers.ModelSerializer):
         from copy import deepcopy
 
         project = validated_data.get("project")
+        if number := validated_data.get("github_issue_number"):
+            key = f"{validated_data['github_repository'].casefold()}#{number}"
+            found = Task.objects.filter(github_issue_key=key).first()
+            if found:
+                return found
+            validated_data["github_issue_key"] = key
         if project:
             project = Project.objects.active().filter(pk=project.pk).first()
             if not project:
                 raise serializers.ValidationError({"project_id": ["Choose an active project."]})
+        github_defaults = (
+            project
+            if project
+            and project.github_repository
+            and project.github_repository.casefold()
+            == validated_data.get("github_repository", "").casefold()
+            else None
+        )
         if (
-            validated_data.pop("inherit_project_work_type", False)
-            and "work_type" not in validated_data
-        ):
+            validated_data.pop("inherit_project_work_type", False) or github_defaults
+        ) and "work_type" not in validated_data:
             validated_data["work_type"] = (
                 project.default_work_type if project else None
             ) or WorkType.objects.get(pk="maintenance")
         work_type = validated_data.get("work_type")
+        if github_defaults and validated_data.get("workspace_mode") != Task.WorkspaceMode.LOCAL:
+            if "base_branch" not in validated_data and github_defaults.github_base_branch:
+                validate_base_branch(
+                    validated_data.get("repository"), None, github_defaults.github_base_branch
+                )
+                validated_data["base_branch"] = github_defaults.github_base_branch
+            if github_defaults.github_branch_pattern:
+                validated_data["branch"] = branch_name(
+                    github_defaults.github_branch_pattern,
+                    validated_data["github_issue_number"],
+                    validated_data["title"],
+                )
         validated_data["workflow_snapshot"] = deepcopy(LEGACY_SNAPSHOT)
         task = super().create(validated_data)
         if work_type:
-            task.workflow_snapshot = snapshot_for(work_type)
+            task.workflow_snapshot = snapshot_for(
+                work_type,
+                workflow=self.context.get("github_workflow")
+                or (github_defaults.github_workflow if github_defaults else None),
+            )
             task.save(update_fields=["workflow_snapshot"])
         return task
 

@@ -31,6 +31,14 @@ class Task(models.Model):
     description = models.TextField(blank=True, max_length=10000)
     github_repository = models.CharField(max_length=140, blank=True)
     github_issue_number = models.PositiveBigIntegerField(null=True, blank=True)
+    github_issue_key = models.CharField(max_length=158, null=True, editable=False, unique=True)
+    github_issue_id = models.PositiveBigIntegerField(null=True, editable=False, unique=True)
+    github_issue_snapshot = models.JSONField(default=dict, blank=True)
+    github_issue_current = models.JSONField(default=dict, blank=True)
+    github_issue_version = models.CharField(max_length=64, blank=True)
+    github_issue_reviewed = models.CharField(max_length=64, blank=True)
+    github_refreshed_at = models.DateTimeField(null=True, blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
     work_type = models.ForeignKey(
         "workflows.WorkType", null=True, blank=True, on_delete=models.PROTECT
     )
@@ -275,6 +283,66 @@ class Decision(models.Model):
 
     class Meta:
         ordering = ["id"]
+
+
+class PullRequestDraft(models.Model):
+    task = models.OneToOneField(Task, on_delete=models.CASCADE, related_name="pull_request_draft")
+    approval = models.ForeignKey(Decision, on_delete=models.CASCADE)
+    revision = models.PositiveIntegerField(default=0)
+    commit_message = models.CharField(max_length=200)
+    title = models.CharField(max_length=200)
+    body = models.TextField(max_length=16000, blank=True)
+    base = models.CharField(max_length=250, blank=True)
+    close_issue = models.BooleanField(default=False)
+
+
+class PullRequestPublication(models.Model):
+    task = models.OneToOneField(Task, on_delete=models.CASCADE, related_name="publication")
+    intent = models.JSONField()
+    active = models.BooleanField(default=False)
+    step = models.CharField(max_length=20, default="commit")
+    commit = models.CharField(max_length=64, blank=True)
+    tree = models.CharField(max_length=64, blank=True)
+    previous_index = models.CharField(max_length=64, blank=True)
+    pushed = models.BooleanField(default=False)
+    pull_number = models.PositiveBigIntegerField(null=True, blank=True)
+    error = models.CharField(max_length=500, blank=True)
+
+
+class GitHubPullRequest(models.Model):
+    task = models.OneToOneField(Task, on_delete=models.CASCADE, related_name="github_pull")
+    repository = models.CharField(max_length=140)
+    repository_id = models.PositiveBigIntegerField()
+    number = models.PositiveBigIntegerField()
+    base = models.CharField(max_length=250)
+    head = models.CharField(max_length=250)
+    head_sha = models.CharField(max_length=64)
+    state = models.CharField(max_length=12)
+    checks = models.JSONField(default=list, blank=True)
+    failed = models.BooleanField(default=False)
+    version = models.CharField(max_length=64, blank=True)
+    reviewed = models.CharField(max_length=64, blank=True)
+    refreshed_at = models.DateTimeField(null=True, blank=True)
+    cleanup_at = models.DateTimeField(null=True, blank=True)
+    completed_from_merge = models.BooleanField(default=False)
+
+
+class GitHubCheckFollowup(models.Model):
+    pull_request = models.ForeignKey(GitHubPullRequest, on_delete=models.CASCADE)
+    task = models.OneToOneField(
+        Task, on_delete=models.CASCADE, related_name="github_check_followup"
+    )
+    head_sha = models.CharField(max_length=64)
+    check_id = models.CharField(max_length=24)
+    evidence = models.JSONField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["pull_request", "head_sha", "check_id"],
+                name="one_followup_per_github_check",
+            )
+        ]
 
 
 class WorkerStatus(models.Model):
