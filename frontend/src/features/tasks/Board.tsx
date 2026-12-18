@@ -386,28 +386,31 @@ export default function Board({
         ?.focus()
   }, [tasks])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const id = restoreTaskFocus.current
-    if (!id || !currentScope) return
-    const previous = tasks.find((task) => task.id === id)
-    restoreTaskFocus.current = undefined
-    if (!previous) return
-    if (previous.operations?.group === 'done') setFolded(false)
-    if (window.matchMedia('(max-width: 760px)').matches)
-      setMobileColumn(previous.operations?.group ?? 'backlog')
-    requestAnimationFrame(() => {
-      if (
-        document.activeElement === document.body ||
-        document.activeElement?.matches('main')
-      ) {
+    if (!id || !currentScope || loading) return
+    const task = tasks.find((item) => item.id === id)
+    if (task) {
+      const group = task.operations?.group ?? 'backlog'
+      const unfoldDone = group === 'done' && folded
+      const switchColumn =
+        mobileColumn !== group &&
+        window.matchMedia('(max-width: 760px)').matches
+      if (unfoldDone) setFolded(false)
+      if (switchColumn) setMobileColumn(group)
+      // Focus after React commits the visibility changes.
+      if (unfoldDone || switchColumn) return
+      const focused = document.activeElement
+      if (focused === document.body || focused?.matches('main')) {
         document
           .querySelector<HTMLElement>(
             `.task-title-button[data-task-id="${id}"]`,
           )
           ?.focus()
       }
-    })
-  }, [currentScope, tasks])
+    }
+    restoreTaskFocus.current = undefined
+  }, [currentScope, folded, loading, mobileColumn, tasks])
 
   function openComposer(issue?: GitHubIssue) {
     if (draft.fresh) {
