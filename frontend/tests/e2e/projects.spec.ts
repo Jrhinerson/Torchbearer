@@ -16,7 +16,13 @@ const test = base.extend<{ projectFolder: string }>({
     try {
       await provideFolder(directory)
     } finally {
-      await rm(directory, { recursive: true, force: true })
+      // Windows can hold a temporary checkout open while Git finishes a request.
+      await rm(directory, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 250,
+      })
     }
   },
 })
