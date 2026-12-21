@@ -8,7 +8,7 @@ test.setTimeout(90000)
 async function backlog(
   page: Page,
   title: string,
-  mode = 'hybrid',
+  mode = 'frontier',
   frontier = 'codex',
 ) {
   await page.getByRole('button', { name: 'New Task', exact: true }).click()
@@ -326,7 +326,8 @@ for (const policy of [
     await expect(
       review.locator('.planning-conversation').getByText(/^Approved/),
     ).toBeAttached()
-    if (policy.mode === 'hybrid') {
+    const runRetro = policy.mode === 'frontier' && policy.frontier === 'claude'
+    if (runRetro) {
       const tasks = await page.request
         .get('/api/v1/tasks/')
         .then((response) => response.json())
@@ -369,12 +370,8 @@ for (const policy of [
     await expect(card).toContainText('Approved')
     await card.getByRole('link', { name: `Open ${title}` }).click()
     await review.getByRole('tab', { name: 'Conversation', exact: true }).click()
-    await expect(review.locator('.workflow-run')).toHaveCount(
-      policy.mode === 'hybrid' ? 4 : 3,
-    )
-    await expect(review.getByRole('textbox')).toHaveCount(
-      policy.mode === 'hybrid' ? 1 : 0,
-    )
+    await expect(review.locator('.workflow-run')).toHaveCount(runRetro ? 4 : 3)
+    await expect(review.getByRole('textbox')).toHaveCount(runRetro ? 1 : 0)
   })
 }
 
@@ -494,7 +491,7 @@ for (const failure of ['validation', 'review']) {
     await expect(
       review
         .locator('[data-current-run="true"]')
-        .getByText('Integrate completed by pi', { exact: true }),
+        .getByText('Integrate completed by codex', { exact: true }),
     ).toBeAttached({ timeout: 20000 })
     if (failure === 'review') {
       await advance(review, 'Approve & start review')
@@ -567,7 +564,7 @@ test('revises working stages in the conversation and requests changes from final
   const stages = [
     {
       id: 'integrate',
-      summary: 'Integrate completed by pi',
+      summary: 'Integrate completed by codex',
       approve: 'Approve & start review',
     },
     {
@@ -646,7 +643,7 @@ test('revises working stages in the conversation and requests changes from final
     timeout: 20000,
   })
   await expect(review.locator('[data-current-run="true"]')).toContainText(
-    'Integrate completed by pi',
+    'Integrate completed by codex',
   )
   await expect(
     review.getByRole('list', { name: 'Task conversation' }),
@@ -669,7 +666,7 @@ test('returns to Plan from the Integrate composer with the full conversation pre
   const review = await start(page, await backlog(page, title), title)
   await advance(review, 'Approve plan & start Integrate')
   await expect(review.locator('[data-current-run="true"]')).toContainText(
-    'Integrate completed by pi',
+    'Integrate completed by codex',
     { timeout: 20000 },
   )
   await review.getByRole('tab', { name: 'Conversation', exact: true }).click()
@@ -813,7 +810,7 @@ for (const width of [1280, 390]) {
     await expect(
       review
         .locator('.planning-conversation')
-        .getByText('Integrate completed by pi', { exact: true }),
+        .getByText('Integrate completed by codex', { exact: true }),
     ).toBeVisible({ timeout: 20000 })
     // The conversation continues into Integrate with every planning turn intact.
     await expect(review.locator('.workflow-run')).toHaveCount(4)

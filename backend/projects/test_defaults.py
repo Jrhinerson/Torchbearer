@@ -17,7 +17,7 @@ def test_project_defaults_are_inherited_with_explicit_overrides_and_legacy_suppo
     detail = reverse("project-detail", kwargs={"pk": project["id"]})
     defaults = {
         "revision": project["revision"],
-        "default_routing_mode": "hybrid",
+        "default_routing_mode": "frontier",
         "default_frontier_agent": "claude",
         "default_work_type": "bug",
         "icon": "code",
@@ -47,7 +47,7 @@ def test_project_defaults_are_inherited_with_explicit_overrides_and_legacy_suppo
             "inherit_project_work_type": True,
         },
     ).json()
-    assert inherited["routing_mode"] == "hybrid"
+    assert inherited["routing_mode"] == "frontier"
     assert inherited["frontier_agent"] == "claude"
     assert inherited["work_type"] == "bug"
     assert inherited["workflow_snapshot"]["key"] == "diagnose-regression"

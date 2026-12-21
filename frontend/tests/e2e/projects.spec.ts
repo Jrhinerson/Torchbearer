@@ -702,7 +702,7 @@ test('adds from the sidebar and scopes the board with saved defaults', async ({
   await expect(projectTrigger(task)).toContainText('Scoped project')
   await expect(task.getByLabel('Frontier agent')).toHaveCount(0)
   await task.getByText(/Customize/).click()
-  await task.getByLabel('Approach').selectOption('hybrid')
+  await task.getByLabel('Approach').selectOption('frontier')
   await task.getByLabel('Frontier agent').selectOption('claude')
   await task.getByLabel('Work type').selectOption('maintenance')
   await task.getByRole('button', { name: 'Use project defaults' }).click()
