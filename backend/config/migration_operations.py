@@ -44,3 +44,7 @@ class AddFieldPreservingTriggers(PreserveSQLiteTriggers, migrations.AddField):
 
 class AddConstraintPreservingTriggers(PreserveSQLiteTriggers, migrations.AddConstraint):
     pass
+
+
+class RemoveConstraintPreservingTriggers(PreserveSQLiteTriggers, migrations.RemoveConstraint):
+    pass

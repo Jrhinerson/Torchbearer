@@ -480,15 +480,6 @@ function ComposerDialog({
                 type="button"
                 className="button"
                 disabled={formBusy}
-                aria-pressed={routingMode === 'hybrid'}
-                onClick={() => update('routingMode', 'hybrid')}
-              >
-                Hybrid · {frontier} + Pi
-              </button>
-              <button
-                type="button"
-                className="button"
-                disabled={formBusy}
                 aria-pressed={routingMode === 'local_only'}
                 onClick={() => update('routingMode', 'local_only')}
               >
@@ -528,13 +519,7 @@ function ComposerDialog({
                     : 'New worktree from ' +
                       (baseBranch || branches?.current_branch || 'HEAD')
                   : 'No project'}{' '}
-                ·{' '}
-                {routingMode === 'local_only'
-                  ? 'Pi'
-                  : routingMode === 'hybrid'
-                    ? frontier + ' → Pi → ' + frontier
-                    : frontier}{' '}
-                · Customize
+                · {routingMode === 'local_only' ? 'Pi' : frontier} · Customize
               </summary>
               {projectId && (
                 <div className="task-workspace-fields">

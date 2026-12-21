@@ -100,8 +100,110 @@ def test_merge_upgrades_either_feature_branch_without_losing_task_settings(branc
             assert saved.routing_mode is None and saved.frontier_agent is None
             assert project.name == "Preserved project" and project.removed
         else:
-            assert saved.routing_mode == "hybrid" and saved.frontier_agent == "claude"
+            assert saved.routing_mode == "frontier" and saved.frontier_agent == "claude"
         saved_run = apps.get_model("tasks", "AgentRun").objects.get(pk=run.pk)
         assert saved_run.agent == "claude" and saved_run.state == "queued"
+    finally:
+        MigrationExecutor(connection).migrate(latest)
+
+
+def sqlite_triggers():
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'")
+        return dict(cursor.fetchall())
+
+
+@pytest.mark.django_db(transaction=True)
+def test_retiring_hybrid_preserves_routing_history_and_board_triggers():
+    executor = MigrationExecutor(connection)
+    latest = executor.loader.graph.leaf_nodes()
+    before = [
+        ("projects", "0006_github_project_defaults"),
+        ("tasks", "0030_merge_github_operations"),
+    ]
+    after = [
+        ("projects", "0007_remove_hybrid_routing"),
+        ("tasks", "0031_remove_hybrid_routing"),
+    ]
+    try:
+        old = executor.migrate(before).apps
+        triggers = sqlite_triggers()
+        Project = old.get_model("projects", "Project")
+        Task = old.get_model("tasks", "Task")
+        now = timezone.now()
+        for mode, agent in [
+            ("hybrid", "claude"),
+            ("hybrid", None),
+            ("frontier", "opencode"),
+            ("local_only", None),
+            (None, None),
+        ]:
+            name = f"{mode}-{agent}"
+            project = Project.objects.create(
+                name=name,
+                path=name,
+                path_key=name,
+                revision=4,
+                default_routing_mode=mode,
+                default_frontier_agent=agent,
+                archived_at=now if mode == "hybrid" and agent is None else None,
+            )
+            if mode == "hybrid" and agent is None:
+                continue
+            Task.objects.create(
+                title=name, project=project, routing_mode=mode, frontier_agent=agent
+            )
+        task = Task.objects.get(routing_mode="hybrid")
+        task.status = "integrate"
+        task.revision = 7
+        task.workflow_snapshot = {"key": "saved-workflow"}
+        task.chat_settings = {"code_review": {"agent": "codex"}}
+        task.save()
+        session = old.get_model("tasks", "AgentSession").objects.create(
+            task=task, stage="integrate", agent="pi", scope_key="existing"
+        )
+        run = old.get_model("tasks", "AgentRun").objects.create(
+            task=task,
+            stage="integrate",
+            agent="pi",
+            sequence=1,
+            session=session,
+            execution_settings={"agent": "pi"},
+        )
+        Task.objects.create(
+            title="Archived",
+            routing_mode="hybrid",
+            frontier_agent="antigravity",
+            status="final_approval",
+            completed_at=now,
+            archived_at=now,
+        )
+        expected_tasks = list(Task.objects.order_by("pk").values())
+        expected_projects = list(Project.objects.order_by("pk").values())
+        for row in expected_tasks:
+            if row["routing_mode"] == "hybrid":
+                row["routing_mode"] = "frontier"
+        for row in expected_projects:
+            if row["default_routing_mode"] == "hybrid":
+                row["default_routing_mode"] = "frontier"
+
+        # Rolling the schema back must not guess which Frontier rows used to be Hybrid.
+        for targets in [after, before]:
+            apps = MigrationExecutor(connection).migrate(targets).apps
+            assert sqlite_triggers() == triggers
+            Task = apps.get_model("tasks", "Task")
+            Project = apps.get_model("projects", "Project")
+            assert list(Task.objects.order_by("pk").values()) == expected_tasks
+            assert list(Project.objects.order_by("pk").values()) == expected_projects
+            run.refresh_from_db()
+            assert (run.state, run.agent, run.session_id) == ("queued", "pi", session.pk)
+            assert run.execution_settings == {"agent": "pi"}
+            positions = apps.get_model("tasks", "BoardPosition").objects
+            changes = apps.get_model("tasks", "OperationsChange").objects
+            assert positions.get(task_id=task.pk).group == "active"
+            probe = Task.objects.create(title="Check board updates")
+            assert positions.get(task_id=probe.pk).group == "backlog"
+            assert changes.filter(task_id=probe.pk).exists()
+            probe.delete()
     finally:
         MigrationExecutor(connection).migrate(latest)

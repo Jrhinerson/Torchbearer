@@ -690,6 +690,18 @@ test('adds from the sidebar and scopes the board with saved defaults', async ({
   await expect(
     form.getByText('Automatic emblem', { exact: true }),
   ).toBeVisible()
+  await expect(
+    form.getByLabel('Default approach').locator('option'),
+  ).toHaveText(['Application default', 'Frontier', 'Local Only'])
+  await expect(
+    form.getByLabel('Default frontier agent').locator('option'),
+  ).toHaveText([
+    'Application default',
+    'Codex',
+    'Claude Code',
+    /^Antigravity(?: · Not installed)?$/,
+    /^OpenCode(?: · Not installed)?$/,
+  ])
   await page.getByLabel('Default approach').selectOption('local_only')
   await page.getByLabel('Default work type').selectOption('bug')
   await page.getByRole('button', { name: 'Save project defaults' }).click()

@@ -4,7 +4,7 @@ import type { Project } from '../projects/api'
 export type Stage = 'plan' | 'integrate' | 'code_review'
 export type SupportStage = 'refine' | 'retro'
 export type Agent = 'codex' | 'claude' | 'pi' | 'antigravity' | 'opencode'
-export type Approach = 'frontier' | 'hybrid' | 'local_only'
+export type Approach = 'frontier' | 'local_only'
 export type FrontierAgent = Exclude<Agent, 'pi'>
 export type WorkspaceMode = 'worktree' | 'local'
 export interface AgentModel {

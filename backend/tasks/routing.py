@@ -24,7 +24,6 @@ class SupportStage(models.TextChoices):
 
 class Approach(models.TextChoices):
     FRONTIER = "frontier", "Frontier"
-    HYBRID = "hybrid", "Hybrid"
     LOCAL = "local_only", "Local Only"
 
 
@@ -54,8 +53,6 @@ def agent_for(task, stage):
     override = task.chat_settings.get(stage, {}).get("agent")
     if override:
         return override
-    if task.routing_mode == Approach.LOCAL or (
-        task.routing_mode == Approach.HYBRID and stage == Stage.INTEGRATE
-    ):
+    if task.routing_mode == Approach.LOCAL:
         return Agent.PI
     return task.frontier_agent

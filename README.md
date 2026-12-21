@@ -155,7 +155,9 @@ Code workflows record procedure evidence and actual command results within the e
 
 ## Agent routing
 
-Choose an approach for each task in **New Task**. **Frontier** is the default, with **Codex** selected; **Claude Code** is the other frontier agent. **Hybrid** uses the selected frontier agent for detailed planning and Code Review, while **Pi** implements and tests. **Local Only** routes all three working stages to Pi using its existing model configuration; local inference setup is separate.
+Choose an approach in **New Task**. **Frontier** uses **Codex** by default. You can also select **Claude Code**, **Antigravity**, or **OpenCode**. **Local Only** uses **Pi** with its existing model configuration. Each approach uses the selected agent for every stage unless you explicitly choose another agent for a stage.
+
+On upgrade, tasks and project defaults that automatically switched to Pi for integration move to **Frontier** and keep their selected frontier agent. Explicit stage choices and the agents recorded for queued, running, and completed attempts stay unchanged.
 
 Click an unstarted Backlog task's title to edit its workflow, routing, or execution repository. Cards always show their title, project, workflow, attention reason, responsible agent, and expected route. Use the chevron to expand descriptions, routing details, actions, and footer. Unassigned tasks show **No project**. Expansion survives automatic updates; reloading collapses cards. Routing locks when refinement or planning starts. Each queued attempt records its own agent. Missing installations or execution failures never substitute another agent. Optional refinement and post-approval retrospectives retain their history.
 
