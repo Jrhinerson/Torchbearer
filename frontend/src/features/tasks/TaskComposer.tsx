@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError } from '../../lib/api'
 import { getProjectBranches } from '../projects/api'
@@ -179,9 +179,35 @@ function ComposerDialog({
     (!workflowChanged || workflowReady) &&
     (!task || Object.keys(changes).length > 0)
 
-  useEffect(() => {
-    if (dialog.current && !dialog.current.open) dialog.current.showModal()
+  useLayoutEffect(() => {
+    const element = dialog.current
+    if (!element) return
+    // A keyboard or pinch zoom can shrink and pan the visible area without
+    // resizing the layout viewport that positions a native modal.
+    const viewport = window.visualViewport
+    const fit = () => {
+      if (!viewport) return
+      const { width, height, offsetTop, offsetLeft } = viewport
+      element.style.setProperty('--visible-width', width + 'px')
+      element.style.setProperty('--visible-height', height + 'px')
+      element.style.setProperty('--visible-top', offsetTop + 'px')
+      element.style.setProperty('--visible-left', offsetLeft + 'px')
+      // Narrow dialogs need extra room for the stacked action buttons.
+      const stackedActions = width <= 480
+      element.toggleAttribute(
+        'data-compact',
+        height < (stackedActions ? 544 : 432),
+      )
+    }
+    fit()
+    viewport?.addEventListener('resize', fit)
+    viewport?.addEventListener('scroll', fit)
+    if (!element.open) element.showModal()
     titleInput.current?.focus()
+    return () => {
+      viewport?.removeEventListener('resize', fit)
+      viewport?.removeEventListener('scroll', fit)
+    }
   }, [])
 
   useEffect(() => {
@@ -340,39 +366,41 @@ function ComposerDialog({
         onSubmit={handleSubmit}
         aria-labelledby="task-composer-heading"
       >
-        <label className="field-label" htmlFor="task-title">
-          Title <span className="required-mark">*</span>
-        </label>
-        <div className="task-composer-title">
-          <input
-            id="task-title"
-            className="field"
-            ref={titleInput}
-            value={title}
-            onChange={(event) => {
-              if (issueDraft)
-                setIssueDraft({ ...issueDraft, title: event.target.value })
-              else update('title', event.target.value)
-            }}
-            placeholder="What needs to happen?"
-            maxLength={200}
-            required
-            disabled={formBusy}
-          />
-          {issue && (
-            <a
-              id="task-composer-issue"
-              className="button button-link"
-              aria-label={`Open GitHub issue ${issue.repository}#${issue.number}`}
-              href={githubIssueUrl(issue.repository, issue.number)}
-              target="_blank"
-              rel="noreferrer"
-            >
-              #{issue.number}
-            </a>
-          )}
-        </div>
         <div className="task-composer-body">
+          <div className="task-composer-name">
+            <label className="field-label" htmlFor="task-title">
+              Title <span className="required-mark">*</span>
+            </label>
+            <div className="task-composer-title">
+              <input
+                id="task-title"
+                className="field"
+                ref={titleInput}
+                value={title}
+                onChange={(event) => {
+                  if (issueDraft)
+                    setIssueDraft({ ...issueDraft, title: event.target.value })
+                  else update('title', event.target.value)
+                }}
+                placeholder="What needs to happen?"
+                maxLength={200}
+                required
+                disabled={formBusy}
+              />
+              {issue && (
+                <a
+                  id="task-composer-issue"
+                  className="button button-link"
+                  aria-label={`Open GitHub issue ${issue.repository}#${issue.number}`}
+                  href={githubIssueUrl(issue.repository, issue.number)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  #{issue.number}
+                </a>
+              )}
+            </div>
+          </div>
           <div className="task-composer-description">
             <label className="field-label" htmlFor="task-description">
               Description <span className="optional">optional</span>
@@ -387,7 +415,7 @@ function ComposerDialog({
                 else update('description', event.target.value)
               }}
               placeholder="Describe the goal, context, or a useful starting point."
-              rows={4}
+              rows={8}
               maxLength={10000}
               disabled={formBusy}
             />
