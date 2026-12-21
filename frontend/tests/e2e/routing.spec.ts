@@ -5,11 +5,11 @@ import path from 'node:path'
 
 test.setTimeout(90000)
 
-async function backlog(page: Page, title: string, agent = 'Codex') {
+async function backlog(page: Page, title: string, agent = 'codex') {
   await page.getByRole('button', { name: 'New Task', exact: true }).click()
   const composer = page.getByRole('dialog', { name: 'New task', exact: true })
   await composer.getByLabel('Title', { exact: false }).fill(title)
-  await composer.getByRole('button', { name: agent, exact: true }).click()
+  await composer.getByLabel('Agent', { exact: true }).selectOption(agent)
   await composer.getByRole('button', { name: /^Project optional/ }).click()
   await composer
     .getByRole('button', {
@@ -47,14 +47,16 @@ async function advance(review: Locator, name: string) {
 async function expectAgentOptions(dialog: Locator) {
   await expect(dialog.getByLabel('Approach')).toHaveCount(0)
   await expect(dialog.getByLabel('Frontier agent')).toHaveCount(0)
-  const group = dialog.getByRole('group', { name: 'Agent', exact: true })
-  const labels = ['Codex', 'Claude Code', 'Pi', 'Antigravity', 'OpenCode']
-  await expect(group.getByRole('button')).toHaveCount(labels.length)
-  for (const name of labels)
-    await expect(group.getByRole('button', { name, exact: true })).toBeVisible()
-  await expect(
-    group.getByRole('button', { pressed: true }),
-  ).toHaveAccessibleName('Codex')
+  const agent = dialog.getByRole('combobox', { name: 'Agent', exact: true })
+  await expect(agent).toBeEnabled()
+  await expect(agent.locator('option')).toHaveText([
+    'Codex',
+    'Claude Code',
+    'Pi',
+    /^Antigravity(?: — Not installed)?$/,
+    /^OpenCode(?: — Not installed)?$/,
+  ])
+  await expect(agent).toHaveValue('codex')
 }
 
 test('defaults to Codex and edits only the chosen Backlog task', async ({
@@ -70,7 +72,7 @@ test('defaults to Codex and edits only the chosen Backlog task', async ({
   const title = `Editable routing ${Date.now()}`
   const card = await backlog(page, title)
   const otherTitle = `Independent routing ${Date.now()}`
-  await backlog(page, otherTitle, 'Claude Code')
+  await backlog(page, otherTitle, 'claude')
   await expect(card.getByLabel('Approach')).toHaveCount(0)
   await expect(card.getByLabel('Repository', { exact: true })).toHaveCount(0)
   await expect(card.getByText('Edit routing', { exact: true })).toHaveCount(0)
@@ -96,7 +98,7 @@ test('defaults to Codex and edits only the chosen Backlog task', async ({
   await editor.getByLabel('Description').fill(revisedDescription)
   await editor.getByLabel('Checkout').selectOption('local')
   await editor.getByLabel('Work type').selectOption('bug')
-  await editor.getByRole('button', { name: 'Pi', exact: true }).click()
+  await editor.getByLabel('Agent', { exact: true }).selectOption('pi')
   await editor.getByRole('button', { name: 'Save changes' }).click()
   await expect(editor).toHaveCount(0)
   await expect(
@@ -117,16 +119,14 @@ test('defaults to Codex and edits only the chosen Backlog task', async ({
   await expect(editor.getByLabel('Checkout')).toHaveValue('local')
   await expect(editor.getByLabel('Work type')).toHaveValue('bug')
   await expect(editor.getByLabel('Description')).toHaveValue(revisedDescription)
-  await expect(
-    editor.getByRole('button', { name: 'Pi', exact: true, pressed: true }),
-  ).toBeVisible()
+  await expect(editor.getByLabel('Agent', { exact: true })).toHaveValue('pi')
   await editor.getByRole('button', { name: 'Use project defaults' }).click()
   await expectAgentOptions(editor)
   await expect(editor.getByLabel('Work type')).toHaveValue('maintenance')
   await editor.getByRole('button', { name: 'Cancel', exact: true }).click()
   await page.getByRole('button', { name: 'Edit task', exact: true }).click()
   await expect(editor.getByLabel('Work type')).toHaveValue('bug')
-  await editor.getByRole('button', { name: 'OpenCode', exact: true }).click()
+  await editor.getByLabel('Agent', { exact: true }).selectOption('opencode')
   await editor
     .getByRole('checkbox', { name: 'Refresh workflow on save' })
     .check()
@@ -161,12 +161,10 @@ test('retains routing drafts and reports failed saves', async ({ page }) => {
   await card.getByRole('link', { name: `Open ${title}`, exact: true }).click()
   await page.getByRole('button', { name: 'Edit task', exact: true }).click()
   const editor = page.getByRole('dialog', { name: 'Edit task', exact: true })
-  await editor.getByRole('button', { name: 'Pi', exact: true }).click()
+  await editor.getByLabel('Agent', { exact: true }).selectOption('pi')
   await editor.getByRole('button', { name: 'Save changes' }).click()
   await expect(editor.getByRole('alert')).toContainText('Routing save failed')
-  await expect(
-    editor.getByRole('button', { name: 'Pi', exact: true, pressed: true }),
-  ).toBeVisible()
+  await expect(editor.getByLabel('Agent', { exact: true })).toHaveValue('pi')
   await page.unroute('**/api/v1/tasks/*/')
   await editor.getByRole('button', { name: 'Save changes' }).click()
   await expect(editor).toHaveCount(0)
@@ -274,7 +272,7 @@ for (const { label, agent } of [
   }) => {
     await page.goto('/')
     const title = `${label} workflow ${Date.now()}`
-    const card = await backlog(page, title, label)
+    const card = await backlog(page, title, agent)
     const review = await start(page, card, title)
     const stages = ['Plan', 'Integrate', 'Code_Review']
     const buttons = [

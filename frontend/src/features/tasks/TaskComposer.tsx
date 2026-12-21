@@ -16,7 +16,13 @@ import {
   routingForAgent,
   updateTaskSettings,
 } from './api'
-import type { Repository, Routing, Task, TaskSettingsUpdate } from './api'
+import type {
+  Agent,
+  Repository,
+  Routing,
+  Task,
+  TaskSettingsUpdate,
+} from './api'
 import type { GitHubIssue } from './GitHubIssuePicker'
 import { canEditBacklogTask } from './taskCardStatus'
 import { TaskDraftProvider, useTaskDraft } from './taskDraft'
@@ -444,25 +450,29 @@ function ComposerDialog({
               disabled={formBusy}
               onReady={setWorkflowReady}
             />
-            <div role="group" aria-labelledby="task-agent-label">
-              <span className="field-label" id="task-agent-label">
+            <div>
+              <label className="field-label" htmlFor="task-agent">
                 Agent
-              </span>
-              <div className="task-agent-options">
-                {routing?.agents.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    disabled={formBusy}
-                    title={option.available ? option.label : 'Not installed'}
-                    className="button"
-                    aria-pressed={agent === option.id}
-                    onClick={() => update('agent', option.id)}
-                  >
-                    <AgentLogo agent={option.id} />
-                    {option.label}
-                  </button>
-                ))}
+              </label>
+              <div className="task-agent-select">
+                <AgentLogo agent={agent} />
+                <select
+                  id="task-agent"
+                  className="field"
+                  value={agent}
+                  disabled={formBusy || !routing}
+                  onChange={(event) =>
+                    update('agent', event.target.value as Agent)
+                  }
+                >
+                  {!routing && <option value={agent}>Loading agents…</option>}
+                  {routing?.agents.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                      {option.available ? '' : ' — Not installed'}
+                    </option>
+                  ))}
+                </select>
               </div>
               {selectedAgent && !selectedAgent.available && (
                 <p className="workflow-hint" role="status">

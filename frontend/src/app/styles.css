@@ -665,31 +665,24 @@ html:has(.task-composer:modal) {
 .task-composer-description textarea.field {
   resize: none;
 }
-.task-agent-options,
-.checkout-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
-  padding: 5px;
+.task-agent-select {
+  position: relative;
 }
-.task-agent-options .button {
-  flex: auto;
-  min-height: 34px;
-  padding: 5px 8px;
-  font-size: var(--text-compact);
-}
-.task-agent-options .task-agent-logo {
+.task-agent-select .task-agent-logo {
+  position: absolute;
+  inset-inline-start: var(--space-3);
+  top: 50%;
+  transform: translateY(-50%);
   width: 1rem;
   height: 1rem;
+  pointer-events: none;
 }
-.task-agent-options [aria-pressed='true'] {
-  background: var(--color-surface-active);
-  border-color: var(--color-primary);
+.task-agent-select .field {
+  padding-inline-start: calc(var(--space-3) + 1rem + var(--space-2));
 }
 .checkout-summary {
-  display: block;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
   padding: 10px 12px;
   overflow-wrap: anywhere;
 }
@@ -2095,7 +2088,6 @@ html:has(.task-composer:modal) {
 }
 
 @media (max-width: 760px) {
-  .task-agent-options .button,
   .card-quick .button {
     min-height: var(--control-size);
   }

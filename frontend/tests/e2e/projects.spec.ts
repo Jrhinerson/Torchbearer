@@ -709,20 +709,21 @@ test('adds from the sidebar and scopes the board with saved defaults', async ({
   await page.getByRole('button', { name: 'Open project', exact: true }).click()
   await page.getByRole('button', { name: 'New Task', exact: true }).click()
   const task = page.getByRole('dialog', { name: 'New task', exact: true })
-  const selectedAgent = task
-    .getByRole('group', { name: 'Agent', exact: true })
-    .getByRole('button', { pressed: true })
-  await expect(selectedAgent).toHaveAccessibleName('Pi')
+  const selectedAgent = task.getByRole('combobox', {
+    name: 'Agent',
+    exact: true,
+  })
+  await expect(selectedAgent).toHaveValue('pi')
   await expect(task.getByLabel('Work type')).toHaveValue('bug')
   await expect(projectTrigger(task)).toContainText('Scoped project')
   await task.getByText(/Customize/).click()
   await expect(task.getByLabel('Approach')).toHaveCount(0)
   await expect(task.getByLabel('Frontier agent')).toHaveCount(0)
-  await task.getByRole('button', { name: 'Claude Code', exact: true }).click()
-  await expect(selectedAgent).toHaveAccessibleName('Claude Code')
+  await selectedAgent.selectOption('claude')
+  await expect(selectedAgent).toHaveValue('claude')
   await task.getByLabel('Work type').selectOption('maintenance')
   await task.getByRole('button', { name: 'Use project defaults' }).click()
-  await expect(selectedAgent).toHaveAccessibleName('Pi')
+  await expect(selectedAgent).toHaveValue('pi')
   await expect(task.getByLabel('Work type')).toHaveValue('bug')
   await expect(projectTrigger(task).locator('.project-emblem')).toHaveText('SP')
   await task.getByLabel('Title').fill('Project-scoped task')
