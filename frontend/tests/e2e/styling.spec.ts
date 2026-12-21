@@ -461,6 +461,10 @@ test('keeps new and edited tasks inside a resizing viewport with settings open',
       dialog = page.getByRole('dialog', { name: 'Edit task' })
       await expect(dialog.getByLabel('Description')).toHaveValue(body.trim())
     }
+    const workflow = dialog.locator('.workflow-choice details')
+    await expect(workflow.locator('p')).toBeHidden()
+    await workflow.locator('summary').click()
+    await expect(workflow.locator('p')).toBeVisible()
     const description = dialog.getByLabel('Description')
     const value = mode === 'create' ? body : 'Edited ' + body.slice(7)
     await description.fill(value)

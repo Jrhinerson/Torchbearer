@@ -144,6 +144,29 @@ test('opens the editor from the task page and returns to the focused board card'
   await expect(card).toBeFocused()
 })
 
+test('shows the assigned workflow and expands its description on demand', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const dialog = await openComposer(page)
+  const summary = dialog.locator('.workflow-choice summary')
+  const description = dialog.locator('.workflow-choice details p')
+  await expect(summary).toContainText('Plan and execute')
+  await expect(description).toBeHidden()
+
+  await summary.press('Enter')
+  await expect(description).toBeVisible()
+  await expect(description).toContainText('Use a short plan')
+  await dialog.getByLabel('Work type').selectOption('feature')
+  await expect(summary).toContainText('Spec-driven development')
+  await expect(description).toBeVisible()
+  await expect(description).toContainText('Carry an agreed specification')
+
+  await summary.press('Space')
+  await expect(description).toBeHidden()
+  await expect(summary).toBeVisible()
+})
+
 test('preserves the popup and draft when creation fails', async ({ page }) => {
   await page.route('**/api/v1/work-types/', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Work types unavailable' } }),
@@ -158,7 +181,9 @@ test('preserves the popup and draft when creation fails', async ({ page }) => {
   await expect(submit).toBeDisabled()
   await page.unroute('**/api/v1/work-types/')
   await reload.click()
-  await expect(dialog.getByText('Workflow:', { exact: false })).toBeVisible()
+  await expect(
+    dialog.getByText('Plan and execute', { exact: true }),
+  ).toBeVisible()
   await expect(dialog.getByLabel('Title', { exact: false })).toHaveValue(title)
   await page.route('**/api/v1/tasks/', async (route) => {
     if (route.request().method() === 'POST') {

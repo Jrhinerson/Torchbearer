@@ -78,9 +78,21 @@ export function WorkflowChoice({
         ))}
       </select>
       {workflow && (
-        <p className="workflow-hint">
-          Workflow: <strong>{workflow.name}</strong>. {workflow.description}
-        </p>
+        <details className="task-workflow-preview">
+          <summary>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24">
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <path d="M6.5 10v5a2 2 0 0 0 2 2H14" />
+              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+            <span>Workflow</span>
+            <strong>{workflow.name}</strong>
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </summary>
+          <p>{workflow.description}</p>
+        </details>
       )}
       {error && (
         <p role="alert" className="feedback feedback-error">

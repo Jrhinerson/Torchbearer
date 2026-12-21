@@ -665,6 +665,61 @@ html:has(.task-composer:modal) {
 .task-composer-description textarea.field {
   resize: none;
 }
+.task-workflow-preview {
+  margin-top: var(--space-1);
+  overflow-wrap: anywhere;
+}
+.task-workflow-preview summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  border-radius: var(--radius-control);
+  outline-offset: 0;
+  color: var(--color-primary);
+  font-size: var(--text-compact);
+  line-height: 1.4;
+  cursor: pointer;
+  list-style: none;
+}
+.task-workflow-preview summary::-webkit-details-marker {
+  display: none;
+}
+.task-workflow-preview summary svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.task-workflow-preview summary span {
+  color: var(--color-text-muted);
+  font-size: var(--text-meta);
+}
+.task-workflow-preview summary strong {
+  flex: 1;
+  font-weight: var(--weight-medium);
+}
+.task-workflow-preview summary:hover strong {
+  text-decoration: underline;
+}
+.task-workflow-preview[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.task-workflow-preview p {
+  margin: var(--space-1) 0 0;
+  padding: 0 var(--space-1) 0 var(--space-3);
+  border-inline-start: 2px solid var(--color-primary);
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+  line-height: 1.55;
+}
+@media (pointer: coarse) {
+  .task-workflow-preview summary {
+    min-height: var(--control-size);
+  }
+}
 .task-agent-select {
   position: relative;
 }
