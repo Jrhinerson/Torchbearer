@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { updateTaskSettings } from './api'
 import type { Approach, FrontierAgent, Routing, Task } from './api'
 
-export function RoutingFields({
+function RoutingFields({
   mode,
   frontier,
   routing,

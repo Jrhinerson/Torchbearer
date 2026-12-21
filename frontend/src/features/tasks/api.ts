@@ -587,11 +587,17 @@ export const changeConversationInput = (
     text === undefined ? undefined : { text },
   )
 
+export function routingForAgent(agent: Agent) {
+  return {
+    routing_mode: agent === 'pi' ? 'local_only' : 'frontier',
+    frontier_agent: agent === 'pi' ? null : agent,
+  } as const
+}
+
 export function createTask({
   title,
   description,
-  routingMode,
-  frontier,
+  agent,
   projectId,
   workType,
   workspaceMode,
@@ -600,8 +606,7 @@ export function createTask({
 }: {
   title: string
   description: string
-  routingMode?: Approach
-  frontier?: FrontierAgent
+  agent: Agent | null
   projectId: string | null
   workType?: string
   workspaceMode?: WorkspaceMode
@@ -611,8 +616,7 @@ export function createTask({
   return writeJson<Task>('tasks/', 'POST', {
     title: title.trim(),
     description: description.trim(),
-    routing_mode: routingMode,
-    frontier_agent: frontier,
+    ...(agent && routingForAgent(agent)),
     project_id: projectId,
     workspace_mode: workspaceMode,
     base_branch: baseBranch,

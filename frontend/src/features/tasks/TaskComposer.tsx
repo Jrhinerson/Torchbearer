@@ -13,6 +13,7 @@ import {
   createTask,
   getTask,
   githubIssueUrl,
+  routingForAgent,
   updateTaskSettings,
 } from './api'
 import type { Repository, Routing, Task, TaskSettingsUpdate } from './api'
@@ -20,7 +21,6 @@ import type { GitHubIssue } from './GitHubIssuePicker'
 import { canEditBacklogTask } from './taskCardStatus'
 import { TaskDraftProvider, useTaskDraft } from './taskDraft'
 import type { TaskDraft } from './taskDraft'
-import { RoutingFields } from './TaskRouting'
 import { WorkflowChoice } from './WorkflowChoice'
 
 export type TaskComposerMode =
@@ -38,13 +38,16 @@ interface Props {
   onProjectChange?: (project: Project) => void
 }
 
+function taskAgent(task: Task) {
+  return task.routing_mode === 'local_only' ? 'pi' : task.frontier_agent
+}
+
 function draftFromTask(task: Task): TaskDraft {
   return {
     title: task.title,
     description: task.description,
     project: task.project,
-    routingMode: task.routing_mode,
-    frontier: task.frontier_agent,
+    agent: taskAgent(task),
     workType: task.work_type,
     workspaceMode: task.workspace_mode,
     baseBranch: task.base_branch,
@@ -104,17 +107,17 @@ function ComposerDialog({
   const cloneState = clones.find(
     (clone) => clone.project_id === projectId,
   )?.state
-  const defaultRouting = project?.default_routing_mode ?? 'frontier'
-  const defaultFrontier = project?.default_frontier_agent ?? 'codex'
+  const defaultAgent =
+    project?.default_routing_mode === 'local_only'
+      ? 'pi'
+      : (project?.default_frontier_agent ?? 'codex')
   const defaultWorkType = project?.default_work_type ?? 'maintenance'
-  const routingMode = draft.routingMode ?? defaultRouting
-  const frontier = draft.frontier ?? defaultFrontier
+  const agent = draft.agent ?? defaultAgent
+  const selectedAgent = routing?.agents.find((item) => item.id === agent)
   const workType = task ? draft.workType : (draft.workType ?? defaultWorkType)
   const overridden = task
-    ? routingMode !== defaultRouting ||
-      (routingMode !== 'local_only' && frontier !== defaultFrontier) ||
-      workType !== defaultWorkType
-    : Boolean(draft.routingMode || draft.frontier || draft.workType)
+    ? agent !== defaultAgent || workType !== defaultWorkType
+    : Boolean(draft.agent || draft.workType)
 
   const branchResult =
     branchLookup?.projectId === projectId ? branchLookup : undefined
@@ -159,10 +162,8 @@ function ComposerDialog({
       changes.workspace_mode = draft.workspaceMode
     if (projectId && (projectChanged || baseBranch !== task.base_branch))
       changes.base_branch = baseBranch
-    if (routingMode !== task.routing_mode) changes.routing_mode = routingMode
-    const selectedAgent = routingMode === 'local_only' ? null : frontier
-    if (selectedAgent !== task.frontier_agent)
-      changes.frontier_agent = selectedAgent
+    if (agent !== taskAgent(task))
+      Object.assign(changes, routingForAgent(agent))
     if (workType && workType !== task.work_type) changes.work_type = workType
     if (canRefreshWorkflow && refreshWorkflow) changes.refresh_workflow = true
   }
@@ -234,8 +235,7 @@ function ComposerDialog({
     if (task) {
       replace({
         ...draft,
-        routingMode: defaultRouting,
-        frontier: defaultFrontier,
+        agent: defaultAgent,
         workType: defaultWorkType,
       })
       setRefreshWorkflow(false)
@@ -287,11 +287,7 @@ function ComposerDialog({
             title,
             description,
             projectId,
-            routingMode: draft.routingMode ?? undefined,
-            frontier:
-              routingMode === 'local_only'
-                ? undefined
-                : (draft.frontier ?? undefined),
+            agent: draft.agent,
             workType: draft.workType ?? undefined,
             workspaceMode: projectId ? draft.workspaceMode : undefined,
             baseBranch: projectId ? baseBranch || undefined : undefined,
@@ -448,44 +444,31 @@ function ComposerDialog({
               disabled={formBusy}
               onReady={setWorkflowReady}
             />
-            <div
-              className="route-pills"
-              role="group"
-              aria-label="Agent routing"
-            >
-              {routing?.agents
-                .filter((a) => a.kind === 'frontier' && a.id !== 'pi')
-                .map((a) => (
+            <div role="group" aria-labelledby="task-agent-label">
+              <span className="field-label" id="task-agent-label">
+                Agent
+              </span>
+              <div className="task-agent-options">
+                {routing?.agents.map((option) => (
                   <button
-                    key={a.id}
+                    key={option.id}
                     type="button"
                     disabled={formBusy}
-                    title={a.available ? a.label : 'Not installed'}
+                    title={option.available ? option.label : 'Not installed'}
                     className="button"
-                    aria-pressed={
-                      routingMode === 'frontier' && frontier === a.id
-                    }
-                    onClick={() => {
-                      if (a.id !== 'pi') {
-                        update('routingMode', 'frontier')
-                        update('frontier', a.id)
-                      }
-                    }}
+                    aria-pressed={agent === option.id}
+                    onClick={() => update('agent', option.id)}
                   >
-                    <AgentLogo agent={a.id} />
-                    {a.label}
+                    <AgentLogo agent={option.id} />
+                    {option.label}
                   </button>
                 ))}
-              <button
-                type="button"
-                className="button"
-                disabled={formBusy}
-                aria-pressed={routingMode === 'local_only'}
-                onClick={() => update('routingMode', 'local_only')}
-              >
-                <AgentLogo agent="pi" />
-                Local only
-              </button>
+              </div>
+              {selectedAgent && !selectedAgent.available && (
+                <p className="workflow-hint" role="status">
+                  Install {selectedAgent.label} before starting this task.
+                </p>
+              )}
             </div>
             {project && (
               <div className="project-default-hint">
@@ -507,21 +490,19 @@ function ComposerDialog({
               </div>
             )}
 
-            <details
-              className="checkout-summary"
-              open={custom}
-              onToggle={(event) => setCustom(event.currentTarget.open)}
-            >
-              <summary>
-                {project
-                  ? localCheckout
+            {projectId && (
+              <details
+                className="checkout-summary"
+                open={custom}
+                onToggle={(event) => setCustom(event.currentTarget.open)}
+              >
+                <summary>
+                  {localCheckout
                     ? 'Local checkout'
                     : 'New worktree from ' +
-                      (baseBranch || branches?.current_branch || 'HEAD')
-                  : 'No project'}{' '}
-                · {routingMode === 'local_only' ? 'Pi' : frontier} · Customize
-              </summary>
-              {projectId && (
+                      (baseBranch || branches?.current_branch || 'HEAD')}{' '}
+                  · Customize
+                </summary>
                 <div className="task-workspace-fields">
                   <div>
                     <label
@@ -605,16 +586,8 @@ function ComposerDialog({
                     </p>
                   )}
                 </div>
-              )}
-              <RoutingFields
-                mode={routingMode}
-                frontier={frontier}
-                routing={routing}
-                disabled={formBusy}
-                onMode={(value) => update('routingMode', value)}
-                onFrontier={(value) => update('frontier', value)}
-              />
-            </details>
+              </details>
+            )}
             {task && workType === task.work_type && (
               <p className="workflow-hint">
                 Saved workflow: {task.workflow_snapshot.name} · version{' '}

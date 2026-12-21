@@ -398,7 +398,7 @@ for (const { theme, palette } of themeVariants) {
   })
 }
 
-test('places a wide description alongside scrollable project and routing controls', async ({
+test('places a wide description alongside scrollable project and agent controls', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
@@ -467,7 +467,7 @@ test('keeps new and edited tasks inside a resizing viewport with settings open',
     const action = dialog.getByRole('button', {
       name: mode === 'create' ? 'Add to backlog' : 'Save changes',
     })
-    const last = dialog.getByLabel('Frontier agent', { exact: true })
+    const last = dialog.getByLabel('Base branch', { exact: true })
     await expect(last).toBeEnabled()
     for (const [width, height] of [
       [1366, 768],

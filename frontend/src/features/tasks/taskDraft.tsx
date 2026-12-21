@@ -1,13 +1,12 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
-import type { Approach, FrontierAgent, WorkspaceMode } from './api'
+import type { Agent, WorkspaceMode } from './api'
 import type { Project } from '../projects/api'
 
 export interface TaskDraft {
   title: string
   description: string
   project: Project | null
-  routingMode: Approach | null
-  frontier: FrontierAgent | null
+  agent: Agent | null
   workType: string | null
   workspaceMode: WorkspaceMode
   baseBranch: string
@@ -18,8 +17,7 @@ const initial: TaskDraft = {
   title: '',
   description: '',
   project: null,
-  routingMode: null,
-  frontier: null,
+  agent: null,
   workType: null,
   workspaceMode: 'worktree',
   baseBranch: '',
@@ -53,8 +51,7 @@ function useDraftState(initialDraft: TaskDraft) {
     inherit: () =>
       setDraft((current) => ({
         ...current,
-        routingMode: null,
-        frontier: null,
+        agent: null,
         workType: null,
       })),
   }
