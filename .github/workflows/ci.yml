@@ -4,19 +4,28 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A title or body edit must not displace pending validation in the PR group.
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name }}-${{
+    (github.event.action != 'edited' || github.event.changes.base != null) &&
+    github.event.pull_request.number || format('run-{0}', github.run_id) }}
+  cancel-in-progress: >-
+    ${{ github.event_name == 'pull_request' &&
+    (github.event.action != 'edited' || github.event.changes.base != null) }}
 
 jobs:
   changes:
     name: Classify changes
-    if: github.event_name != 'workflow_dispatch'
+    if: >-
+      github.event_name != 'workflow_dispatch' &&
+      (github.event.action != 'edited' || github.event.changes.base != null)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

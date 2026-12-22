@@ -8,6 +8,10 @@ main push. After classification, application and desktop jobs can run in paralle
 PR builds, Application checks calls [Desktop packages](../.github/workflows/desktop.yml)
 without passing signing secrets. Desktop packages also supports independent manual builds.
 
+Opening, reopening, updating the head or changing the target branch of a PR triggers a fresh
+diff against its current base. When only the title or description changes, the workflow skips
+all jobs in a separate concurrency group, leaving queued and running validation alone.
+
 | PR scope | Examples | Application checks for any base | Desktop checks |
 |---|---|---|---|
 | Documentation | Root Markdown and files under `docs/` only | Skip matrix | Skip unit and package jobs |
