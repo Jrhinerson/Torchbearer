@@ -11,7 +11,22 @@ class ChangesTests(unittest.TestCase):
     def test_expense_follows_the_broadest_change(self):
         cases = {
             "docs": ["README.md", "docs/plans/feature.md"],
-            "tests": ["frontend/tests/e2e/board.spec.ts", "backend/tasks/test_worker.py"],
+            "tests": [
+                "frontend/tests/e2e/board.spec.ts",
+                "backend/tasks/test_worker.py",
+                "backend/tasks/conftest.py",
+                "backend/requirements-dev.txt",
+                "frontend/playwright.config.ts",
+                "frontend/playwright.ci.config.ts",
+                "frontend/playwright.demo.config.ts",
+                "scripts/check.py",
+                "scripts/check_launcher.py",
+                "scripts/check_persistence.py",
+                "scripts/setup.py",
+                "scripts/test_ci_commands.py",
+                "scripts/test_ci_changes.py",
+                "scripts/test_server.py",
+            ],
             "routine": ["frontend/src/features/tasks/ChatSettings.tsx", "backend/tasks/views.py"],
             "smoke": ["frontend/src/features/tasks/Board.tsx", "frontend/src/app/styles/base.css"],
             "package": [
@@ -22,12 +37,17 @@ class ChangesTests(unittest.TestCase):
                 "backend/desktop.py",
                 "backend/config/settings.py",
                 "backend/requirements.txt",
+                "backend/requirements.in",
                 "frontend/src/app/AppUpdates.tsx",
                 "frontend/package-lock.json",
+                "frontend/vite.config.ts",
                 "desktop/main.cjs",
                 "desktop/smoke.cjs",
+                "desktop/release-assets.cjs",
                 "scripts/build_desktop.py",
+                "scripts/ci_changes.py",
                 "scripts/common.py",
+                "scripts/test_unknown.py",
                 "unknown",
             ],
         }
@@ -39,6 +59,15 @@ class ChangesTests(unittest.TestCase):
             mixed.extend(paths)
             self.assertEqual(classify(mixed), scope)
             self.assertEqual(classify(reversed(mixed)), scope)
+
+    def test_test_infrastructure_cannot_hide_runtime_changes(self):
+        self.assertEqual(
+            classify(["backend/requirements-dev.txt", "backend/requirements.txt"]), "package"
+        )
+        self.assertEqual(
+            classify(["frontend/src/features/tasks/Board.tsx", "frontend/playwright.ci.config.ts"]),
+            "smoke",
+        )
 
     def test_manual_or_incomplete_changes_require_packages(self):
         self.assertEqual(classify([]), "package")

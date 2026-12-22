@@ -10,10 +10,10 @@ Each independently checks the complete Git diff so neither workflow waits for th
 | PR scope | Examples | Application checks for any base | Desktop checks |
 |---|---|---|---|
 | Documentation | Root Markdown and files under `docs/` only | Skip matrix | Skip unit and package jobs |
-| Tests | Frontend tests or backend `test_*.py` files | All | Updater unit tests on Ubuntu |
+| Tests | Frontend and backend tests, Playwright configs, development requirements and listed validation scripts | All | Updater unit tests on Ubuntu |
 | Routine | Feature TS, TSX or CSS and selected backend API modules | All | Updater unit tests on Ubuntu |
 | Smoke | Board, task composer, browser UI, shared app styles | All | Unit tests, unpacked app and smoke tests on all three native targets |
-| Package | Desktop, dependencies, migrations, startup, workflows, build scripts, unrecognized paths | All | Unit tests, installers, packaged smoke tests and installer file checks on all three targets |
+| Package | Desktop, runtime dependencies, migrations, startup, workflows, build scripts, unrecognized paths | All | Unit tests, installers, packaged smoke tests and installer file checks on all three targets |
 
 The broadest scope wins. PRs use the merge base and head. Main pushes use the before and after
 commits. Both sides of renames count. Empty or unreadable diffs select full validation. A failed

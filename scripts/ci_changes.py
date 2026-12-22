@@ -8,6 +8,21 @@ from pathlib import PurePosixPath
 # These API modules are included by the same generic backend copy as the rest of the
 # application. Keep entry points, migrations, workers and native integration on full builds.
 API_MODULES = {"views.py", "serializers.py", "operations.py", "prompts.py", "routing.py"}
+# Keep this list explicit. Desktop staging installs requirements.txt and uses
+# common.py, but does not run the development setup or test harnesses.
+TEST_INFRASTRUCTURE = {
+    "backend/requirements-dev.txt",
+    "frontend/playwright.config.ts",
+    "frontend/playwright.ci.config.ts",
+    "frontend/playwright.demo.config.ts",
+    "scripts/check.py",
+    "scripts/check_launcher.py",
+    "scripts/check_persistence.py",
+    "scripts/setup.py",
+    "scripts/test_ci_changes.py",
+    "scripts/test_ci_commands.py",
+    "scripts/test_server.py",
+}
 SCOPES = ("docs", "tests", "routine", "smoke", "package")
 
 
@@ -15,8 +30,10 @@ def path_scope(name):
     path = PurePosixPath(name)
     if (len(path.parts) == 1 and path.suffix == ".md") or name.startswith("docs/"):
         return "docs"
-    if name.startswith("frontend/tests/") or (
-        name.startswith("backend/") and path.match("test_*.py")
+    if (
+        name in TEST_INFRASTRUCTURE
+        or name.startswith("frontend/tests/")
+        or (name.startswith("backend/") and (path.match("test_*.py") or path.name == "conftest.py"))
     ):
         return "tests"
     if name.startswith("frontend/src/features/") and path.suffix in {".tsx", ".ts", ".css"}:
