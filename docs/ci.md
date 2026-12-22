@@ -27,6 +27,10 @@ PR native jobs now appear under the Desktop packages call in Application checks.
 full check names before adding branch rules, especially for skipped matrices. The caller cancels
 superseded PR runs. Both workflows retain read-only contents permissions.
 
+Updater unit tests use Node built-ins and the local updater module. The standalone Ubuntu job
+runs `npm test --prefix desktop` without installing or caching desktop dependencies. Native
+builds and signed release assembly still install from the desktop lockfile.
+
 Main pushes always validate the merged application. Packaging-sensitive pushes also run updater
 unit tests on Ubuntu. Main pushes never build installers. Both manual dispatches bypass
 classification and run the full selected workflow. For release instructions, see [Desktop updates](../README.md#desktop-updates).
