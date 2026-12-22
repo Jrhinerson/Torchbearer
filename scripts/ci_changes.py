@@ -1,4 +1,4 @@
-"""Classify the entire PR or push diff. Unrecognized inputs require the full build."""
+"""Classify the entire PR diff. Unrecognized inputs require the full build."""
 
 import os
 import re
@@ -57,15 +57,14 @@ def classify(paths):
 
 
 def changed_scope(event, base, head):
-    if event not in {"push", "pull_request"} or not all(
+    if event != "pull_request" or not all(
         re.fullmatch("[0-9a-f]{40}", sha) for sha in (base, head)
     ):
         return "package"
     # Include both ends of renames. Avoid path filters' changed-file limits and quoting issues.
-    revisions = [f"{base}...{head}"] if event == "pull_request" else [base, head]
     try:
         paths = subprocess.check_output(
-            ["git", "diff", "--name-only", "--no-renames", "-z", *revisions, "--"]
+            ["git", "diff", "--name-only", "--no-renames", "-z", f"{base}...{head}", "--"]
         )
         return classify(paths.decode("utf-8").split("\0")[:-1])
     except (OSError, subprocess.CalledProcessError, UnicodeDecodeError) as error:

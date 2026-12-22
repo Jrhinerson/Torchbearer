@@ -3,8 +3,8 @@
 ## Which jobs run?
 
 [Application checks](../.github/workflows/ci.yml) runs on PRs to any branch, main pushes and
-manual dispatch. One [classifier](../scripts/ci_changes.py) reads the complete diff per PR or
-main push. After classification, application and desktop jobs can run in parallel. For native
+manual dispatch. One [classifier](../scripts/ci_changes.py) reads the complete diff per PR.
+After classification, application and desktop jobs can run in parallel. For native
 PR builds, Application checks calls [Desktop packages](../.github/workflows/desktop.yml)
 without passing signing secrets. Desktop packages also supports independent manual builds.
 
@@ -20,9 +20,9 @@ all jobs in a separate concurrency group, leaving queued and running validation 
 | Smoke | Board, task composer, browser UI, shared app styles | All | Unit tests, unpacked app and smoke tests on all three native targets |
 | Package | Desktop, runtime dependencies, migrations, startup, workflows, build scripts, unrecognized paths | All | Unit tests, installers, packaged smoke tests and installer file checks on all three targets |
 
-The broadest scope wins. PRs use the merge base and head. Main pushes use the before and after
-commits. Both sides of renames count. Empty or unreadable diffs select full validation. A failed
-classification job fails its workflow. Docs still run classification, keeping the workflow visible.
+The broadest scope wins. The classifier compares the PR head with the merge base and counts
+both sides of renames. Empty or unreadable diffs select full validation. A failed classifier
+fails the workflow. Documentation-only PRs still run classification.
 PR native jobs now appear under the Desktop packages call in Application checks. Recheck the
 full check names before adding branch rules, especially for skipped matrices. The caller cancels
 superseded PR runs. Both workflows retain read-only contents permissions.
@@ -31,9 +31,11 @@ Updater unit tests use Node built-ins and the local updater module. The standalo
 runs `npm test --prefix desktop` without installing or caching desktop dependencies. Native
 builds and signed release assembly still install from the desktop lockfile.
 
-Main pushes always validate the merged application. Packaging-sensitive pushes also run updater
-unit tests on Ubuntu. Main pushes never build installers. Both manual dispatches bypass
-classification and run the full selected workflow. For release instructions, see [Desktop updates](../README.md#desktop-updates).
+Main pushes skip classification and run all four application jobs on the merged commit.
+The Ubuntu application job also runs the updater test on every main push, avoiding a separate
+runner and history fetch. Main pushes never build installers. Both manual dispatches bypass
+classification and run the full selected workflow. For release instructions, see
+[Desktop updates](../README.md#desktop-updates).
 
 PRs produce no downloadable artifacts. A full PR build checks that the expected version and
 architecture have a nonempty installer. The smoke test launches the bundled executable. It does

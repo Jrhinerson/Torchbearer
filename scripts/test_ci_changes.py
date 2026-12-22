@@ -69,12 +69,28 @@ class ChangesTests(unittest.TestCase):
             "smoke",
         )
 
-    def test_manual_or_incomplete_changes_require_packages(self):
+    def test_retargeting_the_same_head_uses_the_new_base(self):
+        old_base, new_base, head = "a" * 40, "b" * 40, "c" * 40
+        with patch(
+            "subprocess.check_output",
+            side_effect=[b"README.md\0", b"desktop/main.cjs\0README.md\0"],
+        ) as diff:
+            self.assertEqual(changed_scope("pull_request", old_base, head), "docs")
+            self.assertIn(f"{old_base}...{head}", diff.call_args.args[0])
+            self.assertEqual(changed_scope("pull_request", new_base, head), "package")
+            self.assertIn(f"{new_base}...{head}", diff.call_args.args[0])
+
+    def test_only_pull_requests_use_the_diff(self):
+        with patch("subprocess.check_output") as diff:
+            for event in ("push", "workflow_dispatch"):
+                self.assertEqual(changed_scope(event, "a" * 40, "b" * 40), "package")
+            diff.assert_not_called()
+
+    def test_incomplete_changes_require_packages(self):
         self.assertEqual(classify([]), "package")
-        self.assertEqual(changed_scope("workflow_dispatch", "", ""), "package")
         self.assertEqual(changed_scope("pull_request", "", "b" * 40), "package")
         with patch("subprocess.check_output", side_effect=subprocess.CalledProcessError(1, "git")):
-            self.assertEqual(changed_scope("push", "a" * 40, "b" * 40), "package")
+            self.assertEqual(changed_scope("pull_request", "a" * 40, "b" * 40), "package")
 
     def test_deleted_or_renamed_sensitive_file_beyond_first_page(self):
         paths = b"docs/one\ntwo.md\0" * 301 + b"desktop/main.cjs\0docs/main.md\0"
@@ -85,5 +101,3 @@ class ChangesTests(unittest.TestCase):
             self.assertIn("--no-renames", args)
             self.assertIn("-z", args)
             self.assertIn(f"{base}...{head}", args)
-            self.assertEqual(changed_scope("push", base, head), "package")
-            self.assertEqual(diff.call_args.args[0][-3:], [base, head, "--"])

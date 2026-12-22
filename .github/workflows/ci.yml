@@ -16,16 +16,14 @@ concurrency:
     ${{ github.workflow }}-${{ github.event_name }}-${{
     (github.event.action != 'edited' || github.event.changes.base != null) &&
     github.event.pull_request.number || format('run-{0}', github.run_id) }}
-  cancel-in-progress: >-
+  cancel-in-progress: &validate-pr >-
     ${{ github.event_name == 'pull_request' &&
     (github.event.action != 'edited' || github.event.changes.base != null) }}
 
 jobs:
   changes:
     name: Classify changes
-    if: >-
-      github.event_name != 'workflow_dispatch' &&
-      (github.event.action != 'edited' || github.event.changes.base != null)
+    if: *validate-pr
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -40,8 +38,8 @@ jobs:
           persist-credentials: false
       - id: diff
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci_changes.py
 
   unit:
@@ -74,11 +72,10 @@ jobs:
 
   validate:
     needs: changes
-    # Manual dispatch skips classification. All other runs require a successful diff job.
+    # Push and manual runs skip the classifier. Only PRs need a successful diff.
     if: >-
-      ${{ !cancelled() && (github.event_name == 'workflow_dispatch' ||
-      (needs.changes.result == 'success' &&
-      (github.event_name == 'push' || needs.changes.outputs.scope != 'docs'))) }}
+      ${{ !cancelled() && (github.event_name != 'pull_request' ||
+      (needs.changes.result == 'success' && needs.changes.outputs.scope != 'docs')) }}
     name: ${{ matrix.suite == 'application' && 'Validate' || 'Browser checks' }} on ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -131,10 +128,9 @@ jobs:
       - name: Verify launcher shutdown
         if: matrix.suite == 'application' && runner.os == 'Linux'
         run: python scripts/check_launcher.py
-      - name: Check desktop updates after packaging-related main pushes
+      - name: Check desktop updates on the merged commit
         if: >-
-          github.event_name == 'push' && needs.changes.outputs.scope == 'package' &&
-          matrix.suite == 'application' && runner.os == 'Linux'
+          github.event_name == 'push' && matrix.suite == 'application' && runner.os == 'Linux'
         run: npm test --prefix desktop
       - name: Install Chromium system dependencies
         if: matrix.suite == 'browser'
