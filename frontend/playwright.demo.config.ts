@@ -1,10 +1,9 @@
-import { defineConfig, type TestConfigWebServer } from '@playwright/test'
-import config from './playwright.config'
+import { defineConfig } from '@playwright/test'
+import config, { demoFile, servers } from './playwright.config'
 
-const servers = config.webServer as TestConfigWebServer[]
 export default defineConfig({
   ...config,
-  testMatch: '**/populated-demo.spec.ts',
+  testMatch: demoFile,
   testIgnore: [],
   outputDir: '../test-results-demo',
   webServer: [

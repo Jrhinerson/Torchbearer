@@ -5,19 +5,18 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const backendPort = process.env.TORCHBEARER_TEST_BACKEND_PORT ?? '18000'
 const frontendPort = process.env.TORCHBEARER_TEST_FRONTEND_PORT ?? '15173'
-const testEnvironment = {
-  TORCHBEARER_BACKEND_PORT: backendPort,
-  TORCHBEARER_FRONTEND_PORT: frontendPort,
-}
 const python = path.join(
   root,
   '.venv',
   process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python',
 )
 
+export const demoFile = '**/populated-demo.spec.ts'
+export const servers = browserServers(backendPort, frontendPort)
+
 export default defineConfig({
   testDir: './tests/e2e',
-  testIgnore: '**/populated-demo.spec.ts',
+  testIgnore: demoFile,
   fullyParallel: false,
   workers: 1,
   forbidOnly: Boolean(process.env.CI),
@@ -30,21 +29,36 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  webServer: [
+  webServer: servers,
+})
+
+export function browserServers(
+  backend: string,
+  frontend: string,
+  secondary = false,
+) {
+  const testEnvironment = {
+    TORCHBEARER_BACKEND_PORT: backend,
+    TORCHBEARER_FRONTEND_PORT: frontend,
+  }
+  return [
     {
       command: `"${python}" "${path.join(root, 'scripts/test_server.py')}"`,
-      url: `http://127.0.0.1:${backendPort}/api/v1/health/`,
+      url: `http://127.0.0.1:${backend}/api/v1/health/`,
       env: testEnvironment,
       reuseExistingServer: false,
-      gracefulShutdown: { signal: 'SIGTERM', timeout: 15000 },
+      gracefulShutdown: { signal: 'SIGTERM' as const, timeout: 15000 },
       timeout: 30000,
     },
     {
       command: 'npm run dev',
-      url: `http://127.0.0.1:${frontendPort}`,
-      env: testEnvironment,
+      url: `http://127.0.0.1:${frontend}`,
+      env: {
+        ...testEnvironment,
+        TORCHBEARER_TEST_SECONDARY: secondary ? '1' : '0',
+      },
       reuseExistingServer: false,
       timeout: 30000,
     },
-  ],
-})
+  ]
+}

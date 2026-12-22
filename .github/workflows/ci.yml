@@ -112,7 +112,7 @@ jobs:
           PY
       - name: Run browser integration checks
         if: matrix.suite == 'browser'
-        run: npm run test:e2e --prefix frontend
+        run: npm run test:e2e --prefix frontend -- --config playwright.ci.config.ts
       - name: Verify populated read-only demo
         if: matrix.suite == 'browser'
         run: npm run test:e2e:demo --prefix frontend
