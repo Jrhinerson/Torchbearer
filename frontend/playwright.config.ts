@@ -3,8 +3,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const backendPort = process.env.TORCHBEARER_TEST_BACKEND_PORT ?? '18000'
-const frontendPort = process.env.TORCHBEARER_TEST_FRONTEND_PORT ?? '15173'
+export const backendPort = process.env.TORCHBEARER_TEST_BACKEND_PORT ?? '18000'
+export const frontendPort =
+  process.env.TORCHBEARER_TEST_FRONTEND_PORT ?? '15173'
 const python = path.join(
   root,
   '.venv',

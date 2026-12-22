@@ -49,9 +49,16 @@ npm run test:e2e --prefix frontend -- --config playwright.ci.config.ts
 npm run test:e2e:demo --prefix frontend
 ```
 
-The CI browser configuration uses the same runner with two independent projects. The routing
-and workspace-browser files use ports 18001 and 15174. Other integration files use 18000 and
-15173 by default. Each project uses one worker, a separate Vite cache, a fresh repository,
+The CI browser configuration uses the same runner with two independent projects. Override
+any occupied port before starting Playwright. All four must be distinct integers from 1 to
+65535 without leading zeros.
+
+| Project | Backend | Frontend |
+|---|---|---|
+| Default integration files | `TORCHBEARER_TEST_BACKEND_PORT` (18000) | `TORCHBEARER_TEST_FRONTEND_PORT` (15173) |
+| Routing and workspace-browser | `TORCHBEARER_TEST_SECONDARY_BACKEND_PORT` (18001) | `TORCHBEARER_TEST_SECONDARY_FRONTEND_PORT` (15174) |
+
+Each project uses one worker, a separate Vite cache, a fresh repository,
 its own worker processes and a freshly migrated temporary database. The populated demo runs
 separately. This avoids migrating an unused database during setup. The regular local
 `test:e2e` command remains serial. Retries stay off and traces are retained on failure.
