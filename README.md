@@ -10,7 +10,7 @@ The first implementation is described in [the foundation plan](docs/plans/001-ap
 
 Torchbearer packages as a Windows x64 installer and as separate Apple Silicon and Intel macOS disk images. Launch Torchbearer from the Start menu or Applications. The app starts its own Django service and both workers. The installer includes Python, the compiled UI, and the Chromium used by the task Browser. Install Git, GitHub CLI, and any agent CLI you plan to use separately and authenticate them as usual.
 
-The **Desktop packages** GitHub Actions workflow builds installers for all three targets. Pull requests produce an unsigned Windows installer and ad-hoc signed macOS disk images. Manual builds also generate the macOS ZIP files used by the updater. For public distribution, configure Windows code signing. On macOS, supply a Developer ID Application identity via `--config.mac.identity` and configure notarization credentials for electron-builder.
+The **Desktop packages** GitHub Actions workflow [selects checks from the changes](docs/ci.md). Packaging-sensitive PRs build an unsigned Windows installer and ad-hoc signed macOS disk images for validation. To download test builds, select **Actions → Desktop packages → Run workflow**, choose a branch and leave **signed** off. Manual builds upload all three targets and include the macOS updater ZIPs.
 
 To build on the target platform, install Python 3.14 and Node.js 24 or newer, then run:
 
@@ -30,7 +30,9 @@ Desktop data defaults to `%LOCALAPPDATA%\Torchbearer` on Windows and `~/Library/
 
 Starting with 0.2.0, packaged builds check [Torchbearer on GitHub Releases](https://github.com/Jrhinerson/Torchbearer/releases) for stable updates. The refresh icon in the header shows when a download or restart is available. Downloads start on request. Restart waits for active agent runs and clones to finish, and queued work resumes after launch. The first updater-enabled version needs a one-time installation.
 
-For a release, bump `desktop/package.json` and refresh its lockfile, then manually run **Desktop packages** with **signed** enabled. Configure the GitHub Actions secrets `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`, `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID`. Set the repository variable `MAC_CSC_IDENTITY` to the Developer ID Application certificate identity. Use the same publisher identities for subsequent updates.
+Configure Windows code signing and macOS Developer ID signing and notarization before public distribution. Set the GitHub Actions secrets `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`, `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID`. Set the repository variable `MAC_CSC_IDENTITY` to the Developer ID Application certificate identity. Use the same publisher identities for subsequent updates.
+
+For a release, bump `desktop/package.json` and refresh its lockfile. Verify successful **Application checks** for the exact release commit, then manually run **Desktop packages** with **signed** enabled on the trusted release branch. Confirm both runs built the same commit before tagging it.
 
 Download and extract the `Torchbearer-release-assets` workflow artifact. Attach all its files to a GitHub release tagged `v` followed by the desktop package version. Publish it as a stable release once both Mac architectures and Windows have passed an upgrade from the preceding signed build. The workflow only prepares assets. The public update feed uses `latest.yml` for Windows and a combined `latest-mac.yml` with both architecture-specific ZIPs for macOS.
 
@@ -242,4 +244,4 @@ Individual API tests: `.venv\Scripts\python.exe -m pytest -q` on Windows, or `.v
 
 The application supports an Operations board, frozen task-specific workflows, reviewed discovery decisions, reusable projects, per-task agent routing, isolated worktrees, concurrent task conversations, retained evidence, and explicit human approval.
 
-GitHub Actions is configured for Windows and Linux. All work is committed locally; the user handles pushing and opening a PR after their approval. Hosted CI has not run as part of local implementation.
+See the [CI policy and timing results](docs/ci.md) for application checks on Windows and Ubuntu and native packaging on Windows and macOS. All work is committed locally. The user handles pushing and opening a PR after their approval.

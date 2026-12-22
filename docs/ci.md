@@ -1,0 +1,100 @@
+# CI checks and release builds
+
+## Which jobs run?
+
+[Application checks](../.github/workflows/ci.yml) runs on PRs targeting main, main pushes and
+manual dispatch. [Desktop packages](../.github/workflows/desktop.yml) runs on PRs to any branch
+and on manual dispatch. The two workflows share a [classifier](../scripts/ci_changes.py).
+Each independently checks the complete Git diff so neither workflow waits for the other.
+
+| PR scope | Examples | Application checks for main | Desktop checks |
+|---|---|---|---|
+| Documentation | Root Markdown and files under `docs/` only | Skip matrix | Skip unit and package jobs |
+| Tests | Frontend tests or backend `test_*.py` files | All | Updater unit tests on Ubuntu |
+| Routine | Feature TS, TSX or CSS and selected backend API modules | All | Updater unit tests on Ubuntu |
+| Smoke | Board, task composer, browser UI, shared app styles | All | Unit tests, unpacked app and smoke tests on all three native targets |
+| Package | Desktop, dependencies, migrations, startup, workflows, build scripts, unrecognized paths | All | Unit tests, installers, packaged smoke tests and installer file checks on all three targets |
+
+The broadest scope wins. PRs use the merge base and head. Main pushes use the before and after
+commits. Both sides of renames count. Empty or unreadable diffs select full validation. A failed
+classification job fails its workflow. Docs still run classification, keeping the workflow visible.
+Recheck required contexts before adding branch rules because skipped matrices can omit individual
+check names. External checks, workflow permissions and superseded-PR cancellation are unchanged.
+
+Main pushes always validate the merged application. Packaging-sensitive pushes also run updater
+unit tests on Ubuntu. Main pushes never build installers. Each manual dispatch runs the full
+selected workflow independent of changes. For release instructions, see [Desktop updates](../README.md#desktop-updates).
+
+PRs produce no downloadable artifacts. A full PR build checks that the expected version and
+architecture have a nonempty installer. The smoke test launches the bundled executable. It does
+not test an upgrade. Windows PR builds use compression level 1. Manual builds retain level 5
+and upload per-platform artifacts. Only a signed run assembles the checked release assets after
+all native jobs pass. Publishing and testing upgrades remain manual. Deferring native builds
+on routine changes means packaging regressions may first surface during a full build.
+
+## Running the checks
+
+Use the [project setup](../README.md#start-locally) in each worktree. Local defaults still include
+all static checks and migrations. In CI, Ubuntu owns Ruff, Prettier and Oxlint. Both application
+runners verify fresh migrations, Django, API tests, the TypeScript production build and restart
+persistence. Ubuntu also checks launcher shutdown and the Linux browser sandbox.
+
+After installing the Node Playwright Chromium shell, run these commands from the repository root.
+
+```sh
+python -m unittest discover -s scripts -p 'test_ci*.py'
+npm run test:e2e --prefix frontend -- --config playwright.ci.config.ts
+npm run test:e2e:demo --prefix frontend
+```
+
+The CI browser configuration uses the same runner with two independent projects. The routing
+and workspace-browser files use ports 18001 and 15174. Other integration files use 18000 and
+15173 by default. Each project uses one worker, a separate Vite cache, a fresh repository,
+its own worker processes and a freshly migrated temporary database. The populated demo runs
+separately. This avoids migrating an unused database during setup. The regular local
+`test:e2e` command remains serial. Retries stay off and traces are retained on failure.
+
+Python drives the embedded browser. Node drives the test client. Both Playwright packages
+report 1.65.1, but their Windows dry runs requested different headless shells (1254 and 1255).
+Both launched from an isolated directory after cold and warm installs. Keep both until the
+required revisions actually match. Retain Chromium system dependency installation. Pip and
+npm cache outputs identify hits when available. An empty output means unknown.
+
+## Evidence and remaining verification
+
+The target is median feedback below 14m 49s (889 seconds) for comparable successful routine PRs
+and zero routine installer builds. The [historical baseline](ci-baseline.md) includes links,
+timing definitions and exclusions. Replaying PRs #43–46 classified all four as package-sensitive.
+The two successful first attempts set the target, but none is a matched routine PR control.
+
+Windows local measurements on 2026-12-22 used Python 3.14.4, Node 24.21.0 and the locked
+dependencies. Durations below are elapsed seconds per invocation, excluding dependency setup.
+
+| Measurement | Earlier path | Revised path |
+|---|---:|---:|
+| Browser integration, same 165 test IDs | 549.04 serial | 298.81 and 287.64 parallel |
+| Separate populated demo | 11.99 | 9.98 and 11.29 |
+| NSIS creation from the identical unpacked app | 57.23 at level 5 | 36.66 at level 1 |
+
+The serial run overlapped other checks and packaging. The second parallel run overlapped
+Windows platform validation (357.09s). All three browser runs passed 164 tests with the same
+opt-in native session test skipped. Each demo run passed four tests. Two deliberately failing
+isolated probes returned failure and saved distinct traces. The local full and platform-only
+checks each passed 513 backend tests after redirecting pytest's inaccessible shared temp root
+to a fresh directory. An unmigrated database and an unused import both failed their checks.
+
+For the installer comparison, run the desktop package command twice with the same
+`--prepackaged` directory, separate output directories, and `ELECTRON_BUILDER_COMPRESSION_LEVEL`
+set to 5 then 1. The resulting installers were 430,605,755 and 462,608,715 bytes. Both passed
+manifest size, SHA-512 and block-map checks. The full Windows builds and the unpacked-only
+build passed smoke tests. A missing installer and a corrupted Python archive were rejected.
+Runtime downloads took under a second locally. No extra cache or cross-job binary reuse was added.
+
+**Hosted results are pending.** No runs were dispatched or rerun. These local samples cannot
+establish the hosted median, cache efficacy, macOS timings or signed upgrade behavior. On the
+next authorized runs, use the baseline procedure to append run links and measured outcomes for
+matching PRs, main pushes and native targets. For routine PRs confirm both classifiers finish,
+four application jobs and the desktop unit job run, and zero installers are built. Record
+classification time, runner startup, cache states, step durations and failures. Verify full
+builds separately, including macOS ARM scheduling and Intel installer time. If a comparable
+pre-change cohort is unavailable, report the observed median without claiming a hosted speedup.
