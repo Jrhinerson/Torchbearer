@@ -73,6 +73,13 @@ jobs:
       - name: Verify launcher shutdown
         if: matrix.suite == 'application' && runner.os == 'Linux'
         run: python scripts/check_launcher.py
+      - name: Check desktop updates after packaging-related main pushes
+        if: >-
+          github.event_name == 'push' && needs.changes.outputs.scope == 'package' &&
+          matrix.suite == 'application' && runner.os == 'Linux'
+        run: |
+          npm ci --prefix desktop --ignore-scripts
+          npm test --prefix desktop
       - name: Install Chromium system dependencies
         if: matrix.suite == 'browser'
         working-directory: frontend

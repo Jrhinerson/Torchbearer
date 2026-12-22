@@ -16,6 +16,9 @@ jobs:
     outputs:
       scope: ${{ steps.diff.outputs.scope || 'package' }}
     steps:
+      - name: Use full validation for manual runs
+        if: github.event_name == 'workflow_dispatch'
+        run: echo "Manual runs always use full validation."
       - uses: actions/checkout@v7
         if: github.event_name != 'workflow_dispatch'
         with:

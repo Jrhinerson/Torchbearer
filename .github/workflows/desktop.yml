@@ -8,13 +8,6 @@ on:
         type: boolean
         default: false
   pull_request:
-    paths:
-      - ".github/workflows/desktop.yml"
-      - "backend/**"
-      - "desktop/**"
-      - "frontend/**"
-      - "scripts/build_desktop.py"
-      - "scripts/common.py"
 
 permissions:
   contents: read
@@ -24,7 +17,34 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    uses: ./.github/workflows/changes.yml
+
+  unit:
+    name: Desktop unit tests
+    needs: changes
+    if: >-
+      github.event_name == 'pull_request' &&
+      (needs.changes.outputs.scope == 'tests' || needs.changes.outputs.scope == 'routine')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci --prefix desktop --ignore-scripts
+      - run: npm test --prefix desktop
+
   package:
+    needs: changes
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.changes.outputs.scope == 'package' || needs.changes.outputs.scope == 'smoke'
     name: Build and test ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -32,12 +52,15 @@ jobs:
         include:
           - runner: windows-latest
             target: windows-x64
+            installer: win-x64.exe
             executable: desktop/dist/win-unpacked/Torchbearer.exe
           - runner: macos-15
             target: macos-arm64
+            installer: mac-arm64.dmg
             executable: desktop/dist/mac-arm64/Torchbearer.app/Contents/MacOS/Torchbearer
           - runner: macos-15-intel
             target: macos-x64
+            installer: mac-x64.dmg
             executable: desktop/dist/mac/Torchbearer.app/Contents/MacOS/Torchbearer
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -73,11 +96,16 @@ jobs:
       - run: npm ci --prefix frontend
       - run: npm ci --prefix desktop
       - run: npm test --prefix desktop
+      - name: Stage the native app without an installer
+        if: github.event_name == 'pull_request' && needs.changes.outputs.scope == 'smoke'
+        run: python scripts/build_desktop.py --dir
       - name: Build unsigned packages
-        if: inputs.signed != true && (github.event_name != 'pull_request' || runner.os != 'macOS')
+        if: >-
+          (github.event_name == 'workflow_dispatch' && inputs.signed != true) ||
+          (github.event_name == 'pull_request' && needs.changes.outputs.scope == 'package' && runner.os == 'Windows')
         run: python scripts/build_desktop.py
       - name: Build macOS pull request installer
-        if: github.event_name == 'pull_request' && runner.os == 'macOS'
+        if: github.event_name == 'pull_request' && needs.changes.outputs.scope == 'package' && runner.os == 'macOS'
         run: python scripts/build_desktop.py --mac dmg
       - name: Build signed Windows packages
         if: inputs.signed == true && runner.os == 'Windows'
@@ -104,7 +132,14 @@ jobs:
           python scripts/build_desktop.py --config.forceCodeSigning=true "--config.mac.identity=$MAC_CSC_IDENTITY"
       - name: Test the packaged app
         run: npm run smoke --prefix desktop -- "${{ github.workspace }}/${{ matrix.executable }}"
+      - name: Verify installer for this platform and version
+        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.scope == 'package'
+        shell: bash
+        run: |
+          version=$(node -p "require('./desktop/package.json').version")
+          test -s "desktop/dist/Torchbearer-$version-${{ matrix.installer }}"
       - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: Torchbearer-${{ matrix.target }}
           path: |
