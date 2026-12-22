@@ -2,12 +2,12 @@
 
 ## Which jobs run?
 
-[Application checks](../.github/workflows/ci.yml) runs on PRs targeting main, main pushes and
+[Application checks](../.github/workflows/ci.yml) runs on PRs to any branch, main pushes and
 manual dispatch. [Desktop packages](../.github/workflows/desktop.yml) runs on PRs to any branch
 and on manual dispatch. The two workflows share a [classifier](../scripts/ci_changes.py).
 Each independently checks the complete Git diff so neither workflow waits for the other.
 
-| PR scope | Examples | Application checks for main | Desktop checks |
+| PR scope | Examples | Application checks for any base | Desktop checks |
 |---|---|---|---|
 | Documentation | Root Markdown and files under `docs/` only | Skip matrix | Skip unit and package jobs |
 | Tests | Frontend tests or backend `test_*.py` files | All | Updater unit tests on Ubuntu |
