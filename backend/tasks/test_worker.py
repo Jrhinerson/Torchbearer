@@ -18,7 +18,9 @@ def queued_task(repository, fake_cli, settings, tmp_path):
     for agent in ["codex", "pi"]:
         fake_cli(agent, "implement")
     task = Task.objects.create(
-        title="Implement a feature", repository=repository, routing_mode="hybrid"
+        title="Implement a feature",
+        repository=repository,
+        chat_settings={"integrate": {"agent": "pi"}},
     )
     act(task.id, action="start", revision=task.revision)
     return task
@@ -44,6 +46,7 @@ def test_mixed_agents_handoff_and_final_approval(queued_task):
         task.refresh_from_db()
         run = task.runs.first()
         assert task.status == stage
+        assert run.agent == ("pi" if stage == "integrate" else "codex")
         assert run.state == "succeeded", run.error
         assert run.cli_version
         assert run.log and run.review_fingerprint

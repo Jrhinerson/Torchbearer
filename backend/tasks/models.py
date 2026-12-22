@@ -89,7 +89,7 @@ class Task(models.Model):
                         frontier_agent__isnull=True,
                     )
                     | models.Q(
-                        routing_mode__in=["frontier", "hybrid"],
+                        routing_mode=Approach.FRONTIER,
                         routing_mode__isnull=False,
                         frontier_agent__in=FRONTIER_AGENTS,
                         frontier_agent__isnull=False,

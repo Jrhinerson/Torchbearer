@@ -20,7 +20,7 @@ pytestmark = pytest.mark.django_db
     ("mode", "agent"),
     [
         ("frontier", "codex"),
-        ("hybrid", "claude"),
+        ("frontier", "claude"),
         ("local_only", None),
     ],
 )
@@ -162,7 +162,7 @@ def test_backlog_edit_saves_details_and_checkout_at_one_revision(
             "description": "Updated description",
             "project_id": str(project.pk),
             "base_branch": "release",
-            "routing_mode": "hybrid",
+            "routing_mode": "frontier",
             "frontier_agent": "claude",
             "work_type": "bug",
         },
@@ -175,7 +175,7 @@ def test_backlog_edit_saves_details_and_checkout_at_one_revision(
     assert task.title == "Updated title" and task.description == "Updated description"
     assert task.project == project and task.repository == repository
     assert task.base_branch == "release" and task.workspace_mode == "worktree"
-    assert task.routing_mode == "hybrid" and task.frontier_agent == "claude"
+    assert task.routing_mode == "frontier" and task.frontier_agent == "claude"
     assert task.work_type_id == "bug" and task.workflow_snapshot["key"] == "diagnose-regression"
     assert not task.runs.exists()
 

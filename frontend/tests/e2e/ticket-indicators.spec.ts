@@ -51,11 +51,11 @@ function task(title: string, overrides: Partial<Task> = {}): Task {
     },
     project: null,
     repository: null,
-    routing_mode: 'hybrid',
+    routing_mode: 'frontier',
     frontier_agent: 'codex',
     stage_agents: {
       plan: 'codex',
-      integrate: 'pi',
+      integrate: 'codex',
       code_review: 'codex',
     },
     next_stage: 'integrate',
@@ -117,7 +117,10 @@ test('shows the responsible agent for each policy, recorded run, and handoff', a
       frontier_agent: null,
       stage_agents: { plan: 'pi' },
     }),
-    task('Hybrid implementation', {
+    task('Local implementation', {
+      routing_mode: 'local_only',
+      frontier_agent: null,
+      stage_agents: { plan: 'pi', integrate: 'pi', code_review: 'pi' },
       status: 'integrate',
       latest_run: run({ stage: 'integrate', agent: 'pi' }),
     }),
@@ -147,9 +150,9 @@ test('shows the responsible agent for each policy, recorded run, and handoff', a
     ['Codex backlog', 'codex'],
     ['Claude backlog', 'claude'],
     ['Local backlog', 'pi'],
-    ['Hybrid implementation', 'pi'],
+    ['Local implementation', 'pi'],
     ['Recorded agent', 'claude'],
-    ['Stage handoff', 'pi'],
+    ['Stage handoff', 'codex'],
     ['Final review', 'claude'],
   ]
   for (const [title, agent] of expected) {

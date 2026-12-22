@@ -71,6 +71,9 @@ test('links the CLI account before the first import and reuses it when reopened'
 test('imports a GitHub issue into an editable task and keeps its source link', async ({
   page,
 }) => {
+  const body = (
+    'Steps to reproduce.\n\n' + 'Retry the request.\n'.repeat(600)
+  ).slice(0, 10000)
   await page.route('**/api/v1/connections/github/browse/', async (route) => {
     const request = route.request()
     expect(request.headers()['x-csrftoken']).toBeTruthy()
@@ -83,7 +86,7 @@ test('imports a GitHub issue into an editable task and keeps its source link', a
               repository,
               number: 42,
               title: 'Fix a timeout',
-              body: 'Steps to reproduce.',
+              body,
               assignees: [
                 {
                   login: 'maya',
@@ -122,14 +125,15 @@ test('imports a GitHub issue into an editable task and keeps its source link', a
   })
   await expect(titleField).toHaveValue('Fix a timeout')
   await expect(titleField).toBeFocused()
-  await expect(descriptionField).toHaveValue('Steps to reproduce.')
+  await expect(descriptionField).toHaveValue(body)
   await expect(source).toHaveText('#42')
   await expect(source).toHaveAttribute(
     'href',
     'https://github.com/octo/project/issues/42',
   )
   for (const width of [1280, 320]) {
-    await page.setViewportSize({ width, height: 800 })
+    await page.setViewportSize({ width, height: 600 })
+    await expect(composer).toBeInViewport({ ratio: 1 })
     const titleBounds = (await titleField.boundingBox())!
     const sourceBounds = (await source.boundingBox())!
     expect(titleBounds.x + titleBounds.width).toBeLessThan(sourceBounds.x)
@@ -299,6 +303,14 @@ test('filters a GitHub Projects board across repositories and imports the correc
   await expect(
     composer.getByRole('link', { name: 'Open GitHub issue acme/tools#42' }),
   ).toHaveAttribute('href', 'https://github.com/acme/tools/issues/42')
+  await composer.getByLabel('Description').clear()
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/v1/tasks/') &&
+      response.request().method() === 'POST',
+  )
+  await composer.getByRole('button', { name: 'Add to backlog' }).click()
+  expect((await (await saved).json()).description).toBe('')
 })
 
 test('keeps repository browsing usable if GitHub Projects needs more access', async ({
@@ -344,7 +356,7 @@ test('adds selected issues once and marks duplicates when reopened', async ({
     repository: 'octo/batch',
     number,
     title: 'Batch issue ' + number,
-    body: 'Issue body',
+    body: `Issue ${number}\n\n- [ ] Check retries`,
   }))
   await page.route('**/api/v1/tasks/github-import/', async (route) => {
     const data = route.request().postDataJSON()
@@ -354,6 +366,7 @@ test('adds selected issues once and marks duplicates when reopened', async ({
       headers: { 'X-CSRFToken': csrf },
       data: {
         title: item.title,
+        description: item.body,
         github_repository: item.repository,
         github_issue_number: item.number,
       },
@@ -389,6 +402,16 @@ test('adds selected issues once and marks duplicates when reopened', async ({
   await expect(page.getByRole('article', { name: /Batch issue/ })).toHaveCount(
     2,
   )
+  for (const item of items) {
+    await page
+      .getByRole('link', { name: `Open ${item.title}`, exact: true })
+      .click()
+    await page.getByRole('button', { name: 'Edit task', exact: true }).click()
+    const editor = page.getByRole('dialog', { name: 'Edit task' })
+    await expect(editor.getByLabel('Description')).toHaveValue(item.body)
+    await editor.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await page.getByRole('button', { name: 'Back to Board' }).click()
+  }
   await browse()
   await expect(page.getByText('Already on board')).toHaveCount(2)
 })

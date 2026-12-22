@@ -111,7 +111,6 @@ def seed_demo(*, indexes=None):
             repository=repository,
             work_type=work_type,
             workflow_snapshot=snapshot_for(work_type),
-            routing_mode="hybrid",
             status=stage,
             revision=3,
             completed_at=clock if index >= 30 else None,

@@ -9,7 +9,13 @@ pytestmark = pytest.mark.django_db
 
 @pytest.mark.parametrize(
     ("mode", "agent"),
-    [(None, "codex"), ("frontier", None), ("local_only", "claude"), ("bad", None)],
+    [
+        (None, "codex"),
+        ("frontier", None),
+        ("local_only", "claude"),
+        ("bad", None),
+        ("hybrid", "codex"),
+    ],
 )
 def test_database_rejects_inconsistent_routing(mode, agent):
     with transaction.atomic(), pytest.raises(IntegrityError):
@@ -65,6 +71,7 @@ def test_backlog_task_with_agent_history_only_accepts_legacy_routing_choice(
 def test_catalog_classifies_agents_without_global_assignments(local_client):
     response = local_client.get("/api/v1/routing/").json()
     assert "assignments" not in response
+    assert [item["id"] for item in response["approaches"]] == ["frontier", "local_only"]
     assert {agent["id"]: agent["kind"] for agent in response["agents"]} == {
         "codex": "frontier",
         "claude": "frontier",
@@ -82,7 +89,13 @@ def test_catalog_classifies_agents_without_global_assignments(local_client):
 
 @pytest.mark.parametrize(
     ("mode", "agent"),
-    [("frontier", "codex"), ("frontier", "claude"), ("hybrid", "claude"), ("local_only", None)],
+    [
+        ("frontier", "codex"),
+        ("frontier", "claude"),
+        ("frontier", "antigravity"),
+        ("frontier", "opencode"),
+        ("local_only", None),
+    ],
 )
 def test_create_task_policy(local_client, mode, agent):
     response = local_client.post(
@@ -95,7 +108,7 @@ def test_create_task_policy(local_client, mode, agent):
     data = response.json()
     assert data["routing_mode"] == mode
     assert data["frontier_agent"] == agent
-    assert data["stage_agents"]["integrate"] == ("pi" if mode != "frontier" else agent)
+    assert set(data["stage_agents"].values()) == {agent or "pi"}
     assert not AgentRun.objects.exists()
 
 
@@ -105,7 +118,7 @@ def test_create_task_policy(local_client, mode, agent):
         (None, None),
         ("unknown", "codex"),
         ("frontier", None),
-        ("hybrid", "pi"),
+        ("hybrid", "claude"),
         ("local_only", "codex"),
     ],
 )
@@ -118,6 +131,20 @@ def test_invalid_task_policy_is_rejected(local_client, mode, agent):
     )
     assert response.status_code == 400
     assert not Task.objects.exists()
+
+
+def test_task_edit_rejects_hybrid(local_client):
+    task = Task.objects.create(title="Editable")
+    response = local_client.patch(
+        f"/api/v1/tasks/{task.pk}/",
+        {"revision": task.revision, "routing_mode": "hybrid", "frontier_agent": "claude"},
+        format="json",
+        **csrf(local_client),
+    )
+    assert response.status_code == 400
+    assert "routing_mode" in response.json()
+    task.refresh_from_db()
+    assert task.revision == 0 and task.routing_mode == "frontier"
 
 
 def test_default_policy_and_local_mode_without_frontier(local_client):
@@ -173,7 +200,7 @@ def test_legacy_choice_waits_for_active_work_and_is_only_allowed_once(local_clie
     )
     run = AgentRun.objects.create(task=task, stage="plan", agent="claude", sequence=1)
     url = f"/api/v1/tasks/{task.id}/"
-    payload = {"revision": 0, "routing_mode": "hybrid", "frontier_agent": "codex"}
+    payload = {"revision": 0, "routing_mode": "frontier", "frontier_agent": "codex"}
     assert local_client.patch(url, payload, format="json", **csrf(local_client)).status_code == 409
     run.state = "interrupted"
     run.save()

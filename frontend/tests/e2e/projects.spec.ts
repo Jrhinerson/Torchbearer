@@ -690,6 +690,18 @@ test('adds from the sidebar and scopes the board with saved defaults', async ({
   await expect(
     form.getByText('Automatic emblem', { exact: true }),
   ).toBeVisible()
+  await expect(
+    form.getByLabel('Default approach').locator('option'),
+  ).toHaveText(['Application default', 'Frontier', 'Local Only'])
+  await expect(
+    form.getByLabel('Default frontier agent').locator('option'),
+  ).toHaveText([
+    'Application default',
+    'Codex',
+    'Claude Code',
+    /^Antigravity(?: · Not installed)?$/,
+    /^OpenCode(?: · Not installed)?$/,
+  ])
   await page.getByLabel('Default approach').selectOption('local_only')
   await page.getByLabel('Default work type').selectOption('bug')
   await page.getByRole('button', { name: 'Save project defaults' }).click()
@@ -697,17 +709,21 @@ test('adds from the sidebar and scopes the board with saved defaults', async ({
   await page.getByRole('button', { name: 'Open project', exact: true }).click()
   await page.getByRole('button', { name: 'New Task', exact: true }).click()
   const task = page.getByRole('dialog', { name: 'New task', exact: true })
-  await expect(task.getByLabel('Approach')).toHaveValue('local_only')
+  const selectedAgent = task.getByRole('combobox', {
+    name: 'Agent',
+    exact: true,
+  })
+  await expect(selectedAgent).toHaveValue('pi')
   await expect(task.getByLabel('Work type')).toHaveValue('bug')
   await expect(projectTrigger(task)).toContainText('Scoped project')
-  await expect(task.getByLabel('Frontier agent')).toHaveCount(0)
   await task.getByText(/Customize/).click()
-  await task.getByLabel('Approach').selectOption('hybrid')
-  await task.getByLabel('Frontier agent').selectOption('claude')
+  await expect(task.getByLabel('Approach')).toHaveCount(0)
+  await expect(task.getByLabel('Frontier agent')).toHaveCount(0)
+  await selectedAgent.selectOption('claude')
+  await expect(selectedAgent).toHaveValue('claude')
   await task.getByLabel('Work type').selectOption('maintenance')
   await task.getByRole('button', { name: 'Use project defaults' }).click()
-  await expect(task.getByLabel('Approach')).toHaveValue('local_only')
-  await expect(task.getByLabel('Frontier agent')).toHaveCount(0)
+  await expect(selectedAgent).toHaveValue('pi')
   await expect(task.getByLabel('Work type')).toHaveValue('bug')
   await expect(projectTrigger(task).locator('.project-emblem')).toHaveText('SP')
   await task.getByLabel('Title').fill('Project-scoped task')

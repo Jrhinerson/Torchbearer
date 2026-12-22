@@ -120,7 +120,7 @@ def main():
                 data=json.dumps(
                     {
                         "title": "Persist after a process restart",
-                        "routing_mode": "hybrid",
+                        "routing_mode": "frontier",
                         "frontier_agent": "claude",
                         "project_id": project["id"],
                         "inherit_project_work_type": True,
@@ -237,13 +237,13 @@ def main():
             tasks = [task for task in tasks if task["id"] == saved["id"]]
             assert tasks[0]["id"] == saved["id"]
             assert tasks[0]["title"] == saved["title"]
-            assert tasks[0]["routing_mode"] == "hybrid"
+            assert tasks[0]["routing_mode"] == "frontier"
             assert tasks[0]["frontier_agent"] == "claude"
             assert tasks[0]["workflow_snapshot"] == saved["workflow_snapshot"]
             assert tasks[0]["workflow_snapshot"]["key"] == "diagnose-regression"
             assert tasks[0]["stage_agents"] == {
                 "plan": "claude",
-                "integrate": "pi",
+                "integrate": "claude",
                 "code_review": "claude",
                 "refine": "claude",
                 "retro": "claude",

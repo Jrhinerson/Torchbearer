@@ -553,12 +553,50 @@ main {
   margin: var(--space-2) 0 var(--space-5);
   color: var(--color-text-muted);
 }
-.task-dialog.task-composer {
-  width: min(52rem, calc(100vw - 2 * var(--space-4)));
+html:has(.task-composer:modal) {
+  overflow: hidden;
+}
+.task-dialog.task-composer[open] {
+  --edge: 16px;
+  --visible-height: 100vh;
+  --visible-width: 100vw;
+  --visible-left: 0px;
+  --visible-top: 0px;
+  --top: max(var(--edge), env(safe-area-inset-top));
+  --bottom: max(var(--edge), env(safe-area-inset-bottom));
+  --left: max(var(--edge), env(safe-area-inset-left));
+  --right: max(var(--edge), env(safe-area-inset-right));
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  inset: calc(var(--visible-top) + var(--top))
+    calc(100% - var(--visible-left) - var(--visible-width) + var(--right))
+    calc(100% - var(--visible-top) - var(--visible-height) + var(--bottom))
+    calc(var(--visible-left) + var(--left));
+  margin: auto;
+  width: min(64rem, var(--visible-width) - var(--left) - var(--right));
+  max-height: calc(var(--visible-height) - var(--top) - var(--bottom));
+  overscroll-behavior: contain;
+}
+@supports (height: 100dvh) {
+  .task-dialog.task-composer[open] {
+    max-height: calc(
+      min(100dvh, var(--visible-height)) - var(--top) - var(--bottom)
+    );
+  }
 }
 .task-composer-form {
   container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   margin-top: var(--space-5);
+}
+.task-composer .task-composer-form .field-label {
+  margin-top: 0;
+}
+.task-composer-name {
+  grid-column: 1 / -1;
 }
 .task-composer-title {
   display: flex;
@@ -577,11 +615,17 @@ main {
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: var(--space-6);
-  margin-top: var(--space-6);
+  min-height: 10rem;
+  overflow: auto;
+  /* Keep focus rings inside the scrollable area. */
+  padding: 6px;
+  margin: -6px;
+  scroll-padding: 6px;
 }
 .task-composer-details {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: var(--space-4);
   border-block-start: var(--border-width) solid var(--color-border);
   padding-block-start: var(--space-6);
@@ -595,6 +639,9 @@ main {
 .task-composer-details .project-default-hint {
   flex-wrap: wrap;
 }
+.task-composer-form > :is(.dialog-actions, .form-error) {
+  flex: none;
+}
 .task-composer-form > .dialog-actions {
   border-block-start: var(--border-width) solid var(--color-border);
   padding-block-start: var(--space-4);
@@ -607,52 +654,90 @@ main {
 }
 .task-composer .dialog-heading {
   align-items: center;
+  flex: none;
 }
 .task-composer .dialog-heading small {
   color: var(--color-text-muted);
 }
-.task-composer-body,
-.task-composer-details {
-  gap: 12px;
-  margin-top: 12px;
-}
-.task-composer-details {
-  border: 0;
-  padding: 0;
-  margin: 0;
-}
 .task-composer-details > * {
   min-width: 0;
-  grid-column: 1/-1;
 }
 .task-composer-description textarea.field {
-  min-height: 5rem;
+  resize: none;
 }
-.route-pills,
-.checkout-summary {
+.task-workflow-preview {
+  margin-top: var(--space-1);
+  overflow-wrap: anywhere;
+}
+.task-workflow-preview summary {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
-  padding: 5px;
-}
-.route-pills .button {
-  flex: auto;
-  min-height: 34px;
-  padding: 5px 8px;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  border-radius: var(--radius-control);
+  outline-offset: 0;
+  color: var(--color-primary);
   font-size: var(--text-compact);
+  line-height: 1.4;
+  cursor: pointer;
+  list-style: none;
 }
-.route-pills .task-agent-logo {
+.task-workflow-preview summary::-webkit-details-marker {
+  display: none;
+}
+.task-workflow-preview summary svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.task-workflow-preview summary span {
+  color: var(--color-text-muted);
+  font-size: var(--text-meta);
+}
+.task-workflow-preview summary strong {
+  flex: 1;
+  font-weight: var(--weight-medium);
+}
+.task-workflow-preview summary:hover strong {
+  text-decoration: underline;
+}
+.task-workflow-preview[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.task-workflow-preview p {
+  margin: var(--space-1) 0 0;
+  padding: 0 var(--space-1) 0 var(--space-3);
+  border-inline-start: 2px solid var(--color-primary);
+  color: var(--color-text-muted);
+  font-size: var(--text-compact);
+  line-height: 1.55;
+}
+@media (pointer: coarse) {
+  .task-workflow-preview summary {
+    min-height: var(--control-size);
+  }
+}
+.task-agent-select {
+  position: relative;
+}
+.task-agent-select .task-agent-logo {
+  position: absolute;
+  inset-inline-start: var(--space-3);
+  top: 50%;
+  transform: translateY(-50%);
   width: 1rem;
   height: 1rem;
+  pointer-events: none;
 }
-.route-pills [aria-pressed='true'] {
-  background: var(--color-surface-active);
-  border-color: var(--color-primary);
+.task-agent-select .field {
+  padding-inline-start: calc(var(--space-3) + 1rem + var(--space-2));
 }
 .checkout-summary {
-  display: block;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
   padding: 10px 12px;
   overflow-wrap: anywhere;
 }
@@ -666,17 +751,76 @@ main {
 .task-composer .workflow-hint {
   margin-block: 4px;
 }
-@container (min-width:36rem) {
+@container (min-width: 48rem) {
+  .task-composer-name {
+    max-inline-size: 50%;
+  }
+  .task-composer-body {
+    grid-template-columns: minmax(0, 2fr) minmax(19rem, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: stretch;
+    min-height: 16rem;
+  }
+  .task-composer-description {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .task-composer-description textarea.field {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
   .task-composer-details {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-height: 0;
+    overflow: auto;
+    scroll-padding: 6px;
+    gap: var(--space-3);
+    border-block-start: 0;
+    border-inline-start: var(--border-width) solid var(--color-border);
+    padding: 6px 10px 6px var(--space-6);
+    margin-block: -6px;
   }
-  .task-composer-details > .project-field,
-  .task-composer-details > .workflow-choice {
-    grid-column: auto;
+}
+@media (max-width: 30rem) {
+  .task-composer .dialog-heading {
+    gap: var(--space-1);
   }
-  .task-composer-details > .project-field:has(.project-panel) {
-    grid-column: 1/-1;
+  .task-composer .dialog-heading small {
+    display: none;
   }
+  .composer-import {
+    padding: var(--space-1);
+    max-width: 8rem;
+    font-size: var(--text-compact);
+  }
+}
+@media (max-height: 49rem) {
+  .task-dialog.task-composer {
+    padding-block: var(--space-4);
+  }
+  .task-composer-form {
+    margin-top: var(--space-3);
+  }
+  .task-composer-body {
+    row-gap: var(--space-3);
+  }
+  .task-composer-form > .dialog-actions {
+    margin-top: var(--space-4);
+    padding-top: var(--space-3);
+  }
+}
+/* On very short screens let the whole dialog scroll, including its actions. */
+.task-dialog.task-composer[open][data-compact] {
+  --edge: 8px;
+  display: block;
+  padding-block: var(--space-3);
+  scroll-padding-block: var(--space-3);
+}
+.task-composer[data-compact] .task-composer-body {
+  grid-template-rows: auto;
+}
+.task-composer[data-compact] :is(.task-composer-body, .task-composer-details) {
+  overflow: visible;
 }
 .task-workspace-fields {
   display: grid;
@@ -1999,7 +2143,6 @@ main {
 }
 
 @media (max-width: 760px) {
-  .route-pills .button,
   .card-quick .button {
     min-height: var(--control-size);
   }

@@ -66,6 +66,7 @@ def _save_issue(issue, repository_id, connection, options):
     serializer = TaskSerializer(
         data={
             "title": issue["title"],
+            "description": issue["body"],
             "github_repository": repository,
             "github_issue_number": number,
             "project_id": project_id,

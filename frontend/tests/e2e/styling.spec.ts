@@ -116,15 +116,20 @@ async function expectFits(page: Page, dialog: Locator) {
       (element) => element.scrollWidth <= element.clientWidth,
     ),
   ).toBe(true)
-  const bounds = (await dialog.boundingBox())!
-  expect(bounds.x).toBeGreaterThanOrEqual(0)
-  expect(bounds.y).toBeGreaterThanOrEqual(0)
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(
-    page.viewportSize()!.width,
-  )
-  expect(bounds.y + bounds.height).toBeLessThanOrEqual(
-    page.viewportSize()!.height,
-  )
+  await expect
+    .poll(() =>
+      dialog.evaluate((element) => {
+        const bounds = element.getBoundingClientRect()
+        const { width, height, offsetLeft, offsetTop } = window.visualViewport!
+        return Math.min(
+          bounds.left - offsetLeft,
+          bounds.top - offsetTop,
+          offsetLeft + width - bounds.right,
+          offsetTop + height - bounds.bottom,
+        )
+      }),
+    )
+    .toBeGreaterThanOrEqual(8)
 }
 
 test('renders Neutral Dark before JavaScript runs', async ({ browser }) => {
@@ -393,7 +398,7 @@ for (const { theme, palette } of themeVariants) {
   })
 }
 
-test('places full-width title and description above project and routing controls', async ({
+test('places a wide description alongside scrollable project and agent controls', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
@@ -407,10 +412,10 @@ test('places full-width title and description above project and routing controls
     dialog.getByRole('combobox', { name: 'Work type' }),
   ).toBeEnabled()
   const collapsed = await composerBounds(dialog)
-  expect(collapsed.title.width).toBeCloseTo(collapsed.form.width, 0)
+  expect(collapsed.title.width).toBeLessThanOrEqual(collapsed.form.width / 2)
   expect(collapsed.title.bottom).toBeLessThan(collapsed.description.top)
-  expect(collapsed.description.bottom).toBeLessThan(collapsed.details.top)
-  expect(collapsed.description.width).toBeCloseTo(collapsed.details.width, 0)
+  expect(collapsed.description.right).toBeLessThan(collapsed.details.left)
+  expect(collapsed.description.width).toBeGreaterThan(collapsed.details.width)
 
   await page.keyboard.press('Tab')
   await expect(description).toBeFocused()
@@ -422,8 +427,140 @@ test('places full-width title and description above project and routing controls
     dialog.getByRole('searchbox', { name: 'Search projects' }),
   ).toBeVisible()
   const expanded = await composerBounds(dialog)
-  expect(expanded.details.height).toBeGreaterThan(collapsed.details.height)
-  expect(expanded.description.height).toEqual(collapsed.description.height)
+  expect(expanded.details.height).toBeGreaterThanOrEqual(
+    collapsed.details.height,
+  )
+  expect(expanded.description.height).toBeGreaterThanOrEqual(
+    collapsed.description.height,
+  )
+  expect(await details.evaluate((el) => el.scrollHeight)).toBeGreaterThan(
+    expanded.details.height,
+  )
+  await expectFits(page, dialog)
+})
+
+test('keeps new and edited tasks inside a resizing viewport with settings open', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/')
+  const title = `Resize task ${Date.now()}`
+  const body = 'Long issue description.\n'.repeat(500).slice(0, 10000)
+  let dialog = await openComposer(page)
+  await dialog.getByLabel('Title').fill(title)
+  await dialog.getByRole('button', { name: /^Project optional/ }).click()
+  await dialog
+    .getByRole('button', { name: 'Select Browser fixture repository' })
+    .click()
+  await dialog.getByText(/Customize/).click()
+  for (const mode of ['create', 'edit']) {
+    if (mode === 'edit') {
+      await page
+        .getByRole('link', { name: `Open ${title}`, exact: true })
+        .click()
+      await page.getByRole('button', { name: 'Edit task', exact: true }).click()
+      dialog = page.getByRole('dialog', { name: 'Edit task' })
+      await expect(dialog.getByLabel('Description')).toHaveValue(body.trim())
+    }
+    const workflow = dialog.locator('.workflow-choice details')
+    await expect(workflow.locator('p')).toBeHidden()
+    await workflow.locator('summary').click()
+    await expect(workflow.locator('p')).toBeVisible()
+    const description = dialog.getByLabel('Description')
+    const value = mode === 'create' ? body : 'Edited ' + body.slice(7)
+    await description.fill(value)
+    const action = dialog.getByRole('button', {
+      name: mode === 'create' ? 'Add to backlog' : 'Save changes',
+    })
+    const last = dialog.getByLabel('Base branch', { exact: true })
+    await expect(last).toBeEnabled()
+    for (const [width, height] of [
+      [1366, 768],
+      [1088, 720],
+      [1024, 600],
+      [640, 450],
+      [320, 640],
+      [844, 390],
+      [1280, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height })
+      await expectFits(page, dialog)
+      const before = await composerBounds(dialog)
+      if (width >= 1024) {
+        expect(before.description.right).toBeLessThan(before.details.left)
+        await expect(action).toBeInViewport({ ratio: 1 })
+      }
+      const boardScroll = await page.evaluate(() => window.scrollY)
+      await last.scrollIntoViewIfNeeded()
+      await expect(last).toBeInViewport({ ratio: 1 })
+      if (width >= 1024) {
+        expect((await composerBounds(dialog)).description).toEqual(
+          before.description,
+        )
+        await expect(action).toBeInViewport({ ratio: 1 })
+      }
+      await action.scrollIntoViewIfNeeded()
+      await expect(action).toBeInViewport({ ratio: 1 })
+      await expectFits(page, dialog)
+      await expect(description).toHaveValue(value)
+      if (width === 1088 || width === 320)
+        await page.screenshot({
+          path: testInfo.outputPath(`${mode}-${width}.png`),
+        })
+      await dialog.getByLabel('Title').scrollIntoViewIfNeeded()
+      expect(await page.evaluate(() => window.scrollY)).toBe(boardScroll)
+    }
+    if (mode === 'edit') {
+      await page.setViewportSize({ width: 640, height: 450 })
+      await page.route(
+        '**/api/v1/tasks/*/',
+        (route) =>
+          route.fulfill({ status: 409, json: { detail: 'The task changed.' } }),
+        { times: 1 },
+      )
+      await action.click()
+      const reload = dialog.getByRole('button', {
+        name: 'Discard edits and reload',
+      })
+      await expect(reload).toBeVisible()
+      await expectFits(page, dialog)
+      await reload.click()
+      await expect(description).toHaveValue(body.trim())
+      await description.fill(value)
+    }
+    await action.click()
+    await expect(dialog).toHaveCount(0)
+  }
+})
+
+test('follows a keyboard-sized visual viewport even when the layout viewport stays fixed', async ({
+  page,
+}) => {
+  await seedBoard(page)
+  const dialog = await openComposer(page)
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!
+    Object.defineProperties(viewport, {
+      height: { value: 320, configurable: true },
+      offsetTop: { value: 96, configurable: true },
+      width: { value: 390, configurable: true },
+      offsetLeft: { value: 48, configurable: true },
+    })
+    viewport.dispatchEvent(new Event('resize'))
+  })
+  await expectFits(page, dialog)
+  await dialog
+    .getByRole('button', { name: 'Add to backlog' })
+    .scrollIntoViewIfNeeded()
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!
+    Reflect.deleteProperty(viewport, 'height')
+    Reflect.deleteProperty(viewport, 'offsetTop')
+    Reflect.deleteProperty(viewport, 'width')
+    Reflect.deleteProperty(viewport, 'offsetLeft')
+    viewport.dispatchEvent(new Event('resize'))
+  })
+  await expectFits(page, dialog)
+  await expect(dialog.getByLabel('Title')).toBeInViewport()
 })
 
 test('stacks the dialog and keeps long content and error actions reachable at 320px', async ({
@@ -461,7 +598,6 @@ test('stacks the dialog and keeps long content and error actions reachable at 32
   }
   await page.screenshot({
     path: testInfo.outputPath('dialog-320px.png'),
-    fullPage: true,
   })
 })
 
@@ -501,7 +637,6 @@ test('supports 200% text sizing and desktop zoom-equivalent reflow', async ({
   await expectFits(page, dialog)
   await page.screenshot({
     path: testInfo.outputPath('dialog-zoom-reflow.png'),
-    fullPage: true,
   })
 })
 

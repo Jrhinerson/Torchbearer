@@ -5,7 +5,7 @@ import pytest
 from .routing import Approach, Stage, agent_for, validate_routing
 
 
-@pytest.mark.parametrize("frontier", ["codex", "claude"])
+@pytest.mark.parametrize("frontier", ["codex", "claude", "antigravity", "opencode"])
 @pytest.mark.parametrize("mode", Approach.values)
 def test_task_policy_resolves_each_stage(mode, frontier):
     task = SimpleNamespace(
@@ -14,11 +14,7 @@ def test_task_policy_resolves_each_stage(mode, frontier):
         chat_settings={},
     )
     for stage in Stage:
-        expected = (
-            "pi"
-            if mode == "local_only" or (mode == "hybrid" and stage == "integrate")
-            else frontier
-        )
+        expected = "pi" if mode == "local_only" else frontier
         assert agent_for(task, stage) == expected
 
 
@@ -27,7 +23,7 @@ def test_task_policy_resolves_each_stage(mode, frontier):
     [
         (None, None),
         ("unknown", "codex"),
-        ("hybrid", "pi"),
+        ("hybrid", "codex"),
         ("frontier", None),
         ("local_only", "codex"),
     ],

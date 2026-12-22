@@ -5,21 +5,11 @@ import path from 'node:path'
 
 test.setTimeout(90000)
 
-async function backlog(
-  page: Page,
-  title: string,
-  mode = 'hybrid',
-  frontier = 'codex',
-) {
+async function backlog(page: Page, title: string, agent = 'codex') {
   await page.getByRole('button', { name: 'New Task', exact: true }).click()
   const composer = page.getByRole('dialog', { name: 'New task', exact: true })
   await composer.getByLabel('Title', { exact: false }).fill(title)
-  await composer.getByText(/Customize/).click()
-  await composer.getByLabel('Approach', { exact: true }).selectOption(mode)
-  if (mode !== 'local_only')
-    await composer
-      .getByLabel('Frontier agent', { exact: true })
-      .selectOption(frontier)
+  await composer.getByLabel('Agent', { exact: true }).selectOption(agent)
   await composer.getByRole('button', { name: /^Project optional/ }).click()
   await composer
     .getByRole('button', {
@@ -54,32 +44,35 @@ async function advance(review: Locator, name: string) {
   await button.click()
 }
 
-test('defaults to Frontier and Codex and edits only the chosen Backlog task', async ({
+async function expectAgentOptions(dialog: Locator) {
+  await expect(dialog.getByLabel('Approach')).toHaveCount(0)
+  await expect(dialog.getByLabel('Frontier agent')).toHaveCount(0)
+  const agent = dialog.getByRole('combobox', { name: 'Agent', exact: true })
+  await expect(agent).toBeEnabled()
+  await expect(agent.locator('option')).toHaveText([
+    'Codex',
+    'Claude Code',
+    'Pi',
+    /^Antigravity(?: — Not installed)?$/,
+    /^OpenCode(?: — Not installed)?$/,
+  ])
+  await expect(agent).toHaveValue('codex')
+}
+
+test('defaults to Codex and edits only the chosen Backlog task', async ({
   page,
 }) => {
   await page.goto('/')
   await expect(page.getByLabel(/^Agent for /)).toHaveCount(0)
   await page.getByRole('button', { name: 'New Task', exact: true }).click()
   const composer = page.getByRole('dialog', { name: 'New task', exact: true })
-  await expect(composer.getByLabel('Approach', { exact: true })).toHaveValue(
-    'frontier',
-  )
-  await expect(
-    composer.getByLabel('Frontier agent', { exact: true }),
-  ).toHaveValue('codex')
-  await expect(
-    composer.getByLabel('Frontier agent').locator('option'),
-  ).toHaveText([
-    'Codex',
-    'Claude Code',
-    /^Antigravity(?: — Not installed)?$/,
-    /^OpenCode(?: — Not installed)?$/,
-  ])
+  await expectAgentOptions(composer)
+  await expect(composer.getByText(/Customize/)).toHaveCount(0)
   await composer.getByRole('button', { name: 'Cancel', exact: true }).click()
   const title = `Editable routing ${Date.now()}`
-  const card = await backlog(page, title, 'frontier')
+  const card = await backlog(page, title)
   const otherTitle = `Independent routing ${Date.now()}`
-  await backlog(page, otherTitle, 'frontier', 'claude')
+  await backlog(page, otherTitle, 'claude')
   await expect(card.getByLabel('Approach')).toHaveCount(0)
   await expect(card.getByLabel('Repository', { exact: true })).toHaveCount(0)
   await expect(card.getByText('Edit routing', { exact: true })).toHaveCount(0)
@@ -93,6 +86,7 @@ test('defaults to Frontier and Codex and edits only the chosen Backlog task', as
   await card.getByRole('link', { name: `Open ${title}`, exact: true }).click()
   await page.getByRole('button', { name: 'Edit task', exact: true }).click()
   const editor = page.getByRole('dialog', { name: 'Edit task', exact: true })
+  await expectAgentOptions(editor)
   const revisedTitle = `Updated ${title}`
   const revisedDescription =
     'Save these details along with routing and checkout.'
@@ -104,10 +98,7 @@ test('defaults to Frontier and Codex and edits only the chosen Backlog task', as
   await editor.getByLabel('Description').fill(revisedDescription)
   await editor.getByLabel('Checkout').selectOption('local')
   await editor.getByLabel('Work type').selectOption('bug')
-  await editor
-    .getByLabel('Approach', { exact: true })
-    .selectOption('local_only')
-  await expect(editor.getByLabel('Frontier agent')).toHaveCount(0)
+  await editor.getByLabel('Agent', { exact: true }).selectOption('pi')
   await editor.getByRole('button', { name: 'Save changes' }).click()
   await expect(editor).toHaveCount(0)
   await expect(
@@ -128,12 +119,14 @@ test('defaults to Frontier and Codex and edits only the chosen Backlog task', as
   await expect(editor.getByLabel('Checkout')).toHaveValue('local')
   await expect(editor.getByLabel('Work type')).toHaveValue('bug')
   await expect(editor.getByLabel('Description')).toHaveValue(revisedDescription)
+  await expect(editor.getByLabel('Agent', { exact: true })).toHaveValue('pi')
   await editor.getByRole('button', { name: 'Use project defaults' }).click()
-  await expect(editor.getByLabel('Approach')).toHaveValue('frontier')
+  await expectAgentOptions(editor)
   await expect(editor.getByLabel('Work type')).toHaveValue('maintenance')
   await editor.getByRole('button', { name: 'Cancel', exact: true }).click()
   await page.getByRole('button', { name: 'Edit task', exact: true }).click()
   await expect(editor.getByLabel('Work type')).toHaveValue('bug')
+  await editor.getByLabel('Agent', { exact: true }).selectOption('opencode')
   await editor
     .getByRole('checkbox', { name: 'Refresh workflow on save' })
     .check()
@@ -144,6 +137,8 @@ test('defaults to Frontier and Codex and edits only the chosen Backlog task', as
   await editor.getByRole('button', { name: 'Save changes' }).click()
   expect((await refresh).postDataJSON()).toMatchObject({
     refresh_workflow: true,
+    routing_mode: 'frontier',
+    frontier_agent: 'opencode',
   })
   await expect(editor).toHaveCount(0)
   await page.getByRole('button', { name: 'Back to Board' }).click()
@@ -166,14 +161,10 @@ test('retains routing drafts and reports failed saves', async ({ page }) => {
   await card.getByRole('link', { name: `Open ${title}`, exact: true }).click()
   await page.getByRole('button', { name: 'Edit task', exact: true }).click()
   const editor = page.getByRole('dialog', { name: 'Edit task', exact: true })
-  await editor
-    .getByLabel('Approach', { exact: true })
-    .selectOption('local_only')
+  await editor.getByLabel('Agent', { exact: true }).selectOption('pi')
   await editor.getByRole('button', { name: 'Save changes' }).click()
   await expect(editor.getByRole('alert')).toContainText('Routing save failed')
-  await expect(editor.getByLabel('Approach', { exact: true })).toHaveValue(
-    'local_only',
-  )
+  await expect(editor.getByLabel('Agent', { exact: true })).toHaveValue('pi')
   await page.unroute('**/api/v1/tasks/*/')
   await editor.getByRole('button', { name: 'Save changes' }).click()
   await expect(editor).toHaveCount(0)
@@ -271,30 +262,17 @@ test('keeps unsaved edits visible when the Backlog task changes elsewhere', asyn
   })
 })
 
-for (const policy of [
-  {
-    mode: 'frontier',
-    frontier: 'codex',
-    agents: ['codex', 'codex', 'codex'],
-  },
-  {
-    mode: 'frontier',
-    frontier: 'claude',
-    agents: ['claude', 'claude', 'claude'],
-  },
-  {
-    mode: 'hybrid',
-    frontier: 'claude',
-    agents: ['claude', 'pi', 'claude'],
-  },
-  { mode: 'local_only', frontier: 'codex', agents: ['pi', 'pi', 'pi'] },
+for (const { label, agent } of [
+  { label: 'Codex', agent: 'codex' },
+  { label: 'Claude Code', agent: 'claude' },
+  { label: 'Pi', agent: 'pi' },
 ]) {
-  test(`runs ${policy.mode} with ${policy.frontier} through Code Review and final approval`, async ({
+  test(`runs ${label} through Code Review and final approval`, async ({
     page,
   }) => {
     await page.goto('/')
-    const title = `${policy.mode} ${policy.frontier} workflow ${Date.now()}`
-    const card = await backlog(page, title, policy.mode, policy.frontier)
+    const title = `${label} workflow ${Date.now()}`
+    const card = await backlog(page, title, agent)
     const review = await start(page, card, title)
     const stages = ['Plan', 'Integrate', 'Code_Review']
     const buttons = [
@@ -306,7 +284,7 @@ for (const policy of [
       await expect(
         review
           .locator('.planning-conversation')
-          .getByText(`${stages[index]} completed by ${policy.agents[index]}`, {
+          .getByText(`${stages[index]} completed by ${agent}`, {
             exact: true,
           }),
       ).toBeAttached({ timeout: 20000 })
@@ -326,7 +304,8 @@ for (const policy of [
     await expect(
       review.locator('.planning-conversation').getByText(/^Approved/),
     ).toBeAttached()
-    if (policy.mode === 'hybrid') {
+    const runRetro = agent === 'claude'
+    if (runRetro) {
       const tasks = await page.request
         .get('/api/v1/tasks/')
         .then((response) => response.json())
@@ -369,12 +348,8 @@ for (const policy of [
     await expect(card).toContainText('Approved')
     await card.getByRole('link', { name: `Open ${title}` }).click()
     await review.getByRole('tab', { name: 'Conversation', exact: true }).click()
-    await expect(review.locator('.workflow-run')).toHaveCount(
-      policy.mode === 'hybrid' ? 4 : 3,
-    )
-    await expect(review.getByRole('textbox')).toHaveCount(
-      policy.mode === 'hybrid' ? 1 : 0,
-    )
+    await expect(review.locator('.workflow-run')).toHaveCount(runRetro ? 4 : 3)
+    await expect(review.getByRole('textbox')).toHaveCount(runRetro ? 1 : 0)
   })
 }
 
@@ -383,7 +358,7 @@ test('refines a Backlog task through questions and carries the answers into Plan
 }) => {
   await page.goto('/')
   const title = `[refine] Add task priorities ${Date.now()}`
-  const card = await backlog(page, title, 'frontier', 'codex')
+  const card = await backlog(page, title)
   await card.getByRole('link', { name: `Open ${title}` }).click()
   await page.getByRole('button', { name: 'Refine task', exact: true }).click()
   const review = page.getByRole('region', { name: title, exact: true })
@@ -446,6 +421,10 @@ test('requires one routing choice before continuing an existing started task', a
     exact: true,
   })
   await expect(review).toContainText('Choose routing before continuing')
+  await expect(review.getByLabel('Approach').locator('option')).toHaveText([
+    'Frontier',
+    'Local Only',
+  ])
   await review
     .getByLabel('Approach', { exact: true })
     .selectOption('local_only')
@@ -494,7 +473,7 @@ for (const failure of ['validation', 'review']) {
     await expect(
       review
         .locator('[data-current-run="true"]')
-        .getByText('Integrate completed by pi', { exact: true }),
+        .getByText('Integrate completed by codex', { exact: true }),
     ).toBeAttached({ timeout: 20000 })
     if (failure === 'review') {
       await advance(review, 'Approve & start review')
@@ -517,10 +496,13 @@ test('cancels a running process and preserves its history', async ({
   await expect(
     review.getByRole('tab', { name: 'Activity', exact: true }),
   ).toHaveAttribute('aria-selected', 'true')
+  await expect(review.locator('.running-label')).toContainText('Running', {
+    timeout: 20000,
+  })
   await review.getByRole('button', { name: 'Stop run', exact: true }).click()
   await expect(
     review.getByRole('tab', { name: 'Checks', exact: true }),
-  ).toHaveAttribute('aria-selected', 'true')
+  ).toHaveAttribute('aria-selected', 'true', { timeout: 20000 })
   await review.getByRole('tab', { name: 'Conversation', exact: true }).click()
   await expect(
     review.getByText('Reply stopped.', { exact: true }),
@@ -567,7 +549,7 @@ test('revises working stages in the conversation and requests changes from final
   const stages = [
     {
       id: 'integrate',
-      summary: 'Integrate completed by pi',
+      summary: 'Integrate completed by codex',
       approve: 'Approve & start review',
     },
     {
@@ -646,7 +628,7 @@ test('revises working stages in the conversation and requests changes from final
     timeout: 20000,
   })
   await expect(review.locator('[data-current-run="true"]')).toContainText(
-    'Integrate completed by pi',
+    'Integrate completed by codex',
   )
   await expect(
     review.getByRole('list', { name: 'Task conversation' }),
@@ -669,7 +651,12 @@ test('returns to Plan from the Integrate composer with the full conversation pre
   const review = await start(page, await backlog(page, title), title)
   await advance(review, 'Approve plan & start Integrate')
   await expect(review.locator('[data-current-run="true"]')).toContainText(
-    'Integrate completed by pi',
+    'Integrate completed by codex',
+    { timeout: 20000 },
+  )
+  await expect(review.getByRole('tab', { name: 'Changes' })).toHaveAttribute(
+    'aria-selected',
+    'true',
     { timeout: 20000 },
   )
   await review.getByRole('tab', { name: 'Conversation', exact: true }).click()
@@ -813,7 +800,7 @@ for (const width of [1280, 390]) {
     await expect(
       review
         .locator('.planning-conversation')
-        .getByText('Integrate completed by pi', { exact: true }),
+        .getByText('Integrate completed by codex', { exact: true }),
     ).toBeVisible({ timeout: 20000 })
     // The conversation continues into Integrate with every planning turn intact.
     await expect(review.locator('.workflow-run')).toHaveCount(4)

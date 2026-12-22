@@ -175,7 +175,7 @@ def test_invalid_step_evidence_cannot_complete(profiles, mutation):
 
 @pytest.mark.parametrize(
     ("mode", "agent"),
-    [("frontier", "codex"), ("frontier", "claude"), ("hybrid", "codex"), ("local_only", None)],
+    [("frontier", "codex"), ("frontier", "claude"), ("local_only", None)],
 )
 def test_discovery_delivers_a_reviewed_decision_without_edits(
     profiles, repository, fake_cli, settings, tmp_path, mode, agent

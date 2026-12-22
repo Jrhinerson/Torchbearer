@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { updateTaskSettings } from './api'
 import type { Approach, FrontierAgent, Routing, Task } from './api'
 
-export function RoutingFields({
+function RoutingFields({
   mode,
   frontier,
   routing,
@@ -68,11 +68,9 @@ export function RoutingFields({
         </>
       )}
       <p className="workflow-hint">
-        {mode === 'hybrid'
-          ? 'The frontier agent plans and reviews. Pi implements and tests.'
-          : mode === 'local_only'
-            ? 'Pi handles every stage using its configured model.'
-            : 'The selected frontier agent handles every stage.'}
+        {mode === 'local_only'
+          ? 'Pi handles every stage using its configured model.'
+          : 'The selected frontier agent handles every stage.'}
       </p>
     </div>
   )

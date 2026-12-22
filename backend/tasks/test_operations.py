@@ -291,7 +291,9 @@ def test_large_board_and_sidebar_keep_bounded_query_and_response_cost(
 
 
 def test_handoff_identifies_receiving_agent_instead_of_previous_author():
-    task = Task.objects.create(title="Hand off to Pi", status="integrate", routing_mode="hybrid")
+    task = Task.objects.create(
+        title="Hand off to Pi", status="integrate", chat_settings={"integrate": {"agent": "pi"}}
+    )
     AgentRun.objects.create(task=task, stage="plan", agent="codex", state="succeeded", sequence=1)
     data = APIClient().get("/api/v1/operations/").json()
     assert data["tasks"][0]["operations"]["agent"] == "pi"
@@ -335,7 +337,7 @@ def test_flow_current_step(stage, run_stage, state, completed, profile, expected
 
 
 def test_flow_does_not_reuse_old_review_after_revision():
-    task = Task.objects.create(title="Rework", status="integrate", routing_mode="hybrid")
+    task = Task.objects.create(title="Rework", status="integrate")
     for sequence, stage in [(1, "plan"), (2, "integrate"), (3, "code_review"), (4, "integrate")]:
         run = AgentRun.objects.create(
             task=task,

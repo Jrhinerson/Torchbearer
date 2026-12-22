@@ -141,7 +141,7 @@ def test_retro_uses_historical_acceptance_after_later_workspace_changes(task):
 
 @pytest.mark.parametrize("stage", SupportStage.values)
 def test_support_actions_follow_task_routing(task, stage):
-    task.routing_mode, task.frontier_agent = "hybrid", "claude"
+    task.routing_mode, task.frontier_agent = "frontier", "claude"
     assert agent_for(task, stage) == "claude"
     task.routing_mode, task.frontier_agent = "local_only", None
     assert agent_for(task, stage) == "pi"

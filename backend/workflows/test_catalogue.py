@@ -23,7 +23,7 @@ def test_catalogue_is_complete_and_preserves_custom_assignments(catalogue):
     work_type.assigned_workflow_id = "test-driven"
     work_type.revision = 3
     work_type.save()
-    task = Task.objects.create(title="Existing task", revision=7, routing_mode="hybrid")
+    task = Task.objects.create(title="Existing task", revision=7)
     migration = import_module("workflows.migrations.0002_seed_catalogue")
     migration.seed_catalogue(apps, connection.schema_editor())
     migration = import_module("workflows.migrations.0003_consolidate_workflows")

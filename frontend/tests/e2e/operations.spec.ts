@@ -95,7 +95,7 @@ test('shows live CLI activity and keeps it available after cancellation', async 
 })
 
 for (const frontier of ['claude', 'codex'] as const) {
-  test(`shows reported and missing Hybrid usage with ${frontier}`, async ({
+  test(`shows reported and missing usage with ${frontier} and Pi`, async ({
     page,
   }) => {
     await page.goto('/')
@@ -104,18 +104,28 @@ for (const frontier of ['claude', 'codex'] as const) {
       await page.request.get('/api/v1/repositories/')
     ).json()
     const headers = { 'X-CSRFToken': csrfToken }
-    const title = `[usage] Hybrid with ${frontier}`
+    const title = `[usage] ${frontier} with Pi for integration`
     const created = await page.request.post('/api/v1/tasks/', {
       headers,
       data: {
         title,
         repository: repository.id,
-        routing_mode: 'hybrid',
+        routing_mode: 'frontier',
         frontier_agent: frontier,
       },
     })
     expect(created.ok()).toBe(true)
-    const task: Task = await created.json()
+    const draft: Task = await created.json()
+    const configured = await page.request.patch(`/api/v1/tasks/${draft.id}/`, {
+      headers,
+      data: {
+        revision: draft.revision,
+        chat_stage: 'integrate',
+        chat_settings: { agent: 'pi' },
+      },
+    })
+    expect(configured.ok()).toBe(true)
+    const task: Task = await configured.json()
     const started = await page.request.post(
       `/api/v1/tasks/${task.id}/actions/`,
       {
@@ -193,7 +203,6 @@ test('uses a selected discovery workflow through decision acceptance', async ({
     .getByLabel('Work type', { exact: true })
     .selectOption('research')
   await expect(composer).toContainText('Discovery and design review')
-  await composer.getByRole('button', { name: /Hybrid ·/ }).click()
   await composer.getByRole('button', { name: /^Project optional/ }).click()
   await composer
     .getByRole('button', {
@@ -232,8 +241,8 @@ test('uses a selected discovery workflow through decision acceptance', async ({
     await plan.hover({ timeout: 1000 })
     await expect(planEmblem).toBeVisible({ timeout: 1000 })
   }).toPass({ timeout: 5000 })
-  await expect(investigation).toHaveAccessibleDescription('Responsible: Pi')
-  const investigationEmblem = investigation.locator('[data-agent="pi"]')
+  await expect(investigation).toHaveAccessibleDescription('Responsible: Codex')
+  const investigationEmblem = investigation.locator('[data-agent="codex"]')
   await investigation.focus()
   await expect(investigationEmblem).toBeVisible()
   await expect(approval).toHaveAccessibleDescription('Responsible: You')

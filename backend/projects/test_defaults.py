@@ -1,8 +1,10 @@
 import pytest
+from django.db import IntegrityError, transaction
 from django.urls import reverse
 from tasks.git import git
 
 from .github import canonical_origin, github
+from .models import Project
 from .test_api import client as client
 from .test_api import write
 
@@ -17,7 +19,7 @@ def test_project_defaults_are_inherited_with_explicit_overrides_and_legacy_suppo
     detail = reverse("project-detail", kwargs={"pk": project["id"]})
     defaults = {
         "revision": project["revision"],
-        "default_routing_mode": "hybrid",
+        "default_routing_mode": "frontier",
         "default_frontier_agent": "claude",
         "default_work_type": "bug",
         "icon": "code",
@@ -47,7 +49,7 @@ def test_project_defaults_are_inherited_with_explicit_overrides_and_legacy_suppo
             "inherit_project_work_type": True,
         },
     ).json()
-    assert inherited["routing_mode"] == "hybrid"
+    assert inherited["routing_mode"] == "frontier"
     assert inherited["frontier_agent"] == "claude"
     assert inherited["work_type"] == "bug"
     assert inherited["workflow_snapshot"]["key"] == "diagnose-regression"
@@ -69,6 +71,17 @@ def test_project_defaults_are_inherited_with_explicit_overrides_and_legacy_suppo
         client, "post", task_url, {"title": "Legacy", "project_id": project["id"]}
     ).json()
     assert legacy["work_type"] is None
+
+
+def test_project_defaults_reject_hybrid(client, tmp_path):
+    project = Project.objects.create(name="Project", path=str(tmp_path))
+    detail = reverse("project-detail", kwargs={"pk": project.id})
+    defaults = {"default_routing_mode": "hybrid", "default_frontier_agent": "claude"}
+    response = write(client, "patch", detail, {"revision": project.revision, **defaults})
+    assert response.status_code == 400
+    assert "default_routing_mode" in response.json()
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Project.objects.filter(pk=project.pk).update(**defaults)
 
 
 def test_github_defaults_are_verified_and_apply_to_new_issue_tasks(client, tmp_path, monkeypatch):

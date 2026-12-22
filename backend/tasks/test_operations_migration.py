@@ -67,7 +67,7 @@ def test_operations_upgrade_preserves_tasks_runs_and_decisions():
             assert (
                 task.workspace_path == "historical-workspace" and task.branch == "historical-branch"
             )
-            assert task.routing_mode == "hybrid" and task.frontier_agent == "claude"
+            assert task.routing_mode == "frontier" and task.frontier_agent == "claude"
             if run_id:
                 run = current.get_model("tasks", "AgentRun").objects.get(pk=run_id)
                 assert run.state == state and run.agent == "pi"
