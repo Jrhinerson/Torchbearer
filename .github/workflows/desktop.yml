@@ -99,10 +99,14 @@ jobs:
       - name: Stage the native app without an installer
         if: github.event_name == 'pull_request' && needs.changes.outputs.scope == 'smoke'
         run: python scripts/build_desktop.py --dir
-      - name: Build unsigned packages
-        if: >-
-          (github.event_name == 'workflow_dispatch' && inputs.signed != true) ||
-          (github.event_name == 'pull_request' && needs.changes.outputs.scope == 'package' && runner.os == 'Windows')
+      - name: Build unsigned packages on request
+        if: github.event_name == 'workflow_dispatch' && inputs.signed != true
+        run: python scripts/build_desktop.py
+      - name: Build Windows pull request installer
+        if: github.event_name == 'pull_request' && needs.changes.outputs.scope == 'package' && runner.os == 'Windows'
+        env:
+          # Trade a larger, disposable NSIS installer for less compression time.
+          ELECTRON_BUILDER_COMPRESSION_LEVEL: "1"
         run: python scripts/build_desktop.py
       - name: Build macOS pull request installer
         if: github.event_name == 'pull_request' && needs.changes.outputs.scope == 'package' && runner.os == 'macOS'
