@@ -3,9 +3,10 @@
 ## Which jobs run?
 
 [Application checks](../.github/workflows/ci.yml) runs on PRs to any branch, main pushes and
-manual dispatch. [Desktop packages](../.github/workflows/desktop.yml) runs on PRs to any branch
-and on manual dispatch. The two workflows share a [classifier](../scripts/ci_changes.py).
-Each independently checks the complete Git diff so neither workflow waits for the other.
+manual dispatch. One [classifier](../scripts/ci_changes.py) reads the complete diff per PR or
+main push. After classification, application and desktop jobs can run in parallel. For native
+PR builds, Application checks calls [Desktop packages](../.github/workflows/desktop.yml)
+without passing signing secrets. Desktop packages also supports independent manual builds.
 
 | PR scope | Examples | Application checks for any base | Desktop checks |
 |---|---|---|---|
@@ -18,12 +19,13 @@ Each independently checks the complete Git diff so neither workflow waits for th
 The broadest scope wins. PRs use the merge base and head. Main pushes use the before and after
 commits. Both sides of renames count. Empty or unreadable diffs select full validation. A failed
 classification job fails its workflow. Docs still run classification, keeping the workflow visible.
-Recheck required contexts before adding branch rules because skipped matrices can omit individual
-check names. External checks, workflow permissions and superseded-PR cancellation are unchanged.
+PR native jobs now appear under the Desktop packages call in Application checks. Recheck the
+full check names before adding branch rules, especially for skipped matrices. The caller cancels
+superseded PR runs. Both workflows retain read-only contents permissions.
 
 Main pushes always validate the merged application. Packaging-sensitive pushes also run updater
-unit tests on Ubuntu. Main pushes never build installers. Each manual dispatch runs the full
-selected workflow independent of changes. For release instructions, see [Desktop updates](../README.md#desktop-updates).
+unit tests on Ubuntu. Main pushes never build installers. Both manual dispatches bypass
+classification and run the full selected workflow. For release instructions, see [Desktop updates](../README.md#desktop-updates).
 
 PRs produce no downloadable artifacts. A full PR build checks that the expected version and
 architecture have a nonempty installer. The smoke test launches the bundled executable. It does
@@ -93,7 +95,7 @@ Runtime downloads took under a second locally. No extra cache or cross-job binar
 **Hosted results are pending.** No runs were dispatched or rerun. These local samples cannot
 establish the hosted median, cache efficacy, macOS timings or signed upgrade behavior. On the
 next authorized runs, use the baseline procedure to append run links and measured outcomes for
-matching PRs, main pushes and native targets. For routine PRs confirm both classifiers finish,
+matching PRs, main pushes and native targets. For routine PRs confirm one classifier finishes,
 four application jobs and the desktop unit job run, and zero installers are built. Record
 classification time, runner startup, cache states, step durations and failures. Verify full
 builds separately, including macOS ARM scheduling and Intel installer time. If a comparable

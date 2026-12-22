@@ -10,7 +10,7 @@ The first implementation is described in [the foundation plan](docs/plans/001-ap
 
 Torchbearer packages as a Windows x64 installer and as separate Apple Silicon and Intel macOS disk images. Launch Torchbearer from the Start menu or Applications. The app starts its own Django service and both workers. The installer includes Python, the compiled UI, and the Chromium used by the task Browser. Install Git, GitHub CLI, and any agent CLI you plan to use separately and authenticate them as usual.
 
-The **Desktop packages** GitHub Actions workflow [selects checks from the changes](docs/ci.md). Packaging-sensitive PRs build an unsigned Windows installer and ad-hoc signed macOS disk images for validation. To download test builds, select **Actions → Desktop packages → Run workflow**, choose a branch and leave **signed** off. Manual builds upload all three targets and include the macOS updater ZIPs.
+The **Application checks** GitHub Actions workflow [selects checks from the changes](docs/ci.md). For packaging-sensitive PRs it calls **Desktop packages** to build an unsigned Windows installer and ad-hoc signed macOS disk images for validation. To download test builds, select **Actions → Desktop packages → Run workflow**, choose a branch and leave **signed** off. Manual builds upload all three targets and include the macOS updater ZIPs.
 
 To build on the target platform, install Python 3.14 and Node.js 24 or newer, then run:
 

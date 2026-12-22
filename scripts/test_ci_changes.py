@@ -1,4 +1,4 @@
-"""Exercise the classification policy and git diff used by both CI workflows."""
+"""Exercise the shared application and desktop validation policy and Git diff."""
 
 import subprocess
 import unittest

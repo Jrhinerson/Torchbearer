@@ -15,11 +15,63 @@ concurrency:
 
 jobs:
   changes:
-    uses: ./.github/workflows/changes.yml
+    name: Classify changes
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.diff.outputs.scope || 'package' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Keep the full ancestry for merge bases, but only check out the classifier.
+          fetch-depth: 0
+          sparse-checkout: scripts/ci_changes.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/ci_changes.py
+
+  unit:
+    name: Desktop unit tests
+    needs: changes
+    if: >-
+      github.event_name == 'pull_request' &&
+      (needs.changes.outputs.scope == 'tests' || needs.changes.outputs.scope == 'routine')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci --prefix desktop --ignore-scripts
+      - run: npm test --prefix desktop
+
+  desktop:
+    name: Desktop packages
+    needs: changes
+    if: >-
+      github.event_name == 'pull_request' &&
+      (needs.changes.outputs.scope == 'smoke' || needs.changes.outputs.scope == 'package')
+    uses: ./.github/workflows/desktop.yml
+    with:
+      smoke_only: ${{ needs.changes.outputs.scope == 'smoke' }}
 
   validate:
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.scope != 'docs'
+    # Manual dispatch skips classification. All other runs require a successful diff job.
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'workflow_dispatch' ||
+      (needs.changes.result == 'success' &&
+      (github.event_name == 'push' || needs.changes.outputs.scope != 'docs'))) }}
     name: ${{ matrix.suite == 'application' && 'Validate' || 'Browser checks' }} on ${{ matrix.os }}
     strategy:
       fail-fast: false

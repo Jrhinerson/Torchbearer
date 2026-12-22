@@ -7,44 +7,19 @@ on:
         description: Sign Windows and macOS packages for release
         type: boolean
         default: false
-  pull_request:
+  workflow_call:
+    inputs:
+      smoke_only:
+        description: Run the unpacked app smoke test without creating PR installers
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
+# The caller owns PR cancellation. Manual builds are independent.
 jobs:
-  changes:
-    uses: ./.github/workflows/changes.yml
-
-  unit:
-    name: Desktop unit tests
-    needs: changes
-    if: >-
-      github.event_name == 'pull_request' &&
-      (needs.changes.outputs.scope == 'tests' || needs.changes.outputs.scope == 'routine')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "26"
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
-      - run: npm ci --prefix desktop --ignore-scripts
-      - run: npm test --prefix desktop
-
   package:
-    needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.scope == 'package' || needs.changes.outputs.scope == 'smoke'
     name: Build and test ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -97,22 +72,22 @@ jobs:
       - run: npm ci --prefix desktop
       - run: npm test --prefix desktop
       - name: Stage the native app without an installer
-        if: github.event_name == 'pull_request' && needs.changes.outputs.scope == 'smoke'
+        if: github.event_name == 'pull_request' && inputs.smoke_only
         run: python scripts/build_desktop.py --dir
       - name: Build unsigned packages on request
         if: github.event_name == 'workflow_dispatch' && inputs.signed != true
         run: python scripts/build_desktop.py
       - name: Build Windows pull request installer
-        if: github.event_name == 'pull_request' && needs.changes.outputs.scope == 'package' && runner.os == 'Windows'
+        if: github.event_name == 'pull_request' && !inputs.smoke_only && runner.os == 'Windows'
         env:
           # Trade a larger, disposable NSIS installer for less compression time.
           ELECTRON_BUILDER_COMPRESSION_LEVEL: "1"
         run: python scripts/build_desktop.py
       - name: Build macOS pull request installer
-        if: github.event_name == 'pull_request' && needs.changes.outputs.scope == 'package' && runner.os == 'macOS'
+        if: github.event_name == 'pull_request' && !inputs.smoke_only && runner.os == 'macOS'
         run: python scripts/build_desktop.py --mac dmg
       - name: Build signed Windows packages
-        if: inputs.signed == true && runner.os == 'Windows'
+        if: github.event_name == 'workflow_dispatch' && inputs.signed && runner.os == 'Windows'
         shell: bash
         env:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
@@ -121,7 +96,7 @@ jobs:
           test -n "$WIN_CSC_LINK" && test -n "$WIN_CSC_KEY_PASSWORD" || exit 1
           python scripts/build_desktop.py --config.forceCodeSigning=true
       - name: Build signed and notarized macOS packages
-        if: inputs.signed == true && runner.os == 'macOS'
+        if: github.event_name == 'workflow_dispatch' && inputs.signed && runner.os == 'macOS'
         shell: bash
         env:
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
@@ -137,7 +112,7 @@ jobs:
       - name: Test the packaged app
         run: npm run smoke --prefix desktop -- "${{ github.workspace }}/${{ matrix.executable }}"
       - name: Verify installer for this platform and version
-        if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.scope == 'package'
+        if: github.event_name == 'workflow_dispatch' || !inputs.smoke_only
         shell: bash
         run: |
           version=$(node -p "require('./desktop/package.json').version")
@@ -156,7 +131,7 @@ jobs:
           compression-level: 0
 
   release-assets:
-    if: inputs.signed == true
+    if: github.event_name == 'workflow_dispatch' && inputs.signed
     needs: package
     runs-on: ubuntu-latest
     steps:
