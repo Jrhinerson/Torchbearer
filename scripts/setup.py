@@ -16,7 +16,13 @@ def main():
         default="full",
         help="Select which Chromium binaries to install (default: full).",
     )
-    browser = parser.parse_args().browser
+    parser.add_argument(
+        "--skip-migrations",
+        action="store_true",
+        help="For browser CI only. Each test server migrates its own temporary database.",
+    )
+    args = parser.parse_args()
+    browser = args.browser
     _, npm = require_tools()
     if not PYTHON.is_file():
         print("Creating the project Python environment...", flush=True)
@@ -28,7 +34,8 @@ def main():
             install_browser.append("--only-shell")
         run(install_browser)
     run([npm, "ci", "--prefix", "frontend"])
-    run([str(PYTHON), "backend/manage.py", "migrate", "--noinput"])
+    if not args.skip_migrations:
+        run([str(PYTHON), "backend/manage.py", "migrate", "--noinput"])
     print("\nSetup complete. Start Torchbearer with: python scripts/dev.py", flush=True)
 
 
