@@ -52,21 +52,30 @@ jobs:
           git rev-parse HEAD
           printf 'TORCHBEARER_DATA_DIR=%s/torchbearer-ci\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
           printf 'PLAYWRIGHT_BROWSERS_PATH=%s/torchbearer-chromium\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - name: Install locked dependencies and apply fresh migrations
-        run: python scripts/setup.py --browser ${{ matrix.suite == 'browser' && 'headless' || 'none' }}
-      - name: Run static, migration, API, and frontend checks
+      # Python drives the embedded browser and Node drives the tests. Their Chromium
+      # revisions can differ even when the two Playwright package versions match.
+      - name: Install locked dependencies and prepare the suite
+        run: python scripts/setup.py --browser ${{ matrix.suite == 'browser' && 'headless --skip-migrations' || 'none' }}
+      - name: Test CI commands
+        if: matrix.suite == 'application' && runner.os == 'Linux'
+        run: python -m unittest discover -s scripts -p 'test_ci*.py'
+      - name: Run migration, API and build checks, plus lint and formatting on Ubuntu
         if: matrix.suite == 'application'
-        run: python scripts/check.py
+        run: python scripts/check.py ${{ runner.os == 'Windows' && '--platform-only' || '' }}
       - name: Verify persistence across a backend restart
         if: matrix.suite == 'application'
         run: python scripts/check_persistence.py
       - name: Verify launcher shutdown
         if: matrix.suite == 'application' && runner.os == 'Linux'
         run: python scripts/check_launcher.py
-      - name: Install headless Chromium and its system dependencies
+      - name: Install Chromium system dependencies
         if: matrix.suite == 'browser'
         working-directory: frontend
-        run: npx playwright install --with-deps --only-shell chromium
+        run: npx playwright install-deps chromium
+      - name: Install Node Playwright headless Chromium
+        if: matrix.suite == 'browser'
+        working-directory: frontend
+        run: npx playwright install --only-shell chromium
       - name: Verify sandboxed Chromium on Linux
         if: matrix.suite == 'browser' && runner.os == 'Linux'
         shell: bash
