@@ -29,6 +29,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-python@v7
+        id: python
         with:
           python-version: "3.14"
           cache: pip
@@ -36,13 +37,19 @@ jobs:
             backend/requirements.txt
             backend/requirements-dev.txt
       - uses: actions/setup-node@v7
+        id: node
         with:
           node-version: "26"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Set isolated CI directories
         shell: bash
+        env:
+          PIP_HIT: ${{ steps.python.outputs.cache-hit }}
+          NPM_HIT: ${{ steps.node.outputs.cache-hit }}
         run: |
+          echo "Dependency cache hits: pip=${PIP_HIT:-unknown} npm=${NPM_HIT:-unknown}"
+          git rev-parse HEAD
           printf 'TORCHBEARER_DATA_DIR=%s/torchbearer-ci\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
           printf 'PLAYWRIGHT_BROWSERS_PATH=%s/torchbearer-chromium\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Install locked dependencies and apply fresh migrations

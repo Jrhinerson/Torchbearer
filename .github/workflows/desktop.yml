@@ -49,17 +49,27 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-python@v7
+        id: python
         with:
           python-version: "3.14"
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - uses: actions/setup-node@v7
+        id: node
         with:
           node-version: "26"
           cache: npm
           cache-dependency-path: |
             desktop/package-lock.json
             frontend/package-lock.json
+      - name: Report checkout and dependency caches
+        shell: bash
+        env:
+          PIP_HIT: ${{ steps.python.outputs.cache-hit }}
+          NPM_HIT: ${{ steps.node.outputs.cache-hit }}
+        run: |
+          echo "Dependency cache hits: pip=${PIP_HIT:-unknown} npm=${NPM_HIT:-unknown}"
+          git rev-parse HEAD
       - run: npm ci --prefix frontend
       - run: npm ci --prefix desktop
       - run: npm test --prefix desktop

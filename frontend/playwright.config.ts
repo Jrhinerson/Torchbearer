@@ -23,6 +23,7 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   reporter: 'list',
+  reportSlowTests: { max: 10, threshold: 10_000 },
   outputDir: '../test-results',
   use: {
     baseURL: `http://127.0.0.1:${frontendPort}`,

@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote
 from urllib.request import urlopen
 
-from common import ROOT, require_tools, run
+from common import ROOT, require_tools, run, timed_phase
 
 RELEASE = "20261124"
 PYTHON_VERSION = "3.14.10"
@@ -41,12 +41,13 @@ def install_python(stage, target, digest):
     with TemporaryDirectory(prefix="torchbearer-python-") as directory:
         archive = Path(directory) / filename
         print(f"Downloading {filename}", flush=True)
-        with urlopen(url, timeout=90) as source, archive.open("wb") as destination:
-            shutil.copyfileobj(source, destination)
-        with archive.open("rb") as contents:
+        with timed_phase("Runtime download"):
+            with urlopen(url, timeout=90) as source, archive.open("wb") as destination:
+                shutil.copyfileobj(source, destination)
+        with timed_phase("Runtime checksum"), archive.open("rb") as contents:
             if hashlib.file_digest(contents, "sha256").hexdigest() != digest:
                 raise RuntimeError("The bundled Python archive did not match its checksum.")
-        with tarfile.open(archive) as contents:
+        with timed_phase("Runtime extraction"), tarfile.open(archive) as contents:
             contents.extractall(stage, filter="data")
 
 

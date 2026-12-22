@@ -1,9 +1,12 @@
 """Paths and checks shared by the local development commands."""
 
+import os
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
+from time import perf_counter
 
 ROOT = Path(__file__).resolve().parent.parent
 PYTHON = ROOT / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
@@ -27,6 +30,17 @@ def require_environment():
         raise SystemExit("The project environment is missing. Run: python scripts/setup.py")
 
 
+@contextmanager
+def timed_phase(label):
+    start = perf_counter()
+    try:
+        yield
+    finally:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"{label} elapsed: {perf_counter() - start:.2f}s", flush=True)
+
+
 def run(command, **kwargs):
     print(f"\n> {' '.join(str(part) for part in command)}", flush=True)
-    subprocess.run(command, cwd=ROOT, check=True, **kwargs)
+    with timed_phase("Command"):
+        subprocess.run(command, cwd=ROOT, check=True, **kwargs)
