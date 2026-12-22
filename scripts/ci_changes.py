@@ -1,0 +1,65 @@
+"""Classify the entire PR or push diff. Unrecognized inputs require the full build."""
+
+import os
+import re
+import subprocess
+from pathlib import PurePosixPath
+
+# These API modules are included by the same generic backend copy as the rest of the
+# application. Keep entry points, migrations, workers and native integration on full builds.
+API_MODULES = {"views.py", "serializers.py", "operations.py", "prompts.py", "routing.py"}
+SCOPES = ("docs", "tests", "routine", "smoke", "package")
+
+
+def path_scope(name):
+    path = PurePosixPath(name)
+    if (len(path.parts) == 1 and path.suffix == ".md") or name.startswith("docs/"):
+        return "docs"
+    if name.startswith("frontend/tests/") or (
+        name.startswith("backend/") and path.match("test_*.py")
+    ):
+        return "tests"
+    if name.startswith("frontend/src/features/") and path.suffix in {".tsx", ".ts", ".css"}:
+        if "browser" in path.stem.lower() or path.stem in {"TaskComposer", "Board"}:
+            return "smoke"
+        return "routine"
+    if name.startswith("frontend/src/app/styles/") and path.suffix == ".css":
+        return "smoke"
+    if (
+        len(path.parts) == 3
+        and path.parts[0] == "backend"
+        and path.parts[1] in {"projects", "tasks", "connections", "workflows"}
+        and path.name in API_MODULES
+    ):
+        return "routine"
+    return "package"
+
+
+def classify(paths):
+    return max(map(path_scope, paths), key=SCOPES.index, default="package")
+
+
+def changed_scope(event, base, head):
+    if event not in {"push", "pull_request"} or not all(
+        re.fullmatch("[0-9a-f]{40}", sha) for sha in (base, head)
+    ):
+        return "package"
+    # Include both ends of renames. Avoid path filters' changed-file limits and quoting issues.
+    revisions = [f"{base}...{head}"] if event == "pull_request" else [base, head]
+    try:
+        paths = subprocess.check_output(
+            ["git", "diff", "--name-only", "--no-renames", "-z", *revisions, "--"]
+        )
+        return classify(paths.decode("utf-8").split("\0")[:-1])
+    except (OSError, subprocess.CalledProcessError, UnicodeDecodeError) as error:
+        print(f"Diff unavailable ({type(error).__name__}). Running all checks.")
+        return "package"
+
+
+if __name__ == "__main__":
+    scope = changed_scope(
+        os.environ["GITHUB_EVENT_NAME"], os.environ["BASE"], os.environ["HEAD_SHA"]
+    )
+    print(f"Validation scope: {scope}")
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        print(f"scope={scope}", file=output)

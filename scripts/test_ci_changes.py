@@ -1,0 +1,60 @@
+"""Exercise the classification policy and git diff used by both CI workflows."""
+
+import subprocess
+import unittest
+from unittest.mock import patch
+
+from ci_changes import changed_scope, classify
+
+
+class ChangesTests(unittest.TestCase):
+    def test_expense_follows_the_broadest_change(self):
+        cases = {
+            "docs": ["README.md", "docs/plans/feature.md"],
+            "tests": ["frontend/tests/e2e/board.spec.ts", "backend/tasks/test_worker.py"],
+            "routine": ["frontend/src/features/tasks/ChatSettings.tsx", "backend/tasks/views.py"],
+            "smoke": ["frontend/src/features/tasks/Board.tsx", "frontend/src/app/styles/base.css"],
+            "package": [
+                ".github/workflows/ci.yml",
+                ".github/workflows/desktop.yml",
+                "backend/tasks/migrations/0001_initial.py",
+                "backend/tasks/worker.py",
+                "backend/desktop.py",
+                "backend/config/settings.py",
+                "backend/requirements.txt",
+                "frontend/src/app/AppUpdates.tsx",
+                "frontend/package-lock.json",
+                "desktop/main.cjs",
+                "desktop/smoke.cjs",
+                "scripts/build_desktop.py",
+                "scripts/common.py",
+                "unknown",
+            ],
+        }
+        mixed = []
+        for scope, paths in cases.items():
+            for path in paths:
+                with self.subTest(path=path):
+                    self.assertEqual(classify([path]), scope)
+            mixed.extend(paths)
+            self.assertEqual(classify(mixed), scope)
+            self.assertEqual(classify(reversed(mixed)), scope)
+
+    def test_manual_or_incomplete_changes_require_packages(self):
+        self.assertEqual(classify([]), "package")
+        self.assertEqual(changed_scope("workflow_dispatch", "", ""), "package")
+        self.assertEqual(changed_scope("pull_request", "", "b" * 40), "package")
+        with patch("subprocess.check_output", side_effect=subprocess.CalledProcessError(1, "git")):
+            self.assertEqual(changed_scope("push", "a" * 40, "b" * 40), "package")
+
+    def test_deleted_or_renamed_sensitive_file_beyond_first_page(self):
+        paths = b"docs/one\ntwo.md\0" * 301 + b"desktop/main.cjs\0docs/main.md\0"
+        base, head = "a" * 40, "b" * 40
+        with patch("subprocess.check_output", return_value=paths) as diff:
+            self.assertEqual(changed_scope("pull_request", base, head), "package")
+            args = diff.call_args.args[0]
+            self.assertIn("--no-renames", args)
+            self.assertIn("-z", args)
+            self.assertIn(f"{base}...{head}", args)
+            self.assertEqual(changed_scope("push", base, head), "package")
+            self.assertEqual(diff.call_args.args[0][-3:], [base, head, "--"])

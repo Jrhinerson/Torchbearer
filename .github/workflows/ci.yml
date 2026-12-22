@@ -15,7 +15,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    uses: ./.github/workflows/changes.yml
+
   validate:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.scope != 'docs'
     name: ${{ matrix.suite == 'application' && 'Validate' || 'Browser checks' }} on ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -56,7 +61,7 @@ jobs:
       # revisions can differ even when the two Playwright package versions match.
       - name: Install locked dependencies and prepare the suite
         run: python scripts/setup.py --browser ${{ matrix.suite == 'browser' && 'headless --skip-migrations' || 'none' }}
-      - name: Test CI commands
+      - name: Test CI commands and change classification
         if: matrix.suite == 'application' && runner.os == 'Linux'
         run: python -m unittest discover -s scripts -p 'test_ci*.py'
       - name: Run migration, API and build checks, plus lint and formatting on Ubuntu
