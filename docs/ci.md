@@ -15,9 +15,9 @@ all jobs in a separate concurrency group, leaving queued and running validation 
 | PR scope | Examples | Application checks for any base | Desktop checks |
 |---|---|---|---|
 | Documentation | Root Markdown and files under `docs/` only | Skip matrix | Skip unit and package jobs |
-| Tests | Frontend and backend tests, Playwright configs, development requirements and listed validation scripts | All | Updater unit tests on Ubuntu |
+| Tests | Frontend and backend tests, `fake_app_server.py`, Playwright configs, `tsconfig.test.json`, development requirements and listed validation scripts | All | Updater unit tests on Ubuntu |
 | Routine | Feature TS, TSX or CSS and selected backend API modules | All | Updater unit tests on Ubuntu |
-| Smoke | Board, task composer, browser UI, shared app styles | All | Unit tests, unpacked app and smoke tests on all three native targets |
+| Smoke | Board, task composer, browser UI, shared app styles, `fake_cli.py` used by the native smoke test | All | Unit tests, unpacked app and smoke tests on all three native targets |
 | Package | Desktop, runtime dependencies, migrations, startup, workflows, build scripts, unrecognized paths | All | Unit tests, installers, packaged smoke tests and installer file checks on all three targets |
 
 The broadest scope wins. The classifier compares the PR head with the merge base and counts

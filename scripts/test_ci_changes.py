@@ -15,10 +15,12 @@ class ChangesTests(unittest.TestCase):
                 "frontend/tests/e2e/board.spec.ts",
                 "backend/tasks/test_worker.py",
                 "backend/tasks/conftest.py",
+                "backend/tasks/fixtures/fake_app_server.py",
                 "backend/requirements-dev.txt",
                 "frontend/playwright.config.ts",
                 "frontend/playwright.ci.config.ts",
                 "frontend/playwright.demo.config.ts",
+                "frontend/tsconfig.test.json",
                 "scripts/check.py",
                 "scripts/check_launcher.py",
                 "scripts/check_persistence.py",
@@ -28,11 +30,16 @@ class ChangesTests(unittest.TestCase):
                 "scripts/test_server.py",
             ],
             "routine": ["frontend/src/features/tasks/ChatSettings.tsx", "backend/tasks/views.py"],
-            "smoke": ["frontend/src/features/tasks/Board.tsx", "frontend/src/app/styles/base.css"],
+            "smoke": [
+                "backend/tasks/fixtures/fake_cli.py",
+                "frontend/src/features/tasks/Board.tsx",
+                "frontend/src/app/styles/base.css",
+            ],
             "package": [
                 ".github/workflows/ci.yml",
                 ".github/workflows/desktop.yml",
                 "backend/tasks/migrations/0001_initial.py",
+                "backend/tasks/fixtures/unknown.py",
                 "backend/tasks/worker.py",
                 "backend/desktop.py",
                 "backend/config/settings.py",
@@ -40,6 +47,8 @@ class ChangesTests(unittest.TestCase):
                 "backend/requirements.in",
                 "frontend/src/app/AppUpdates.tsx",
                 "frontend/package-lock.json",
+                "frontend/tsconfig.app.json",
+                "frontend/tsconfig.node.json",
                 "frontend/vite.config.ts",
                 "desktop/main.cjs",
                 "desktop/smoke.cjs",
@@ -61,6 +70,10 @@ class ChangesTests(unittest.TestCase):
             self.assertEqual(classify(reversed(mixed)), scope)
 
     def test_test_infrastructure_cannot_hide_runtime_changes(self):
+        fixtures = ["backend/tasks/fixtures/fake_app_server.py", "frontend/tsconfig.test.json"]
+        self.assertEqual(classify(fixtures), "tests")
+        self.assertEqual(classify([*fixtures, "backend/tasks/fixtures/fake_cli.py"]), "smoke")
+        self.assertEqual(classify([*fixtures, "frontend/tsconfig.app.json"]), "package")
         self.assertEqual(
             classify(["backend/requirements-dev.txt", "backend/requirements.txt"]), "package"
         )

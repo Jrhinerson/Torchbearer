@@ -12,9 +12,11 @@ API_MODULES = {"views.py", "serializers.py", "operations.py", "prompts.py", "rou
 # common.py, but does not run the development setup or test harnesses.
 TEST_INFRASTRUCTURE = {
     "backend/requirements-dev.txt",
+    "backend/tasks/fixtures/fake_app_server.py",
     "frontend/playwright.config.ts",
     "frontend/playwright.ci.config.ts",
     "frontend/playwright.demo.config.ts",
+    "frontend/tsconfig.test.json",
     "scripts/check.py",
     "scripts/check_launcher.py",
     "scripts/check_persistence.py",
@@ -30,6 +32,9 @@ def path_scope(name):
     path = PurePosixPath(name)
     if (len(path.parts) == 1 and path.suffix == ".md") or name.startswith("docs/"):
         return "docs"
+    # desktop/smoke.cjs runs this fixture with the bundled Python on each native target.
+    if name == "backend/tasks/fixtures/fake_cli.py":
+        return "smoke"
     if (
         name in TEST_INFRASTRUCTURE
         or name.startswith("frontend/tests/")
